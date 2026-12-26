@@ -229,6 +229,22 @@ impl Delay {
         self.data[self.at] = x;
     }
 
+    pub fn clear(&mut self) {
+        self.data.fill(0.0);
+    }
+
+    /// The same as `read` with a cubic, which keeps the highs: for loops that
+    /// go through it many times. `delay` is at least 1.
+    pub fn read_smooth(&self, delay: f32) -> f32 {
+        let delay = delay.clamp(1.0, (self.data.len() - 4) as f32);
+        let (whole, t) = (delay as usize, delay.fract());
+        let mask = self.data.len() - 1;
+        let [a, b, c, d] = [0, 1, 2, 3].map(|i| self.data[self.at.wrapping_sub(whole + i).wrapping_add(1) & mask]);
+        // Lagrange, between `b` and `c`
+        let (u, v, w) = (t + 1.0, t - 1.0, t - 2.0);
+        -a * t * v * w / 6.0 + b * u * v * w / 2.0 - c * u * t * w / 2.0 + d * u * t * v / 6.0
+    }
+
     /// What was pushed `delay` samples ago; 0 is the last one.
     pub fn read(&self, delay: f32) -> f32 {
         let delay = delay.clamp(0.0, (self.data.len() - 2) as f32);

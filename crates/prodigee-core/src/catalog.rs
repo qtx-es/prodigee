@@ -150,6 +150,7 @@ impl Spec {
 /// To add a module to prodigee, write its file and add it here.
 pub static CATALOG: &[&Spec] = &[
     &modules::synth::SPEC,
+    &modules::prism::SPEC,
     &modules::drums::SPEC,
     &modules::audio::SPEC,
     &modules::channel::SPEC,

@@ -48,8 +48,8 @@ fn layout(spec: &Spec) -> (Vec<Group>, f32) {
         }
     }
     let room = WIDTH - 2.0 * EAR - 2.0 * GAP;
-    if ranges.len() >= 6 {
-        let wide = room / ranges.len() as f32;
+    let wide = room / ranges.len() as f32;
+    if ranges.len() >= 6 && wide >= CELL.x {
         let tall = ranges.iter().map(|r| r.len()).max().unwrap_or(0) as f32 * CELL.y + GROUP_HEAD;
         let groups = ranges.into_iter().enumerate().map(|(i, params)| Group { params, rect: Rect::from_min_size(pos2(i as f32 * wide, 0.0), vec2(wide - 4.0, tall)) });
         return (groups.collect(), tall);

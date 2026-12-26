@@ -34,6 +34,10 @@ What is recorded is moved back by the delay that the sound card declares, so tha
 
 In macOS the permission for the microphone is asked in the name of the terminal from which the program was started. If it is denied, silence is recorded.
 
+### Prism
+
+The big synthesizer. Its two oscillators choose between six engines: wavetables, 48 separate partials, a cloud of grains, a struck or rubbed body, a string, and noise. The wavetables are computed when it starts, so there are still no samples. Then come warps, two filters in series, in parallel or split, three envelopes, two LFOs per voice and a matrix of eight slots. The group Body (stretch, bright, decay, bow, spot) belongs to the engines that vibrate: for those, put the sustain of the first envelope at 1.
+
 ### The desk
 
 Each channel, from top to bottom: input, compressor with side chain, gate, filters, four bands of EQ, eight sends, width, pan, mute, solo and fader. At the right, the master with its bus compressor and the levels of the returns. An instrument brings its channel; effects can go between both, in the rack, or in the sends and returns at the back of the master.
@@ -54,7 +58,7 @@ Three ideas hold it up:
 
 ### Adding a module
 
-1. Write `crates/prodigee-core/src/modules/name.rs`: its `params!`, its `SPEC` and its `Processor`. `drive.rs` is a short example.
+1. Write `crates/prodigee-core/src/modules/name.rs`: its `params!`, its `SPEC` and its `Processor`. `drive.rs` is a short example, and `prism/` a long one.
 2. Add it to `modules/mod.rs` and to `CATALOG`.
 
 It has its panel, its cables, its place in the files and Claude knows how to use it. The test `no_knob_breaks_the_sound` will try all its knobs.

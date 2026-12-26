@@ -425,3 +425,109 @@ fn the_description_for_the_ai_is_complete() {
         assert!(s.params.iter().all(|p| text.contains(p.key)));
     }
 }
+
+/// Prism playing one long note, after the first tenth of a second.
+fn prism(params: serde_json::Value, pitch: u8) -> [Vec<f32>; 2] {
+    let p = project(serde_json::json!([
+        {"op": "add", "kind": "prism", "id": "p", "params": {"drift": 0, "f1_type": "off", "e1_sustain": 1, "level": 0}},
+        {"op": "set", "id": "p", "params": params},
+        {"op": "clip", "id": "p", "clip": 1, "start": 0, "len": 16, "notes": [{"step": 0, "pitch": pitch, "len": 16, "vel": 1}]}
+    ]));
+    sound(&p, &Takes::new(), 12.0, "p").map(|x| x[4800..4800 + 32768].to_vec())
+}
+
+/// Power at each frequency, in bins of 48000 / 32768 Hz.
+fn spectrum(x: &[f32]) -> Vec<f32> {
+    let n = x.len();
+    let mut re: Vec<f32> = x.iter().enumerate().map(|(i, x)| {
+        // Blackman-Harris
+        let t = std::f64::consts::TAU * i as f64 / n as f64;
+        x * (0.35875 - 0.48829 * t.cos() + 0.14128 * (2.0 * t).cos() - 0.01168 * (3.0 * t).cos()) as f32
+    }).collect();
+    let mut im = vec![0.0; n];
+    prodigee_core::dsp::fft(&mut re, &mut im);
+    (0..n / 2).map(|i| re[i] * re[i] + im[i] * im[i]).collect()
+}
+
+const BIN: f32 = 48000.0 / 32768.0;
+
+/// Decibels of what is not a harmonic, below the harmonics.
+fn dirt(x: &[f32], freq: f32) -> f32 {
+    let (mut good, mut bad) = (0.0, 1e-20);
+    for (i, p) in spectrum(x).into_iter().enumerate().take((20000.0 / BIN) as usize).skip(20) {
+        let away = (i as f32 * BIN / freq).fract();
+        if away.min(1.0 - away) * freq < 6.0 * BIN { good += p } else { bad += p }
+    }
+    10.0 * (bad / good).log10()
+}
+
+#[test]
+fn prism_is_in_tune() {
+    for pitch in [33, 57, 81] {
+        let freq = 440.0 * 2f32.powf((pitch as f32 - 69.0) / 12.0);
+        for engine in ["wavetable", "spectral", "cloud", "modal", "string"] {
+            for bow in [0.0, 0.6] {
+                let [x, _] = prism(serde_json::json!({"a_engine": engine, "a_detune": 0, "decay": 8, "bow": bow}), pitch);
+                let s = spectrum(&x);
+                // the center of the peak near the fundamental
+                let near = ((freq * 0.94 / BIN) as usize)..((freq * 1.06 / BIN) as usize + 2);
+                let top = near.max_by(|a, b| s[*a].total_cmp(&s[*b])).unwrap();
+                let (mut sum, mut all) = (0.0, 0.0);
+                for i in top - 2..=top + 2 {
+                    sum += s[i] * i as f32;
+                    all += s[i];
+                }
+                let cents = 1200.0 * (sum / all * BIN / freq).log2();
+                println!("{engine} {pitch} bow {bow}: {cents:.1} cents, peak {:.2}", peak(&x));
+                // with a bow it settles slowly and has noise; besides, a bin is 1.5 Hz
+                let limit = if bow > 0.0 { (0.6 / freq * 1731.0f32).max(3.0) } else { 3.0 };
+                assert!(cents.abs() < limit, "{engine} at {pitch} is {cents} cents off");
+            }
+        }
+    }
+}
+
+#[test]
+fn prism_does_not_alias() {
+    // a note whose harmonics do not fall over their own reflections
+    let freq = 440.0 * 2f32.powf((91.0 - 69.0) / 12.0);
+    for (warp, amount, limit) in [("none", 0.0, -75.0), ("bend", 0.6, -45.0), ("sync", 0.37, -45.0), ("formant", 0.5, -55.0), ("self", 0.5, -45.0), ("fold", 0.3, -35.0)] {
+        // these two are meant for simple waves: with a saw, the feedback is noise by itself
+        let table = if warp == "fold" || warp == "self" { 0.0 } else { 0.67 };
+        let [x, _] = prism(serde_json::json!({"a_warp": warp, "a_warp_amt": amount, "a_shape": table}), 91);
+        let dirt = dirt(&x, freq);
+        println!("{warp}: {dirt:.1} dB");
+        assert!(dirt < limit, "{warp}: {dirt} dB");
+    }
+}
+
+/// Everything against everything, with the knobs that make it worse.
+#[test]
+fn prism_sounds_and_holds_in_every_position() {
+    let choices = |key: &str| catalog::spec("prism").unwrap().param(key).unwrap().max as usize + 1;
+    let mut cases = Vec::new();
+    for engine in 0..choices("a_engine") {
+        for warp in 0..choices("a_warp") {
+            cases.push(serde_json::json!({"a_engine": engine, "a_warp": warp, "a_table": (engine + warp) % 8, "a_warp_amt": 0.8, "b_shape": 0.6, "stretch": 0.5}));
+        }
+        for bow in [0, 1] {
+            cases.push(serde_json::json!({"a_engine": engine, "b_engine": engine, "b_level": 1, "stretch": 1, "bright": 1, "decay": 20, "bow": bow, "spot": 1, "a_unison": 7}));
+        }
+    }
+    for filter in 0..choices("f1_type") {
+        for cutoff in [20, 700, 20000] {
+            cases.push(serde_json::json!({"a_unison": 7, "f1_type": filter, "f2_type": filter, "route": filter % 3, "f1_cutoff": cutoff, "f2_cutoff": cutoff, "f1_reso": 1, "f2_reso": 1, "f1_drive": 30, "b_level": 1}));
+        }
+    }
+    for to in 0..choices("m1_to") {
+        cases.push(serde_json::json!({"m1_from": "lfo1", "m1_to": to, "m1_amt": 1, "lfo1_shape": "chaos", "lfo1_rate": 40, "a_engine": to % 6, "m2_from": "random", "m2_to": to, "m2_amt": -1}));
+    }
+    for (n, case) in cases.into_iter().enumerate() {
+        let pitch = [24, 60, 84][n % 3];
+        let [l, r] = prism(case.clone(), pitch);
+        let peak = peak(&l).max(peak(&r));
+        assert!(peak < 6.0, "{case} at {pitch}: peak {peak}");
+        let quiet = case["f1_cutoff"] == 20 || case["a_warp"] == 7 || case["m1_to"] == 20;
+        assert!(quiet || peak > 0.003, "{case} at {pitch} does not sound: {peak}");
+    }
+}

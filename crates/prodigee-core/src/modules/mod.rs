@@ -10,5 +10,6 @@ pub mod eq;
 pub mod lfo;
 pub mod mixer;
 pub mod output;
+pub mod prism;
 pub mod reverb;
 pub mod synth;

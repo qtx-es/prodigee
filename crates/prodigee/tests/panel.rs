@@ -290,3 +290,23 @@ fn space_plays_and_stops() {
     h.run_steps(2);
     assert!(h.query_by_label("Play").is_some());
 }
+
+#[test]
+fn the_big_synth_fits_in_the_rack() {
+    let mut project = Project::default();
+    project.apply(&project.ops_to_add("prism")).unwrap();
+    let id = project.modules.iter().find(|m| m.kind == "prism").unwrap().id.clone();
+    let mut h = open(project, MockHttpClient::new());
+    shot(&mut h, "prism");
+    let spec = prodigee_core::catalog::spec("prism").unwrap();
+    let mut cells: Vec<Rect> = Vec::new();
+    for p in spec.params.iter().filter(|p| !matches!(p.scale, prodigee_core::catalog::Scale::Choice(_))) {
+        let cell = rect(&h, &format!("{id} {}", p.key));
+        assert!(cell.width() > 40.0, "{} is too narrow", p.key);
+        assert!(cells.iter().all(|c| !c.shrink(1.0).intersects(cell)), "{} is over another", p.key);
+        cells.push(cell);
+    }
+    let at = rect(&h, &format!("{id} a_shape")).center();
+    drag(&mut h, at, at - vec2(0.0, 30.0));
+    assert!(h.state().project().module(&id).unwrap().params["a_shape"] > 0.7);
+}
