@@ -29,6 +29,8 @@ pub static SPEC: Spec = Spec {
     track: Track::None,
     place: Place::Rack,
     buses: 0,
+    presets: &[],
+    sampler: false,
     build: |_| Box::new(Mixer::default()),
 };
 

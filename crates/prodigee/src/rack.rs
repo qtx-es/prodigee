@@ -7,6 +7,7 @@ use eframe::egui::*;
 use prodigee_core::catalog::{Param, Place, Port, Scale, SignalKind, Spec};
 use prodigee_core::live::Controller;
 use prodigee_core::ops::Op;
+use prodigee_core::take::Takes;
 use prodigee_core::project::{Module, OUT, PortRef, Project};
 use std::collections::HashMap;
 
@@ -23,6 +24,8 @@ pub enum Action {
     /// Joins the previous one until the mouse is released.
     Drag(String, Vec<Op>),
     Preview(String, u8),
+    /// Choose a WAV for a sampler, or this one that was dropped on it.
+    Sample(String, Option<std::path::PathBuf>),
 }
 
 #[derive(Default)]
@@ -89,7 +92,7 @@ fn cable_color(from: &PortRef, signal: SignalKind) -> Color32 {
 }
 
 impl Rack {
-    pub fn show(&mut self, ui: &mut Ui, project: &Project, controller: &Controller) -> Vec<Action> {
+    pub fn show(&mut self, ui: &mut Ui, project: &Project, takes: &Takes, controller: &Controller) -> Vec<Action> {
         let mut actions = Vec::new();
         ScrollArea::both().auto_shrink(false).show(ui, |ui| {
             let heights: Vec<f32> = project.modules.iter().map(|m| height(m, self.back)).collect();
@@ -105,6 +108,9 @@ impl Rack {
                     continue;
                 }
                 let face = self.case(ui, rect, at, project, controller, &mut actions);
+                if !self.back {
+                    menus(ui, rect, module, takes, &mut actions);
+                }
                 if self.back {
                     jacks_of(ui, face, module, &mut jacks);
                 } else {
@@ -251,6 +257,64 @@ impl Rack {
                 }
             }
         }
+    }
+}
+
+/// In the head of a module, what it can start from: its presets and its sample.
+fn menus(ui: &mut Ui, rect: Rect, module: &Module, takes: &Takes, actions: &mut Vec<Action>) {
+    let spec = module.spec();
+    let id = &module.id;
+    let screen = |ui: &mut Ui, x: f32, wide: f32, key: &str, label: &str, shown: &str| {
+        let r = Rect::from_center_size(pos2(rect.left() + x + wide / 2.0, rect.top() + HEAD / 2.0), vec2(wide, 18.0));
+        let response = ui.interact(r, Id::unique((key, id)), Sense::click());
+        response.widget_info(|| WidgetInfo::labeled(Role::ComboBox, true, format!("{id} {key}")));
+        ui.painter().rect_filled(r, 3.0, PIT);
+        ui.painter().rect_stroke(r, 3.0, Stroke::new(1.0, if response.hovered() { LIT } else { Color32::from_gray(80) }), StrokeKind::Inside);
+        text(ui, r.left_center() + vec2(6.0, 0.0), Align2::LEFT_CENTER, label, 9.0, DIM);
+        ui.painter().with_clip_rect(r.shrink(2.0)).text(r.left_center() + vec2(46.0, 0.0), Align2::LEFT_CENTER, shown, FontId::proportional(11.0), LIT);
+        response
+    };
+    if !spec.presets.is_empty() {
+        let now = module.preset();
+        let button = screen(ui, 270.0, 160.0, "preset", "Preset", now.unwrap_or("—"));
+        Popup::menu(&button).show(|ui| {
+            let mut groups: Vec<&str> = spec.presets.iter().map(|p| p.group).collect();
+            groups.dedup();
+            for group in groups {
+                ui.menu_button(group, |ui| {
+                    for p in spec.presets.iter().filter(|p| p.group == group) {
+                        if ui.selectable_label(now == Some(p.name), p.name).clicked() {
+                            actions.push(Action::Edit(format!("Preset {} in {id}", p.name), vec![Op::Preset { id: id.clone(), name: p.name.into() }]));
+                        }
+                    }
+                });
+            }
+        });
+    }
+    if spec.sampler {
+        let button = screen(ui, 440.0, 160.0, "sample", "Sample", module.sample.as_deref().unwrap_or("none"));
+        // dropped from outside, over any part of the module
+        let dropped = ui.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf()).filter(|p| !p.as_os_str().is_empty()));
+        if let Some(path) = dropped && ui.input(|i| i.pointer.latest_pos()).is_some_and(|p| rect.contains(p)) {
+            actions.push(Action::Sample(id.clone(), Some(path)));
+        }
+        Popup::menu(&button.on_hover_text("For the engines sample and grains. A WAV can be dropped here too")).show(|ui| {
+            if ui.button("Load WAV…").clicked() {
+                actions.push(Action::Sample(id.clone(), None));
+            }
+            let mut choose = |ui: &mut Ui, label: &str, take: Option<String>| {
+                if ui.selectable_label(module.sample == take, label).clicked() {
+                    actions.push(Action::Edit(format!("Sample of {id}"), vec![Op::Sample { id: id.clone(), take }]));
+                }
+            };
+            choose(ui, "none", None);
+            ui.separator();
+            let mut names: Vec<_> = takes.keys().collect();
+            names.sort();
+            for name in names {
+                choose(ui, name, Some(name.clone()));
+            }
+        });
     }
 }
 

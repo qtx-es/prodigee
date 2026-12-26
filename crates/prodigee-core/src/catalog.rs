@@ -124,6 +124,18 @@ macro_rules! params {
     };
 }
 
+/// A sound to start from.
+pub struct Preset {
+    pub name: &'static str,
+    /// Those of the same group go together in the list.
+    pub group: &'static str,
+    /// As `key=value key=value`; what is missing goes back to its default.
+    pub params: &'static str,
+}
+
+/// What belongs to the sample and not to the sound: presets leave it as it is.
+pub const SAMPLE_GROUP: &str = "Sample";
+
 pub struct Spec {
     pub kind: &'static str,
     pub title: &'static str,
@@ -138,12 +150,34 @@ pub struct Spec {
     /// Outputs without a connector, which come after the others: those of a
     /// channel go to the master by themselves.
     pub buses: usize,
+    pub presets: &'static [Preset],
+    /// It can be given a sample to play.
+    pub sampler: bool,
     pub build: fn(sample_rate: f32) -> Box<dyn Processor>,
 }
 
 impl Spec {
     pub fn param(&self, key: &str) -> Option<&'static Param> {
         self.params.iter().find(|p| p.key == key)
+    }
+
+    /// All the parameters that a preset decides, with their values.
+    pub fn preset(&self, name: &str) -> Result<Vec<(&'static Param, f32)>, String> {
+        let preset = self.presets.iter().find(|p| p.name == name).ok_or_else(|| {
+            let names: Vec<_> = self.presets.iter().map(|p| p.name).collect();
+            format!("`{}` has no preset `{name}`; it has: {}", self.kind, if names.is_empty() { "none".into() } else { names.join(", ") })
+        })?;
+        let mut values: Vec<_> = self.params.iter().filter(|p| p.group != SAMPLE_GROUP).map(|p| (p, p.default)).collect();
+        for word in preset.params.split_whitespace() {
+            let (key, value) = word.split_once('=').ok_or_else(|| format!("`{word}` is not key=value"))?;
+            let (p, slot) = values.iter_mut().find(|(p, _)| p.key == key).ok_or_else(|| format!("there is no parameter `{key}`"))?;
+            *slot = match p.scale {
+                Scale::Choice(names) => names.iter().position(|n| *n == value).map(|i| i as f32),
+                _ => value.parse().ok().filter(|v| (p.min..=p.max).contains(v)),
+            }
+            .ok_or_else(|| format!("`{value}` is not a value for `{key}`"))?;
+        }
+        Ok(values)
     }
 }
 
@@ -182,6 +216,10 @@ pub fn describe() -> String {
                 Scale::Choice(names) => writeln!(out, "- {}: one of {} (default {})", p.key, names.join(" | "), p.show(p.default)),
                 _ => writeln!(out, "- {}: {} to {} {} (default {})", p.key, p.min, p.max, p.unit, p.default),
             };
+        }
+        if !s.presets.is_empty() {
+            let names: Vec<_> = s.presets.iter().map(|p| p.name).collect();
+            let _ = writeln!(out, "presets: {}", names.join(" | "));
         }
         out.push('\n');
     }

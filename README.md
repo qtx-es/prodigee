@@ -1,6 +1,6 @@
 # prodigee
 
-A rack of synthesizers, drums and effects in the spirit of Reason, with one sequencer for the whole song, a classic mixing desk and audio recording. Claude sits at it: you ask for a sound, an arrangement or a better mix, and it moves the same knobs and plugs the same cables as you. Native, in Rust, without samples.
+A rack of synthesizers, drums and effects in the spirit of Reason, with one sequencer for the whole song, a classic mixing desk and audio recording. Claude sits at it: you ask for a sound, an arrangement or a better mix, and it moves the same knobs and plugs the same cables as you. Native, in Rust: its sounds are computed, and Prism can also play your samples.
 
     cargo run --release                          # opens the demo: press space
     cargo run --release -- song.prodigee
@@ -15,10 +15,11 @@ For Claude: `ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platf
 | | |
 |---|---|
 | Space | play, stop |
+| F4 | a keyboard for the chosen track: with the mouse, or with the rows of Z and Q. The arrows change the octave. While it is open, the letters are notes and not shortcuts |
 | F5, F6, F7 | the desk, the rack, show or hide the sequencer |
 | Tab | turn the rack around, to the cables |
 | Knobs and faders | drag; with Shift, fine; double click, back to its default |
-| Clips | drag to move, from their ends to change their length; double click opens the notes, or creates a clip where there is none; right click for the rest. Ctrl/Cmd D duplicates, Delete removes |
+| Clips | drag to move, from their ends to change their length; double click opens the notes, or creates a clip where there is none; right click for the rest. Ctrl/Cmd C, X and V copy, cut and paste where the song is, in the chosen track; with a clip open, V adds the notes to it. Ctrl/Cmd D duplicates, Delete removes |
 | Ruler | click to go there; drag its two handles for the loop (L) |
 | Wheel | moves; with Shift, along the song; with Ctrl/Cmd, zoom |
 | Notes | click to add or remove, drag to the right to make them longer, right click to change how hard they are played |
@@ -36,7 +37,11 @@ In macOS the permission for the microphone is asked in the name of the terminal 
 
 ### Prism
 
-The big synthesizer. Its two oscillators choose between six engines: wavetables, 48 separate partials, a cloud of grains, a struck or rubbed body, a string, and noise. The wavetables are computed when it starts, so there are still no samples. Then come warps, two filters in series, in parallel or split, three envelopes, two LFOs per voice and a matrix of eight slots. The group Body (stretch, bright, decay, bow, spot) belongs to the engines that vibrate: for those, put the sustain of the first envelope at 1.
+The big synthesizer. Its two oscillators choose between nine engines: wavetables, 48 separate partials, a cloud of grains, a struck or rubbed body, a string, noise, a sample, grains of that sample, and a neural network. Then come warps, two filters in series, in parallel or split, three envelopes, two LFOs per voice and a matrix of eight slots. The group Body (stretch, bright, decay, bow, spot) belongs to the engines that vibrate: for those, put the sustain of the first envelope at 1.
+
+**Preset**, in its head, has sounds to start from. **Sample** loads a WAV, which can also be dropped on the module; its pitch is found by itself, and Root corrects it. Presets do not touch the sample. It is saved inside the song.
+
+The **neural** engine is a small network (85 KB) that learned from recordings how the harmonics and the noise of an instrument change with the pitch, the velocity and the time. Shape and Spot move over a map of 12 instruments, and what is between them does not exist outside. It learned from sounds that end at 8 kHz: over that, it is a guess. `tools/neural/train.py` trains it again. The recordings are from [NSynth](https://magenta.tensorflow.org/datasets/nsynth) (Engel et al., 2017), by Google, under CC BY 4.0.
 
 ### The desk
 

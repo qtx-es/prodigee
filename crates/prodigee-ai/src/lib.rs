@@ -241,6 +241,12 @@ fn rack(project: &Project) -> String {
     let mut out = format!("tempo {}, swing {}, loop {} from step {} to {}, the song ends at step {}\n", project.tempo, project.swing, if project.looping.on { "on" } else { "off" }, project.looping.start, project.looping.end, project.end());
     for m in &project.modules {
         let _ = write!(out, "{} ({})", m.id, m.kind);
+        if let Some(name) = m.preset() {
+            let _ = write!(out, " preset {name:?}:");
+        }
+        if let Some(take) = &m.sample {
+            let _ = write!(out, " sample {take:?}");
+        }
         for p in m.spec().params.iter().filter(|p| m.get(p) != p.default) {
             let value = match p.scale {
                 catalog::Scale::Choice(_) => p.show(m.get(p)),

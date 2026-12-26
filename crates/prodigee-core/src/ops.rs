@@ -17,6 +17,14 @@ pub enum Op {
     },
     Remove { id: String },
     Set { id: String, params: BTreeMap<String, Value> },
+    /// All the knobs to those of a preset.
+    Preset { id: String, name: String },
+    /// The take that a sampler plays; without it, none.
+    Sample {
+        id: String,
+        #[serde(default)]
+        take: Option<String>,
+    },
     Connect { from: PortRef, to: PortRef },
     Disconnect { to: PortRef },
     /// Creates the clip, or changes what is given of one that exists.
@@ -126,6 +134,23 @@ impl Project {
                 Ok(())
             }
             Op::Set { id, params } => self.set(id, params),
+            Op::Preset { id, name } => {
+                let at = self.position(id)?;
+                let module = &mut self.modules[at];
+                for (p, value) in module.spec().preset(name)? {
+                    module.params.insert(p.key.into(), value);
+                }
+                Ok(())
+            }
+            Op::Sample { id, take } => {
+                let at = self.position(id)?;
+                let module = &mut self.modules[at];
+                if !module.spec().sampler {
+                    return Err(format!("`{id}` ({}) does not play samples", module.kind));
+                }
+                module.sample = take.clone();
+                Ok(())
+            }
             Op::Connect { from, to } => self.connect(from.clone(), to.clone()),
             Op::Disconnect { to } => {
                 self.signal(to, false)?;

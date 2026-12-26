@@ -465,7 +465,7 @@ fn dirt(x: &[f32], freq: f32) -> f32 {
 fn prism_is_in_tune() {
     for pitch in [33, 57, 81] {
         let freq = 440.0 * 2f32.powf((pitch as f32 - 69.0) / 12.0);
-        for engine in ["wavetable", "spectral", "cloud", "modal", "string"] {
+        for engine in ["wavetable", "spectral", "cloud", "modal", "string", "neural"] {
             for bow in [0.0, 0.6] {
                 let [x, _] = prism(serde_json::json!({"a_engine": engine, "a_detune": 0, "decay": 8, "bow": bow}), pitch);
                 let s = spectrum(&x);
@@ -527,7 +527,149 @@ fn prism_sounds_and_holds_in_every_position() {
         let [l, r] = prism(case.clone(), pitch);
         let peak = peak(&l).max(peak(&r));
         assert!(peak < 6.0, "{case} at {pitch}: peak {peak}");
-        let quiet = case["f1_cutoff"] == 20 || case["a_warp"] == 7 || case["m1_to"] == 20;
+        // those of samples have none here
+        let quiet = matches!(case["a_engine"].as_u64(), Some(6 | 7)) || case["f1_cutoff"] == 20 || case["a_warp"] == 7 || case["m1_to"] == 20;
         assert!(quiet || peak > 0.003, "{case} at {pitch} does not sound: {peak}");
     }
+}
+
+/// A module of Prism with a sample of a voice of 300 Hz, and what it gives.
+fn sampler(params: serde_json::Value, pitch: u8) -> (Project, Takes, [Vec<f32>; 2]) {
+    let wave: Vec<f32> = (0..96000).map(|i| (1..20).map(|n| (std::f32::consts::TAU * (300.0 * n as f32 * i as f32 / 48000.0).fract()).sin() / n as f32).sum::<f32>() * 0.4).collect();
+    let take = Take::new(48000.0, wave.clone(), wave);
+    let root = take.pitch().unwrap();
+    let takes = Takes::from([("voice".to_string(), Arc::new(take))]);
+    let p = project(serde_json::json!([
+        {"op": "add", "kind": "prism", "id": "p", "params": {"drift": 0, "f1_type": "off", "e1_sustain": 1, "level": 0, "a_shape": 0}},
+        {"op": "sample", "id": "p", "take": "voice"},
+        {"op": "set", "id": "p", "params": {"root": root}},
+        {"op": "set", "id": "p", "params": params},
+        {"op": "clip", "id": "p", "clip": 1, "start": 0, "len": 32, "notes": [{"step": 0, "pitch": pitch, "len": 32, "vel": 1}]}
+    ]));
+    let x = sound(&p, &takes, 24.0, "p");
+    (p, takes, x)
+}
+
+/// The strongest frequency.
+fn top(x: &[f32]) -> f32 {
+    let s = spectrum(x);
+    let i = (1..s.len() - 1).max_by(|a, b| s[*a].total_cmp(&s[*b])).unwrap();
+    let (a, b, c) = (s[i - 1].ln(), s[i].ln(), s[i + 1].ln());
+    (i as f32 + 0.5 * (a - c) / (a - 2.0 * b + c)) * BIN
+}
+
+#[test]
+fn samples_play_in_tune_and_loop() {
+    let cents = |x: &[f32], pitch: f32| 1200.0 * (top(x) / (440.0 * 2f32.powf((pitch - 69.0) / 12.0))).log2();
+    for pitch in [50, 69, 93] {
+        let (_, _, [x, _]) = sampler(serde_json::json!({"a_engine": "sample", "looping": "on", "loop_start": 0.25, "loop_end": 0.75}), pitch);
+        let off = cents(&x[4800..4800 + 32768], pitch as f32);
+        assert!(off.abs() < 4.0, "{pitch}: {off} cents");
+        // the sample lasts two seconds, and three octaves up a quarter of one
+        assert!(peak(&x[130000..140000]) > 0.05, "{pitch} does not go on");
+    }
+    let (_, _, [x, _]) = sampler(serde_json::json!({"a_engine": "sample"}), 93);
+    assert!(peak(&x[130000..]) < 1e-3, "without a loop it ends");
+    let (_, _, [x, _]) = sampler(serde_json::json!({"a_engine": "sample", "looping": "on", "loop_start": 0.25, "loop_end": 0.75}), 93);
+    let freq = 440.0 * 2f32.powf(2.0);
+    let dirt = dirt(&x[2000..2000 + 32768], freq);
+    println!("sample two octaves up: {dirt:.1} dB");
+    assert!(dirt < -45.0, "{dirt}");
+    // the grains stand still in the sample and still sound at the pitch of the note
+    for scan in [0.0, 1.0, -1.0] {
+        let (_, _, [x, _]) = sampler(serde_json::json!({"a_engine": "grains", "a_shape": 0.5, "a_unison": "8", "a_detune": 0, "grain": 0.2, "scan": scan}), 69);
+        // grains can cancel the fundamental: any octave of the note is good
+        let off = (cents(&x[4800..4800 + 32768], 69.0) + 600.0).rem_euclid(1200.0) - 600.0;
+        assert!(off.abs() < 25.0, "scan {scan}: {off} cents");
+        assert!(peak(&x[130000..]) > 0.05, "scan {scan} stops");
+    }
+}
+
+#[test]
+fn a_sampler_is_saved_with_its_sample() {
+    let (p, takes, _) = sampler(serde_json::json!({}), 60);
+    let (q, back) = file::load(&file::save(&p, &takes).unwrap()).unwrap();
+    assert_eq!(q, p);
+    assert!(back.contains_key("voice"));
+    let mut p = p;
+    assert!(p.apply(&ops(serde_json::json!([{"op": "sample", "id": "out", "take": "voice"}]))).is_err());
+    p.apply(&ops(serde_json::json!([{"op": "sample", "id": "p"}]))).unwrap();
+    assert_eq!(p.module("p").unwrap().sample, None);
+}
+
+#[test]
+fn presets_sound_alike_in_level_and_respect_the_sample() {
+    let mut names = std::collections::HashSet::new();
+    let list = catalog::spec("prism").unwrap().presets;
+    assert!(list.len() > 20);
+    assert!(list.iter().all(|p| names.insert(p.name)), "a name is twice");
+    let hear = |preset: &catalog::Preset| {
+        let (mut p, takes, _) = sampler(serde_json::json!({"root": 61.5}), 60);
+        p.apply(&ops(serde_json::json!([{"op": "preset", "id": "p", "name": preset.name}]))).unwrap_or_else(|e| panic!("{}: {e}", preset.name));
+        let module = p.module("p").unwrap();
+        assert_eq!(module.preset(), Some(preset.name));
+        assert_eq!((module.params["root"], module.sample.as_deref()), (61.5, Some("voice")));
+        // a chord where chords are played, for four seconds
+        let pitches: &[i32] = match preset.group { "Bass" => &[36], "Lead" => &[69], _ => &[52, 59, 64] };
+        let notes: Vec<_> = (0..4).flat_map(|n| pitches.iter().map(move |p| serde_json::json!({"step": n * 8, "pitch": p, "len": 7, "vel": 0.8}))).collect();
+        p.apply(&ops(serde_json::json!([{"op": "clip", "id": "p", "clip": 1, "notes": notes}]))).unwrap();
+        let track = sound(&p, &takes, 32.0, "p");
+        let heard = measure(&track, 48000.0);
+        println!("{:8} {:20} {:6.1} LUFS, peak {:5.1}", preset.group, preset.name, heard.loudness_lufs, heard.peak_db);
+        let right = (-24.0..=-16.0).contains(&heard.loudness_lufs) && heard.peak_db < -1.0;
+        (!right).then_some((preset.name, heard.loudness_lufs, heard.peak_db))
+    };
+    let wrong: Vec<_> = std::thread::scope(|s| {
+        let each: Vec<_> = list.iter().map(|p| s.spawn(move || hear(p))).collect();
+        each.into_iter().filter_map(|t| t.join().unwrap()).collect()
+    });
+    assert!(wrong.is_empty(), "too loud or too quiet: {wrong:?}");
+    let mut p = Project::default();
+    let e = p.apply(&ops(serde_json::json!([{"op": "add", "kind": "prism", "id": "p"}, {"op": "preset", "id": "p", "name": "nope"}]))).unwrap_err();
+    assert!(e.contains("acid"), "{e}");
+}
+
+/// The network answers to what it should: the place in the map, how hard the
+/// note is played and the time that goes by.
+#[test]
+fn the_network_plays_different_instruments() {
+    let play = |shape: f32, spot: f32| prism(serde_json::json!({"a_engine": "neural", "a_shape": shape, "spot": spot, "vel": 0}), 57);
+    let color = |[x, _]: &[Vec<f32>; 2]| -> Vec<f32> {
+        let s = spectrum(x);
+        let levels: Vec<f32> = (1..16).map(|n| { let i = (220.0 * n as f32 / BIN) as usize; s[i - 4..i + 6].iter().sum::<f32>() }).collect();
+        let all: f32 = levels.iter().sum();
+        levels.iter().map(|l| 10.0 * (l / all + 1e-5).log10()).collect()
+    };
+    let corners: Vec<_> = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0), (0.5, 0.5)].into_iter().map(|(x, y)| play(x, y)).collect();
+    for (i, a) in corners.iter().enumerate() {
+        assert!((0.01..3.0).contains(&peak(&a[0])), "corner {i}: {}", peak(&a[0]));
+        for b in &corners[..i] {
+            let apart = color(a).iter().zip(color(b)).map(|(a, b)| (a - b).abs()).sum::<f32>() / 15.0;
+            assert!(apart > 2.0, "two corners sound the same: {apart} dB");
+        }
+    }
+}
+
+/// With the song stopped too, a key sounds until it is let go.
+#[test]
+fn keys_play_by_hand() {
+    let p = project(serde_json::json!([
+        {"op": "add", "kind": "synth", "id": "syn", "params": {"a_sustain": 1, "a_release": 0.01}},
+        {"op": "add", "kind": "channel", "id": "syn_ch"},
+        {"op": "connect", "from": "syn.out", "to": "syn_ch.in"}
+    ]));
+    let (mut control, mut player) = live::pair(&p, &Takes::new(), 48000.0);
+    control.key("syn", 60, 0.8);
+    control.key("syn", 64, 0.8);
+    play(&mut player, 48000);
+    assert!(peak(&play(&mut player, 4800)) > 0.02);
+    control.key("syn", 60, 0.0);
+    play(&mut player, 9600);
+    assert!(peak(&play(&mut player, 4800)) > 0.02, "the other goes on");
+    control.key("syn", 64, 0.0);
+    // pressed and let go in the same block: it does not stay
+    control.key("syn", 67, 0.8);
+    control.key("syn", 67, 0.0);
+    play(&mut player, 24000);
+    assert!(peak(&play(&mut player, 4800)) < 1e-3, "it hangs");
 }

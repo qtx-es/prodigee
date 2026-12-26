@@ -55,6 +55,8 @@ pub static SPEC: Spec = Spec {
     place: Place::Desk,
     // the song
     buses: 1,
+    presets: &[],
+    sampler: false,
     build: |sr| Box::new(Output { returns: Default::default(), comp: Squash::default(), gain: Ramp::default(), hold: 1.0, release: pole(0.12, sr) }),
 };
 

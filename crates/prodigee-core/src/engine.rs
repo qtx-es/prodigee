@@ -71,6 +71,8 @@ pub struct Context<'a> {
     /// What its track plays in this block, in order.
     pub notes: &'a [NoteEvent],
     pub clips: &'a [PlanClip],
+    /// What a sampler plays.
+    pub sample: Option<&'a Take>,
     /// What comes from the sound card.
     pub input: (&'a [f32; BLOCK], &'a [f32; BLOCK]),
     /// Some channel is in solo.
@@ -162,10 +164,13 @@ struct Node {
     wires: Vec<Option<(usize, usize)>>,
     channels: Vec<usize>,
     clips: Vec<PlanClip>,
+    sample: Option<Arc<Take>>,
     held: Vec<Held>,
     notes: Vec<NoteEvent>,
     /// Pitch, blocks left, and whether it has to start.
     preview: Option<(u8, u32, bool)>,
+    /// Keys that were pressed or let go since the last block.
+    keys: Vec<(u8, f32)>,
     outs: Vec<Signal>,
     /// The output that represents it in meters and measurements.
     main: usize,
@@ -188,6 +193,13 @@ impl Node {
     /// Finds the notes of its track that start or end in the block.
     fn sequence(&mut self, spans: &[Span], per_sample: f64, swing: f64) {
         self.notes.clear();
+        for i in 0..self.keys.len() {
+            let (pitch, vel) = self.keys[i];
+            // one that is let go in the same block goes after it was pressed
+            let quick = vel == 0.0 && self.notes.iter().any(|n| n.pitch == pitch && n.vel > 0.0);
+            self.note(if quick { BLOCK - 1 } else { 0 }, pitch, vel);
+        }
+        self.keys.clear();
         if let Some((pitch, left, start)) = self.preview {
             if start {
                 self.note(0, pitch, 0.8);
@@ -294,9 +306,11 @@ impl Plan {
                     wires: spec.inputs.iter().map(|p| wire(p.key)).collect(),
                     channels: if module.id == OUT { channels.clone() } else { Vec::new() },
                     clips: module.clips.iter().map(clip).collect(),
+                    sample: module.sample.as_ref().and_then(|s| takes.get(s)).inspect(|t| t.prepare()).cloned(),
                     held: Vec::with_capacity(MAX_HELD),
                     notes: Vec::with_capacity(if spec.track == Track::Notes { MAX_EVENTS } else { 0 }),
                     preview: None,
+                    keys: Vec::with_capacity(MAX_HELD),
                     outs: (0..spec.outputs.len() + spec.buses).map(|_| SILENCE).collect(),
                     main: if spec.buses > 0 { spec.outputs.len() } else { 0 },
                     meter: meter(&module.id),
@@ -355,6 +369,8 @@ pub enum Message {
     /// Where the sound card leaves what it hears.
     Input(Option<Consumer<Frame>>),
     Preview { node: usize, pitch: u8 },
+    /// A key that somebody presses, or lets go with a velocity of 0.
+    Key { node: usize, pitch: u8, vel: f32 },
 }
 
 /// What the engine no longer needs, to be freed in another thread.
@@ -454,6 +470,7 @@ impl Engine {
                         std::mem::swap(&mut new.smooth, &mut old.smooth);
                         std::mem::swap(&mut new.outs, &mut old.outs);
                         std::mem::swap(&mut new.held, &mut old.held);
+                        std::mem::swap(&mut new.keys, &mut old.keys);
                         new.preview = old.preview;
                     }
                 }
@@ -490,6 +507,13 @@ impl Engine {
             Message::Input(source) => {
                 self.primed = false;
                 return std::mem::replace(&mut self.source, source).map(Garbage::Input);
+            }
+            Message::Key { node, pitch, vel } => {
+                if let Some(node) = self.plan.nodes.get_mut(node)
+                    && node.keys.len() < node.keys.capacity()
+                {
+                    node.keys.push((pitch, vel));
+                }
             }
             Message::Preview { node, pitch } => {
                 if let Some(node) = self.plan.nodes.get_mut(node) {
@@ -575,6 +599,7 @@ impl Engine {
                 step_seconds: (1.0 / (per_sample * self.sr as f64)) as f32,
                 notes: &node.notes,
                 clips: &node.clips,
+                sample: node.sample.as_deref(),
                 input: (&self.input.l, &self.input.r),
                 soloing,
             };

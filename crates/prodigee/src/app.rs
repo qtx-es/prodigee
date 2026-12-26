@@ -1,6 +1,7 @@
 use crate::audio::{self, Audio};
 use crate::chat::Chat;
 use crate::desk::Desk;
+use crate::piano::{self, Piano};
 use crate::rack::{Action, Rack};
 use crate::sequencer::{Ask, Sequencer};
 use crate::widgets::*;
@@ -8,7 +9,7 @@ use eframe::egui::*;
 use prodigee_ai::Assistant;
 use prodigee_core::catalog::{CATALOG, Track};
 use prodigee_core::document::Document;
-use prodigee_core::ops::Op;
+use prodigee_core::ops::{Op, Value};
 use prodigee_core::live::Recorded;
 use prodigee_core::project::{OUT, Project, Sound};
 use prodigee_core::take::{Take, Takes};
@@ -25,6 +26,7 @@ pub struct App {
     rack: Rack,
     desk: Desk,
     sequencer: Sequencer,
+    piano: Piano,
     /// In the middle, the desk or the rack.
     mixing: bool,
     /// Below, the sequencer.
@@ -63,6 +65,13 @@ fn disarmed(mut project: Project) -> Project {
     project
 }
 
+fn note_name(pitch: f32) -> String {
+    const NAMES: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+    let n = pitch.round() as i32;
+    let cents = ((pitch - n as f32) * 100.0).round();
+    format!("{}{}{}", NAMES[n.rem_euclid(12) as usize], n.div_euclid(12) - 1, if cents == 0.0 { String::new() } else { format!(" {cents:+} cents") })
+}
+
 fn on(project: &Project, id: &str, key: &str) -> bool {
     project.module(id).and_then(|m| Some(m.get(m.spec().param(key)?))).is_some_and(|v| v > 0.5)
 }
@@ -92,6 +101,7 @@ impl App {
             rack: Rack::default(),
             desk: Desk::default(),
             sequencer: Sequencer::default(),
+            piano: Piano::default(),
             mixing: false,
             arranging: true,
             count_in: true,
@@ -114,6 +124,7 @@ impl App {
         if self.audio.controller.playing() {
             self.audio.controller.stop();
         }
+        self.piano.silence(&mut self.audio.controller);
         self.audio.controller.seek(0.0);
         self.document = Document::new(disarmed(project), takes);
         self.sequencer = Sequencer::default();
@@ -177,6 +188,34 @@ impl App {
             Ok(take) => self.import_take(take),
             Err(e) => self.notice = Some(format!("{}: {e}", path.display())),
         }
+    }
+
+    fn sample(&mut self, id: &str, path: Option<PathBuf>) {
+        let Some(path) = path.or_else(|| rfd::FileDialog::new().add_filter("WAV", &["wav"]).pick_file()) else { return };
+        let name = path.file_stem().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        match std::fs::read(&path).map_err(|e| e.to_string()).and_then(|data| wav::read(&data)) {
+            Ok(take) => self.load_sample(id, &name, take),
+            Err(e) => self.notice = Some(format!("{}: {e}", path.display())),
+        }
+    }
+
+    /// Gives it to a sampler, in tune if its pitch can be heard, and turns an
+    /// oscillator to it if none was.
+    pub fn load_sample(&mut self, id: &str, name: &str, take: Take) {
+        if take.left.is_empty() {
+            self.notice = Some(format!("{name} is empty"));
+            return;
+        }
+        let pitch = take.pitch();
+        let take = self.document.add_sample(name, take);
+        let mut ops = vec![Op::Sample { id: id.into(), take: Some(take.clone()) }];
+        ops.push(Op::set(id, "root", pitch.unwrap_or(60.0)));
+        let plays = |key: &str| self.project().module(id).and_then(|m| Some(m.spec().param(key)?.show(*m.params.get(key)?))).is_some_and(|e| e == "sample" || e == "grains");
+        if !plays("a_engine") && !plays("b_engine") {
+            ops.push(Op::Set { id: id.into(), params: [("a_engine".to_string(), Value::Name("sample".into())), ("a_shape".to_string(), Value::Number(0.0))].into() });
+        }
+        self.edit(&format!("Sample {take}"), &ops);
+        self.notice = Some(pitch.map_or_else(|| format!("{take}: no clear pitch, so it sounds as it is at C4"), |p| format!("{take}: its pitch is {}", note_name(p))));
     }
 
     /// Puts it where the song is, in the chosen audio track or in a new one.
@@ -259,6 +298,8 @@ impl App {
 
     fn shortcuts(&mut self, ui: &Ui) {
         let ctx = ui.ctx();
+        let track = self.sequencer.track(self.document.project()).map(|m| m.id.clone());
+        self.piano.keys(ctx, track.as_deref(), &mut self.audio.controller);
         let hit = |m, k| ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(m, k)));
         if hit(Modifiers::COMMAND | Modifiers::SHIFT, Key::S) {
             self.save(true);
@@ -273,6 +314,9 @@ impl App {
             ctx.memory_mut(|m| m.move_focus(FocusDirection::None));
             self.rack.back = !self.rack.back;
             self.mixing = false;
+        }
+        if hit(Modifiers::NONE, Key::F4) {
+            self.piano.toggle(&mut self.audio.controller);
         }
         if hit(Modifiers::NONE, Key::F5) {
             self.mixing = true;
@@ -346,6 +390,9 @@ impl App {
             if ui.add(Button::new("Sequencer").selected(self.arranging)).on_hover_text("F7").clicked() {
                 self.arranging = !self.arranging;
             }
+            if ui.add(Button::new("Keys").selected(self.piano.open)).on_hover_text("Play in the chosen track (F4)").clicked() {
+                self.piano.toggle(&mut self.audio.controller);
+            }
             ui.separator();
             let playing = self.audio.controller.playing();
             if ui.add(Button::new(if playing { "Stop" } else { "Play" }).min_size(vec2(68.0, 0.0)).selected(playing)).on_hover_text("Space").clicked() {
@@ -409,6 +456,7 @@ impl eframe::App for App {
             if self.audio.controller.recording() {
                 self.audio.controller.punch_out();
             }
+            self.piano.silence(&mut self.audio.controller);
             let cut = self.audio.controller.cut();
             self.audio = audio::start(self.document.project(), self.document.takes());
             self.audio.controller.seek(step);
@@ -451,8 +499,13 @@ impl eframe::App for App {
                 self.audio.controller.seek(step);
             }
         }
+        if self.piano.open {
+            Panel::bottom("piano").exact_size(piano::TALL).resizable(false).frame(Frame::new().fill(Color32::from_rgb(26, 27, 30)).inner_margin(6)).show(ui, |ui| {
+                self.piano.show(ui, self.sequencer.track(self.document.project()), &mut self.audio.controller);
+            });
+        }
         let middle = CentralPanel::default().frame(dark).show(ui, |ui| {
-            if self.mixing { self.desk.show(ui, self.document.project(), &self.audio.controller) } else { self.rack.show(ui, self.document.project(), &self.audio.controller) }
+            if self.mixing { self.desk.show(ui, self.document.project(), &self.audio.controller) } else { self.rack.show(ui, self.document.project(), self.document.takes(), &self.audio.controller) }
         });
         actions.extend(middle.inner);
         for action in actions {
@@ -463,6 +516,7 @@ impl eframe::App for App {
                         self.notice = Some(e);
                     }
                 }
+                Action::Sample(id, path) => self.sample(&id, path),
                 Action::Preview(id, pitch) => self.audio.controller.preview(&id, pitch),
             }
         }

@@ -60,6 +60,8 @@ fn schema() -> Value {
                 op("add", &["kind", "id"], json!({"kind": {"enum": kinds}, "id": id, "params": params})),
                 op("remove", &["id"], json!({"id": id})),
                 op("set", &["id", "params"], json!({"id": id, "params": params})),
+                op("preset", &["id", "name"], json!({"id": id, "name": {"type": "string", "description": "One of the presets of its kind: all its knobs change"}})),
+                op("sample", &["id"], json!({"id": id, "take": {"type": "string", "description": "A take that is already in the project; without it, none"}})),
                 op("connect", &["from", "to"], json!({"from": port, "to": port})),
                 op("disconnect", &["to"], json!({"to": port})),
                 op("clip", &["id", "clip"], json!({

@@ -63,6 +63,8 @@ pub static SPEC: Spec = Spec {
     place: Place::Desk,
     // the sound and the sends
     buses: 1 + SENDS,
+    presets: &[],
+    sampler: false,
     build: |_| Box::new(Channel::default()),
 };
 

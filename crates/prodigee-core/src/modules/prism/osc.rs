@@ -1,15 +1,18 @@
 //! The oscillator of Prism: six ways to make a tone behind the same knobs.
 
+use super::neural::{BANDS, HARMONICS, Model};
 use super::tables::{FRAMES, PARTIALS, Tables, wrap};
 use crate::dsp::{Delay, Noise, Svf, SvfCoef, pole};
+use crate::take::Take;
 use std::f32::consts::{PI, TAU};
 
-pub const ENGINES: &[&str] = &["wavetable", "spectral", "cloud", "modal", "string", "noise"];
+pub const ENGINES: &[&str] = &["wavetable", "spectral", "cloud", "modal", "string", "noise", "sample", "grains", "neural"];
 pub const WARPS: &[&str] = &["none", "bend", "sync", "formant", "fm", "self", "fold", "ring"];
 pub const COPIES: usize = 8;
+pub const LOOPS: &[&str] = &["off", "on", "both ways"];
 
 /// What the knobs and the modulation ask for, for a few samples.
-pub struct Shape {
+pub struct Shape<'a> {
     pub engine: usize,
     pub table: usize,
     pub shape: f32,
@@ -26,6 +29,18 @@ pub struct Shape {
     pub decay: f32,
     pub bow: f32,
     pub spot: f32,
+    /// Seconds of a grain, and how fast the grains go through the sample.
+    pub grain: f32,
+    pub scan: f32,
+    pub sample: Option<&'a Take>,
+    /// Frequency at which the sample sounds as it is.
+    pub root: f32,
+    pub looping: usize,
+    /// From 0 to 1.
+    pub loop_range: [f32; 2],
+    /// Of the note, as a MIDI number, and its velocity.
+    pub pitch: f32,
+    pub vel: f32,
     pub gate: bool,
     pub sr: f32,
     /// Samples that it will be used for.
@@ -68,6 +83,20 @@ pub struct Osc {
     band: [Svf; 2],
     band_coef: SvfCoef,
     band_gain: f32,
+    /// Seconds of the sample where each copy or grain is.
+    place: [f64; COPIES],
+    /// Those of the head that the grains follow.
+    head: f64,
+    /// Samples since the note started.
+    age: f32,
+    octave: usize,
+    /// What the network said the last time, and parts until the next.
+    heard: [f32; HARMONICS],
+    wait: u32,
+    air: [Svf; BANDS + 1],
+    air_coef: [SvfCoef; BANDS + 1],
+    /// What it is, and how much it changes in each sample.
+    air_gain: [[f32; 2]; BANDS + 1],
     /// Before folding.
     last: [f32; 2],
     /// The two last samples, for the feedback.
@@ -97,6 +126,11 @@ fn rounding(t: f32) -> (f32, f32) {
         (far4 / 24.0, far4 * far / 120.0)
     }
 }
+
+/// Centers of the bands of the network, and one more over what it heard: the
+/// recordings that it learned from end at 8 kHz.
+const AIR: [f32; BANDS + 1] = [125.0, 354.0, 671.0, 1162.0, 1897.0, 2939.0, 4327.0, 6286.0, 10500.0];
+const AIR_Q: f32 = 1.8;
 
 fn window(x: f32) -> f32 {
     let y = 4.0 * x * (1.0 - x);
@@ -137,6 +171,15 @@ impl Osc {
             band: Default::default(),
             band_coef: SvfCoef::new(1000.0, 0.7, sr),
             band_gain: 1.0,
+            place: [0.0; COPIES],
+            head: 0.0,
+            age: 0.0,
+            octave: 0,
+            heard: [0.0; HARMONICS],
+            wait: 0,
+            air: Default::default(),
+            air_coef: AIR.map(|f| SvfCoef::new(f, AIR_Q, sr)),
+            air_gain: [[0.0; 2]; BANDS + 1],
             last: [0.0; 2],
             fed: [0.0; 2],
         }
@@ -145,6 +188,10 @@ impl Osc {
     /// A note starts. `fresh` if the voice was silent.
     pub fn strike(&mut self, s: &Shape, fresh: bool) {
         self.strike = 0.0;
+        (self.age, self.wait, self.head) = (0.0, 0, 0.0);
+        if let (6, Some(take)) = (s.engine, s.sample) {
+            self.place = [(s.shape * take.seconds()) as f64; COPIES];
+        }
         if !fresh {
             return;
         }
@@ -161,7 +208,7 @@ impl Osc {
         let p = &mut self.partials;
         p.gain = [[0.0; PARTIALS]; 2];
         for i in 0..PARTIALS {
-            let (sin, cos) = if s.engine == 1 { (TAU * wrap(self.noise.tick())).sin_cos() } else { (0.0, 0.0) };
+            let (sin, cos) = if matches!(s.engine, 1 | 8) { (TAU * wrap(self.noise.tick())).sin_cos() } else { (0.0, 0.0) };
             (p.re[i], p.im[i]) = (cos, sin);
         }
         if s.engine == 4 {
@@ -170,23 +217,40 @@ impl Osc {
         (self.loss, self.hum, self.pick) = (0.0, 0.0, 0.0);
         self.stiff = Default::default();
         self.band = Default::default();
+        self.air = Default::default();
+        self.air_gain = [[0.0; 2]; BANDS + 1];
         (self.last, self.fed) = ([0.0; 2], [0.0; 2]);
     }
 
     fn grain(&mut self, i: usize, s: &Shape) {
         self.life[i] = 0.0;
-        self.speed[i] = 1.0 / (s.sr * (0.09 + 0.05 * self.noise.tick()));
+        self.speed[i] = 1.0 / (s.sr * s.grain * (1.0 + 0.5 * self.noise.tick()));
         self.chance[i] = std::array::from_fn(|_| self.noise.tick());
+        if let (7, Some(take)) = (s.engine, s.sample) {
+            let long = take.seconds() as f64;
+            let at = (s.shape + self.chance[i][2] * s.spot * 0.25) as f64 * long + self.head;
+            self.place[i] = at.rem_euclid(long.max(1e-3));
+        }
     }
 
     /// Gets ready for the next `s.n` samples.
-    pub fn prepare(&mut self, s: &Shape, tables: &Tables) {
+    pub fn prepare(&mut self, s: &Shape, tables: &Tables, model: &Model) {
         self.at_step = (s.shape * (FRAMES - 1) as f32 - self.at) / s.n as f32;
         // a strike goes from a soft mallet to a hard one
         self.strike_step = 1.0 / (s.sr * 0.006 * 0.08f32.powf(s.bright));
         match s.engine {
             0 | 2 => self.waves(s),
-            1 | 3 => self.bank(s, tables),
+            6 | 7 => {
+                self.waves(s);
+                // the copy of the sample whose highs do not come back as something else
+                let rate = s.sample.map_or(1.0, |t| s.dt / s.root * t.sr);
+                self.octave = (rate / 1.5).max(1.0).log2().ceil() as usize;
+            }
+            1 | 3 => {
+                let partials = tables.partials(s.table, s.shape * (FRAMES - 1) as f32);
+                self.bank(s, partials);
+            }
+            8 => self.play(s, model),
             4 => self.tune_string(s),
             _ => {
                 let q = 0.5 * 160f32.powf(s.shape);
@@ -202,7 +266,7 @@ impl Osc {
         let gain = 1.0 / n.sqrt();
         for i in 0..s.copies {
             let side = if s.copies == 1 { 0.0 } else { 2.0 * i as f32 / (n - 1.0) - 1.0 };
-            let (tune, side) = if s.engine == 2 {
+            let (tune, side) = if matches!(s.engine, 2 | 7) {
                 (self.chance[i][0], self.chance[i][1])
             } else {
                 // not evenly, so that they do not beat together; neighbours go to opposite sides
@@ -227,12 +291,41 @@ impl Osc {
         self.mips = slopes.map(|x| Tables::mip(fastest * x, limit));
     }
 
-    fn bank(&mut self, s: &Shape, tables: &Tables) {
-        let rings = s.engine == 3;
-        let mut gains = tables.partials(s.table, s.shape * (FRAMES - 1) as f32);
+    /// Asks the network, not in every part: an instrument does not change so fast.
+    fn play(&mut self, s: &Shape, model: &Model) {
+        if self.wait == 0 {
+            self.wait = 6;
+            // `decay` stretches the time of the note; at 2 it is the real one
+            let seconds = 0.012 + self.age / s.sr * 2.0 / s.decay;
+            let out = model.frame(s.shape, s.spot, s.pitch, s.vel, seconds);
+            self.heard.copy_from_slice(&out[..HARMONICS]);
+            // over 7 kHz it did not hear anything: they go on falling from the last ones
+            let last = (7000.0 / (s.dt * s.sr)) as usize;
+            if (1..HARMONICS).contains(&last) {
+                let from = last.saturating_sub(3);
+                let level = self.heard[from..last].iter().sum::<f32>() / (last - from) as f32;
+                for (i, g) in self.heard.iter_mut().enumerate().skip(last) {
+                    *g = level * (last as f32 / (i + 1) as f32).powi(3);
+                }
+            }
+            let steps = (self.wait * s.n as u32) as f32;
+            for (i, gain) in self.air_gain.iter_mut().enumerate() {
+                let level = if i < BANDS { out[HARMONICS + i] } else { out[HARMONICS + BANDS - 1] * 0.5 };
+                // the noise of a band of this width, compared with the white one
+                let through = 0.577 * (PI / 2.0 * AIR[i] / AIR_Q / (s.sr / 2.0)).sqrt() * AIR_Q;
+                gain[1] = (level * 0.4 / through - gain[0]) / steps;
+            }
+        }
+        self.wait -= 1;
+        self.bank(s, self.heard);
+    }
+
+    fn bank(&mut self, s: &Shape, mut gains: [f32; PARTIALS]) {
+        let (rings, neural) = (s.engine == 3, s.engine == 8);
         // from the harmonics of a string to those of a bar
         let bend = 0.4 * s.stretch * s.stretch * s.stretch;
-        let tilt = (0.5 - s.bright) * 2.0;
+        // the network knows its own brightness: there, the default changes nothing
+        let tilt = (if neural { 0.6 } else { 0.5 } - s.bright) * 2.0;
         let mut power = 1e-9;
         for (i, g) in gains.iter_mut().enumerate() {
             let n = (i + 1) as f32;
@@ -248,14 +341,14 @@ impl Osc {
             let (sin, cos) = (TAU * dt.min(0.5)).sin_cos();
             (self.partials.cos[i], self.partials.sin[i]) = (cos * radius, sin * radius);
             // where it is struck, the partials that do not move there are missing
-            let spot = (PI * n * (0.5 - 0.48 * s.spot)).sin().abs();
+            let spot = if neural { 1.0 } else { (PI * n * (0.5 - 0.48 * s.spot)).sin().abs() };
             // up to 20 kHz, and leaving little by little
             let edge = ((0.21 - dt) / 0.03).clamp(0.0, 1.0);
             *g = if rings { g.sqrt() * n.powf(-0.4) } else { *g * n.powf(-tilt) } * spot;
             power += *g * *g;
             *g *= edge;
         }
-        let level = if rings { 1.1 } else { 0.64 } / power.sqrt();
+        let level = if neural { 0.45 } else { (if rings { 1.1 } else { 0.64 }) / power.sqrt() };
         for (i, g) in gains.iter().enumerate() {
             let side = if i == 0 { 0.0 } else if i % 2 == 1 { s.spread } else { -s.spread } * 0.8;
             for c in 0..2 {
@@ -307,6 +400,7 @@ impl Osc {
     /// `other` is what the other oscillator gave.
     pub fn tick(&mut self, s: &Shape, tables: &Tables, other: f32) -> [f32; 2] {
         self.at += self.at_step;
+        self.age += 1.0;
         let mut y = match s.engine {
             0 => {
                 let mut y = [0.0; 2];
@@ -329,7 +423,9 @@ impl Osc {
                 }
                 y
             }
-            1 | 3 => {
+            6 => self.sampler(s),
+            7 => self.grains(s),
+            1 | 3 | 8 => {
                 let x = if s.engine == 3 { self.exciter(s) } else { 0.0 };
                 let p = &mut self.partials;
                 // in lanes, so that the compiler does several at once
@@ -346,7 +442,16 @@ impl Osc {
                         sum[1][k] += im * p.gain[1][i];
                     }
                 }
-                let y = sum.map(|s| s.iter().sum::<f32>());
+                let mut y = sum.map(|s| s.iter().sum::<f32>());
+                if s.engine == 8 {
+                    let x = self.noise.tick();
+                    for (i, (svf, gain)) in self.air.iter_mut().zip(&mut self.air_gain).enumerate() {
+                        gain[0] += gain[1];
+                        let x = svf.tick(x, &self.air_coef[i]).1 * gain[0];
+                        let side = if i % 2 == 0 { 0.5 } else { -0.5 } * s.spread;
+                        y = [y[0] + x * (1.0 - side), y[1] + x * (1.0 + side)];
+                    }
+                }
                 if s.engine == 3 { y.map(|y| tanh(y * 0.5) * 2.0) } else { y }
             }
             4 => self.pluck(s),
@@ -373,6 +478,58 @@ impl Osc {
             _ => {}
         }
         self.fed = [(y[0] + y[1]) * 0.5, self.fed[0]];
+        y
+    }
+
+    fn sampler(&mut self, s: &Shape) -> [f32; 2] {
+        let Some(take) = s.sample else { return [0.0; 2] };
+        let long = take.seconds();
+        let [from, to] = s.loop_range.map(|x| (x * long) as f64);
+        let inside = to - from;
+        // too short to be a loop
+        let looping = if inside > 0.0005 { s.looping } else { 0 };
+        // around the jump, what is before the loop comes in little by little
+        let fade = (inside / 4.0).min(0.01).min(from);
+        let mut y = [0.0; 2];
+        for i in 0..s.copies {
+            let place = &mut self.place[i];
+            let mut at = *place;
+            if looping == 2 && at > to {
+                // the way back: `place` goes on, and what is read is its reflection
+                let turn = (at - to).rem_euclid(inside * 2.0);
+                at = if turn < inside { to - turn } else { from + turn - inside };
+            }
+            let mut x = take.read_octave(self.octave, at);
+            if looping == 1 && fade > 0.0 && at > to - fade {
+                let k = ((at - (to - fade)) / fade) as f32;
+                let other = take.read_octave(self.octave, at - inside);
+                x = [x[0] + (other[0] - x[0]) * k, x[1] + (other[1] - x[1]) * k];
+            }
+            y = [y[0] + x[0] * self.pan[i][0], y[1] + x[1] * self.pan[i][1]];
+            *place += (self.dt[i] / s.root) as f64;
+            if looping == 1 && *place >= to {
+                *place = from + (*place - to).rem_euclid(inside);
+            }
+        }
+        // starting in the middle of a wave does not click
+        let k = if s.shape > 0.0 { (self.age / (0.001 * s.sr)).min(1.0) } else { 1.0 };
+        y.map(|y| y * k)
+    }
+
+    fn grains(&mut self, s: &Shape) -> [f32; 2] {
+        let Some(take) = s.sample else { return [0.0; 2] };
+        self.head += (s.scan / s.sr) as f64;
+        let mut y = [0.0; 2];
+        for i in 0..s.copies {
+            let x = take.read_octave(self.octave, self.place[i]);
+            let k = window(self.life[i]) * 1.6;
+            y = [y[0] + x[0] * self.pan[i][0] * k, y[1] + x[1] * self.pan[i][1] * k];
+            self.place[i] += (self.dt[i] / s.root) as f64;
+            self.life[i] += self.speed[i];
+            if self.life[i] >= 1.0 {
+                self.grain(i, s);
+            }
+        }
         y
     }
 

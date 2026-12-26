@@ -44,6 +44,9 @@ pub struct Module {
     pub kind: String,
     #[serde(default)]
     pub params: BTreeMap<String, f32>,
+    /// The take that it plays with its notes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sample: Option<String>,
     /// Its track in the sequencer.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub clips: Vec<Clip>,
@@ -187,7 +190,7 @@ impl fmt::Display for PortRef {
 
 impl Module {
     pub fn new(id: &str, spec: &Spec) -> Self {
-        let mut module = Module { id: id.into(), kind: spec.kind.into(), params: BTreeMap::new(), clips: Vec::new() };
+        let mut module = Module { id: id.into(), kind: spec.kind.into(), params: BTreeMap::new(), sample: None, clips: Vec::new() };
         module.complete(spec);
         module
     }
@@ -231,6 +234,12 @@ impl Module {
     /// Its kind was checked when it was added or loaded.
     pub fn spec(&self) -> &'static Spec {
         catalog::spec(&self.kind).expect("unknown kinds are refused when loading")
+    }
+
+    /// The preset that it has, while nobody touches it.
+    pub fn preset(&self) -> Option<&'static str> {
+        let spec = self.spec();
+        spec.presets.iter().map(|p| p.name).find(|name| spec.preset(name).is_ok_and(|values| values.iter().all(|(p, v)| (self.get(p) - v).abs() < 1e-6)))
     }
 
     pub fn get(&self, param: &Param) -> f32 {

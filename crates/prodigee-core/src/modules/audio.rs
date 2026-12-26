@@ -18,6 +18,8 @@ pub static SPEC: Spec = Spec {
     track: Track::Audio,
     place: Place::Rack,
     buses: 0,
+    presets: &[],
+    sampler: false,
     build: |_| Box::new(AudioTrack),
 };
 

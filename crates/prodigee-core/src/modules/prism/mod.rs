@@ -2,14 +2,17 @@
 //! rate, from the oscillators to the filters, and only the sum comes back down.
 
 mod filter;
+mod neural;
 mod osc;
+mod presets;
 mod tables;
 
-use crate::catalog::{Place, Spec, Track, audio, choice, cv, lin, log};
+use crate::catalog::{Place, SAMPLE_GROUP, Spec, Track, audio, choice, cv, lin, log};
 use crate::dsp::*;
 use crate::engine::{BLOCK, Context, Inputs, NoteEvent, Processor, Signal};
 use filter::{Filter, FilterCoef, TYPES};
-use osc::{COPIES, ENGINES, Osc, Shape, WARPS};
+use neural::{MODEL, Model};
+use osc::{COPIES, ENGINES, LOOPS, Osc, Shape, WARPS};
 use std::f32::consts::{PI, TAU};
 use tables::{NAMES, TABLES, Tables, wrap};
 
@@ -19,12 +22,12 @@ const COUNT: &[&str] = &["1", "2", "3", "4", "5", "6", "7", "8"];
 const SOURCES: &[&str] = &["none", "env2", "env3", "lfo1", "lfo2", "velocity", "key", "random", "macro1", "macro2", "cv1", "cv2"];
 const TARGETS: &[&str] = &[
     "pitch", "a_semi", "b_semi", "a_shape", "b_shape", "a_warp_amt", "b_warp_amt", "a_level", "b_level", "detune", "f1_cutoff", "f2_cutoff", "f1_reso",
-    "f2_reso", "stretch", "bright", "decay", "bow", "spot", "pan", "volume", "lfo1_rate", "lfo2_rate",
+    "f2_reso", "stretch", "bright", "decay", "bow", "spot", "pan", "volume", "lfo1_rate", "lfo2_rate", "scan",
 ];
 
 /// The same order as `TARGETS`.
 #[derive(Clone, Copy)]
-enum T { Pitch, Semi, Shape = 3, Warp = 5, Level = 7, Detune = 9, Cutoff, Reso = 12, Stretch = 14, Bright, Decay, Bow, Spot, Pan, Volume, Rate }
+enum T { Pitch, Semi, Shape = 3, Warp = 5, Level = 7, Detune = 9, Cutoff, Reso = 12, Stretch = 14, Bright, Decay, Bow, Spot, Pan, Volume, Rate, Scan = 23 }
 
 crate::params! {
     a_engine: choice("Engine", "Oscillator A", ENGINES, 0),
@@ -54,6 +57,12 @@ crate::params! {
     decay: log("Decay", "Body", 0.05, 20.0, 2.0, "s"),
     bow: lin("Bow", "Body", 0.0, 1.0, 0.0, ""),
     spot: lin("Spot", "Body", 0.0, 1.0, 0.4, ""),
+    grain: log("Length", "Grains", 0.01, 1.0, 0.09, "s"),
+    scan: lin("Scan", "Grains", -2.0, 2.0, 1.0, "x"),
+    root: lin("Root", SAMPLE_GROUP, 12.0, 120.0, 60.0, ""),
+    looping: choice("Loop", SAMPLE_GROUP, LOOPS, 0),
+    loop_start: lin("From", SAMPLE_GROUP, 0.0, 1.0, 0.0, ""),
+    loop_end: lin("To", SAMPLE_GROUP, 0.0, 1.0, 1.0, ""),
     sub: lin("Sub", "Mix", 0.0, 1.0, 0.0, ""),
     route: choice("Route", "Mix", &["serial", "parallel", "split"], 0),
     f1_type: choice("Type", "Filter 1", TYPES, 1),
@@ -131,9 +140,13 @@ pub static SPEC: Spec = Spec {
 - modal: a body that is struck. `table` and `shape` say which partials it has, `stretch` goes from string to bar and bell, `decay` how long it rings, `bright` how hard the mallet is and how long the highs last, `spot` where it is struck. `bow` changes the strike into rubbing while the key is down.
 - string: a plucked string. `shape` goes from finger to pick, `stretch` is its stiffness, `bow` keeps it moving; `decay`, `bright` and `spot` as in modal.
 - noise: `shape` goes from white to a whistle at the pitch.
+- sample: plays the take that the module has (op `sample`), higher or lower with the notes. `shape` is where it starts, `root` the pitch that it has, `looping` with `loop_start` and `loop_end` (parts of the whole, 0 to 1).
+- grains: small pieces of the sample. `shape` is where they come from, `scan` how fast they go through it without changing the pitch (1 real time, 0 frozen, negative backwards), `spot` how far they scatter, `grain` their length, `unison` how many (use 6 or more).
+- neural: a network trained with recordings of real instruments. `shape` and `spot` are a map of 12 instruments, and between them there are others that do not exist. At `spot` 0 are the winds, with `shape` at 0, 0.33, 0.67 and 1: flute, two reeds, brass; at 0.5 violin, low strings, voice, organ; at 1 guitar, piano, mallets, bass. It answers to pitch and velocity as they do; `decay` is the speed of its time (2 is real), `bright` tilts it and `stretch` bends its harmonics. Move it slowly over the map with an LFO.
+Without a sample, sample and grains are silent. `grain` is also for cloud.
 The group Body is shared by both oscillators. For struck and plucked sounds put e1_sustain at 1 and let `decay` do its work.
-Warps, with `*_warp_amt`: bend, sync, formant, fm (by the other oscillator, even if its level is 0) and self (feedback) only work with wavetable and cloud; fold and ring (with the other oscillator) with all. `route`: serial is A+B -> 1 -> 2; parallel adds both filters; split sends A to 1 and B to 2. `sub` is a sine an octave down that skips the filters. Filters: comb rings at its cutoff (with key at 1 it is in tune) and disperse turns attacks into chirps. env 2 opens the filters by `f*_env` octaves.
-Modulation: 8 slots, each adds from * amount to its target. At 1 it moves a pitch 24 semitones, a cutoff 5 octaves, `decay` and the rates of the LFOs 4 octaves, detune 100 cents, and the rest their whole travel. The LFOs are per voice and go from -1 to 1; random changes with each note; key is 0 at middle C and 1 two octaves up. Give movement: a sound with env3 or an LFO on the shape is much more alive. In mono, notes that overlap slide. CV: cv1 and cv2 go to the matrix, pitch_cv moves 1 semitone.",
+Warps, with `*_warp_amt`: bend, sync, formant, fm (by the other oscillator, even if its level is 0) and self (feedback) only work with wavetable and cloud; fold and ring (with the other oscillator) with all, also with samples. `route`: serial is A+B -> 1 -> 2; parallel adds both filters; split sends A to 1 and B to 2. `sub` is a sine an octave down that skips the filters. Filters: comb rings at its cutoff (with key at 1 it is in tune) and disperse turns attacks into chirps. env 2 opens the filters by `f*_env` octaves.
+Modulation: 8 slots, each adds from * amount to its target. At 1 it moves a pitch 24 semitones, a cutoff 5 octaves, `decay` and the rates of the LFOs 4 octaves, detune 100 cents, scan 2, and the rest their whole travel. The LFOs are per voice and go from -1 to 1; random changes with each note; key is 0 at middle C and 1 two octaves up. Give movement: a sound with env3 or an LFO on the shape is much more alive. In mono, notes that overlap slide. CV: cv1 and cv2 go to the matrix, pitch_cv moves 1 semitone.",
     color: [44, 78, 104],
     params: PARAMS,
     inputs: &[cv("cv1"), cv("cv2"), cv("pitch_cv")],
@@ -141,11 +154,14 @@ Modulation: 8 slots, each adds from * amount to its target. At 1 it moves a pitc
     track: Track::Notes,
     place: Place::Rack,
     buses: 0,
+    presets: presets::PRESETS,
+    sampler: true,
     build: |sr| {
         // made here, and not in the thread of the audio
-        let tables = &*TABLES;
+        let (tables, model) = (&*TABLES, &*MODEL);
         Box::new(Prism {
             tables,
+            model,
             voices: (0..VOICES).map(|i| Voice::new(i as u32, sr * 2.0)).collect(),
             held: Vec::with_capacity(32),
             clock: 0,
@@ -285,6 +301,7 @@ impl Voice {
 
 struct Prism {
     tables: &'static Tables,
+    model: &'static Model,
     voices: Vec<Voice>,
     /// In mono, the keys that are down, the last one at the end.
     held: Vec<u8>,
@@ -344,7 +361,7 @@ struct Common<'a> {
 
 impl Voice {
     /// Adds `FINE` samples to `out`.
-    fn part(&mut self, c: &Common, from: usize, tables: &Tables, out: [&mut [f32]; 2]) {
+    fn part(&mut self, c: &Common, from: usize, (tables, model): (&Tables, &Model), out: [&mut [f32]; 2]) {
         let g = |i: P| c.p[i as usize];
         let nth = |i: P, step: usize, n: usize| c.p[i as usize + step * n];
         let seconds = PART as f32 / c.cx.sr;
@@ -360,7 +377,7 @@ impl Voice {
         let slots = |sources: &[f32; SOURCES.len()], mods: &mut [f32; TARGETS.len()], rates: bool| {
             for n in 0..SLOTS {
                 let to = nth(P::m1_to, SLOT, n) as usize;
-                if rates == (to >= T::Rate as usize) {
+                if rates == (T::Rate as usize..T::Scan as usize).contains(&to) {
                     mods[to] += sources[nth(P::m1_from, SLOT, n) as usize] * nth(P::m1_amt, SLOT, n);
                 }
             }
@@ -401,6 +418,14 @@ impl Voice {
                 decay: (g(P::decay) * (4.0 * m(T::Decay)).exp2()).clamp(0.02, 40.0),
                 bow: unit(g(P::bow) + m(T::Bow)),
                 spot: unit(g(P::spot) + m(T::Spot)),
+                grain: g(P::grain),
+                scan: g(P::scan) + 2.0 * m(T::Scan),
+                sample: c.cx.sample,
+                root: 440.0 * ((g(P::root) - 69.0) / 12.0).exp2(),
+                looping: g(P::looping) as usize,
+                loop_range: [g(P::loop_start), g(P::loop_end)],
+                pitch,
+                vel: self.vel,
                 gate: self.gate,
                 sr: c.sr,
                 n: FINE,
@@ -420,7 +445,7 @@ impl Voice {
         }
         for i in 0..2 {
             if used[i] {
-                self.osc[i].prepare(&shapes[i], tables);
+                self.osc[i].prepare(&shapes[i], tables, model);
             }
         }
 
@@ -507,7 +532,7 @@ impl Processor for Prism {
             let [l, r] = &mut sum;
             for v in &mut self.voices {
                 if v.gate || v.amp.level > 1e-4 {
-                    v.part(&common, from, self.tables, [&mut l[from * 2..][..FINE], &mut r[from * 2..][..FINE]]);
+                    v.part(&common, from, (self.tables, self.model), [&mut l[from * 2..][..FINE], &mut r[from * 2..][..FINE]]);
                 }
             }
         }

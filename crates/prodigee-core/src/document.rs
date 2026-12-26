@@ -45,6 +45,16 @@ impl Document {
         name
     }
 
+    /// With a name that comes from that of its file.
+    pub fn add_sample(&mut self, name: &str, take: Take) -> String {
+        let clean: String = name.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).take(32).collect();
+        let clean = if clean.trim_matches('_').is_empty() { "sample".into() } else { clean.trim_matches('_').to_string() };
+        let name = std::iter::once(clean.clone()).chain((2..).map(|n| format!("{clean}_{n}"))).find(|n| !self.takes.contains_key(n)).expect("numbers do not end");
+        self.takes.insert(name.clone(), Arc::new(take));
+        self.dirty = true;
+        name
+    }
+
     /// Applies the operations as a single step of undo.
     pub fn edit(&mut self, label: &str, ops: &[Op]) -> Result<(), String> {
         self.seal();

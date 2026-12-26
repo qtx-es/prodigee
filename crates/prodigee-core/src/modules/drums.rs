@@ -41,6 +41,8 @@ pub static SPEC: Spec = Spec {
     track: Track::Notes,
     place: Place::Rack,
     buses: 0,
+    presets: &[],
+    sampler: false,
     build: |sr| {
         Box::new(Drums {
             hits: Default::default(),

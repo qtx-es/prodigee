@@ -140,7 +140,7 @@ impl Controller {
         }
         let same_shape = project.cables == self.sent.cables
             && project.modules.len() == self.sent.modules.len()
-            && project.modules.iter().zip(&self.sent.modules).all(|(a, b)| a.id == b.id && a.kind == b.kind && a.clips == b.clips);
+            && project.modules.iter().zip(&self.sent.modules).all(|(a, b)| a.id == b.id && a.kind == b.kind && a.clips == b.clips && a.sample == b.sample);
         if same_shape {
             let mut changes = Vec::new();
             if (project.tempo, project.swing) != (self.sent.tempo, self.sent.swing) {
@@ -282,6 +282,13 @@ impl Controller {
     pub fn preview(&mut self, module: &str, pitch: u8) {
         if let Some(&node) = self.places.get(module) {
             self.send(Message::Preview { node, pitch });
+        }
+    }
+
+    /// Presses a key of a module, or lets it go with a velocity of 0.
+    pub fn key(&mut self, module: &str, pitch: u8, vel: f32) {
+        if let Some(&node) = self.places.get(module) {
+            self.send(Message::Key { node, pitch, vel });
         }
     }
 

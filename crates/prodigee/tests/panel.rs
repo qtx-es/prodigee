@@ -3,7 +3,7 @@
 
 use anthropic::transport::mock::MockHttpClient;
 use anthropic::types::beta::messages::{BetaMessage, BetaToolUseBlockParam};
-use eframe::egui::{Key, Modifiers, Pos2, Rect, vec2};
+use eframe::egui::{Event, Key, Modifiers, OutputCommand, Pos2, Rect, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use prodigee::app::App;
@@ -309,4 +309,99 @@ fn the_big_synth_fits_in_the_rack() {
     let at = rect(&h, &format!("{id} a_shape")).center();
     drag(&mut h, at, at - vec2(0.0, 30.0));
     assert!(h.state().project().module(&id).unwrap().params["a_shape"] > 0.7);
+}
+
+#[test]
+fn presets_and_samples_from_the_panel() {
+    let mut project = Project::default();
+    project.apply(&project.ops_to_add("prism")).unwrap();
+    let mut h = open(project, MockHttpClient::new());
+    let at = rect(&h, "prism1 preset").center();
+    click(&mut h, at);
+    let at = rect(&h, "Pluck").center();
+    click(&mut h, at);
+    shot(&mut h, "presets");
+    let at = rect(&h, "glass bell").center();
+    click(&mut h, at);
+    assert_eq!(h.state().project().module("prism1").unwrap().preset(), Some("glass bell"));
+
+    let wave: Vec<f32> = (0..48000).map(|i| (i as f32 * 440.0 / 48000.0 * std::f32::consts::TAU).sin() * 0.5).collect();
+    h.state_mut().load_sample("prism1", "My Voice (2)", Take::new(48000.0, wave.clone(), wave));
+    h.run_steps(2);
+    let module = h.state().project().module("prism1").unwrap();
+    assert_eq!(module.sample.as_deref(), Some("my_voice__2"));
+    assert!((module.params["root"] - 69.0).abs() < 0.05, "{}", module.params["root"]);
+    assert_eq!(module.params["a_engine"], 6.0);
+    shot(&mut h, "sampler");
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run_steps(2);
+    assert_eq!(h.state().project().module("prism1").unwrap().preset(), Some("glass bell"));
+}
+
+#[test]
+fn the_keyboard_plays_in_the_chosen_track() {
+    let mut h = open(demo::project(), MockHttpClient::new());
+    assert!(h.query_by_label("piano 60").is_none());
+    h.key_press(Key::F4);
+    h.run_steps(3);
+    h.get_by_label("track pad").click();
+    h.run_steps(2);
+    let looping = h.state().project().looping.on;
+    // the row of the Q is an octave over that of the Z; L is still the loop, C is a note
+    h.key_down(Key::Q);
+    h.key_down(Key::C);
+    h.run_steps(2);
+    assert!(h.query_by_label("piano 60 down").is_some() && h.query_by_label("piano 52 down").is_some());
+    shot(&mut h, "piano");
+    h.key_up(Key::Q);
+    h.key_up(Key::C);
+    h.run_steps(2);
+    assert!(h.query_by_label("piano 60 down").is_none() && h.query_by_label("piano 52 down").is_none());
+    let at = rect(&h, "piano 55").center_bottom() - vec2(0.0, 8.0);
+    h.hover_at(at);
+    h.step();
+    h.drag_at(at);
+    h.run_steps(2);
+    assert!(h.query_by_label("piano 55 down").is_some());
+    h.drop_at(at);
+    h.run_steps(2);
+    assert!(h.query_by_label("piano 55 down").is_none());
+    assert_eq!(h.state().project().looping.on, looping);
+    h.key_press(Key::F4);
+    h.run_steps(2);
+    assert!(h.query_by_label("piano 60").is_none());
+}
+
+#[test]
+fn clips_are_copied_cut_and_pasted() {
+    let mut h = open(demo::project(), MockHttpClient::new());
+    let send = |h: &mut Harness<App>, event: Event| {
+        h.input_mut().events.push(event);
+        h.run_steps(2);
+    };
+    let copied = |h: &Harness<App>| {
+        h.output().platform_output.commands.iter().find_map(|c| if let OutputCommand::CopyText(t) = c { Some(t.clone()) } else { None })
+    };
+    let at = rect(&h, "bass clip 1").left_center() + vec2(60.0, 0.0);
+    click(&mut h, at);
+    h.input_mut().events.push(Event::Copy);
+    h.step();
+    let text = copied(&h).expect("it is in the clipboard");
+    let old = clip(&h, "bass", 1);
+    // in another track, where the song is
+    h.get_by_label("track pad").click();
+    h.run_steps(2);
+    send(&mut h, Event::Paste(text.clone()));
+    let new = clip(&h, "pad", 2);
+    assert_eq!((new.start, new.len, new.cycle, &new.content), (0.0, old.len, old.cycle, &old.content));
+    // what is not a clip does nothing
+    let before = h.state().project().clone();
+    send(&mut h, Event::Paste("hello".into()));
+    assert_eq!(*h.state().project(), before);
+    // the pasted one is chosen: it can be cut
+    send(&mut h, Event::Cut);
+    assert!(h.state().project().module("pad").unwrap().clip(2).is_none());
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run_steps(2);
+    assert!(h.state().project().module("pad").unwrap().clip(2).is_some());
 }

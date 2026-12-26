@@ -42,6 +42,8 @@ pub static SPEC: Spec = Spec {
     track: Track::Notes,
     place: Place::Rack,
     buses: 0,
+    presets: &[],
+    sampler: false,
     build: |_| {
         Box::new(Synth {
             voices: std::array::from_fn(|i| Voice { phase: [i as f32 * 0.137 % 1.0, i as f32 * 0.371 % 1.0], ..Default::default() }),

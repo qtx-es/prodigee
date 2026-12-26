@@ -21,6 +21,8 @@ pub static SPEC: Spec = Spec {
     track: Track::None,
     place: Place::Rack,
     buses: 0,
+    presets: &[],
+    sampler: false,
     build: |sr| Box::new(Echo { lines: [(); 2].map(|_| Delay::new((sr * 4.5) as usize)), low: [0.0; 2], length: 0.0 }),
 };
 

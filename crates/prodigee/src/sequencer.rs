@@ -10,6 +10,7 @@ use prodigee_core::live::Controller;
 use prodigee_core::ops::Op;
 use prodigee_core::project::{Clip, Content, Module, Project, Sound};
 use prodigee_core::take::{PEAK, Take, Takes};
+use serde::{Deserialize, Serialize};
 
 const NAMES: f32 = 176.0;
 const ROW: f32 = 46.0;
@@ -38,6 +39,9 @@ pub struct Sequencer {
     snap: usize,
     follow: bool,
     pub selected: Option<(String, u32)>,
+    /// The track that was touched last: there the keyboard plays and what is copied goes.
+    chosen: Option<String>,
+    copied: Option<Copied>,
     editing: Option<(String, u32)>,
     grab: Option<Grab>,
     grids: Grids,
@@ -45,8 +49,15 @@ pub struct Sequencer {
 
 impl Default for Sequencer {
     fn default() -> Self {
-        Sequencer { zoom: 2.6, left: 0.0, snap: 1, follow: true, selected: None, editing: None, grab: None, grids: Grids::default() }
+        Sequencer { zoom: 2.6, left: 0.0, snap: 1, follow: true, selected: None, chosen: None, copied: None, editing: None, grab: None, grids: Grids::default() }
     }
+}
+
+/// A clip in the clipboard, as text: so it can go to another window.
+#[derive(Clone, Serialize, Deserialize)]
+struct Copied {
+    prodigee_track: String,
+    clip: Clip,
 }
 
 /// What the sequencer asks of the transport.
@@ -73,29 +84,101 @@ impl Sequencer {
         if grid > 0.0 { (step / grid).round() * grid } else { step }.max(0.0)
     }
 
+    /// The track of notes that was chosen, or the first one.
+    pub fn track<'a>(&self, project: &'a Project) -> Option<&'a Module> {
+        let notes = |m: &&Module| m.spec().track == Track::Notes;
+        match self.chosen.as_ref().and_then(|id| project.module(id)) {
+            Some(module) => Some(module).filter(notes),
+            None => project.modules.iter().find(notes),
+        }
+    }
+
+    fn copy(&mut self, ui: &Ui, id: &str, clip: &Clip) {
+        let copied = Copied { prodigee_track: id.into(), clip: clip.clone() };
+        ui.ctx().copy_text(serde_json::to_string(&copied).expect("a clip is always valid JSON"));
+        self.copied = Some(copied);
+    }
+
+    /// In the chosen track if it can have it, or else in the one it came from.
+    /// With a clip open, its notes are added to those that there are.
+    fn paste(&mut self, copied: &Copied, start: f32, project: &Project, actions: &mut Vec<Action>) -> Option<Ask> {
+        let Clip { len, cycle, content, .. } = &copied.clip;
+        let open = self.editing.as_ref().and_then(|(id, n)| Some((id, project.module(id)?.clip(*n)?)));
+        if let (Some((id, clip)), Content::Notes(new)) = (open, content) {
+            let Content::Notes(old) = &clip.content else { return None };
+            let mut all = old.clone();
+            all.extend(new.iter().filter(|n| n.step < clip.inside() && !old.iter().any(|o| (o.step, o.pitch) == (n.step, n.pitch))));
+            let mut op = change(id, clip.clip);
+            if let Op::Clip { notes, .. } = &mut op {
+                *notes = Some(all);
+            }
+            actions.push(Action::Edit(format!("Paste notes in {id}"), vec![op]));
+            return None;
+        }
+        let wanted = if matches!(content, Content::Notes(_)) { Track::Notes } else { Track::Audio };
+        let places = [self.chosen.as_ref(), Some(&copied.prodigee_track)];
+        let module = places.into_iter().flatten().filter_map(|id| project.module(id)).find(|m| m.spec().track == wanted);
+        let module = module.or_else(|| project.modules.iter().find(|m| m.spec().track == wanted))?;
+        let (notes, audio) = match content.clone() {
+            Content::Notes(notes) => (Some(notes), None),
+            Content::Audio(sound) => (None, Some(sound)),
+        };
+        let (id, n) = (module.id.clone(), module.free_clip());
+        let op = Op::Clip { id: id.clone(), clip: n, start: Some(start), len: Some(*len), cycle: *cycle, notes, audio };
+        actions.push(Action::Edit(format!("Paste in {id}"), vec![op]));
+        self.chosen = Some(id.clone());
+        self.selected = Some((id, n));
+        // so that the next one goes after it
+        Some(Ask::Seek(start + len))
+    }
+
     /// The keys of the clip that is chosen.
-    pub fn keys(&mut self, ui: &Ui, project: &Project, actions: &mut Vec<Action>) {
+    pub fn keys(&mut self, ui: &Ui, project: &Project, controller: &Controller, actions: &mut Vec<Action>) -> Option<Ask> {
         if ui.ctx().text_edit_focused() {
-            return;
+            return None;
+        }
+        let (mut copy, mut cut, mut pasted) = (false, false, None);
+        ui.input(|i| {
+            for event in &i.events {
+                match event {
+                    Event::Copy => copy = true,
+                    Event::Cut => cut = true,
+                    Event::Paste(text) => pasted = serde_json::from_str::<Copied>(text).ok(),
+                    _ => {}
+                }
+            }
+        });
+        if let Some(copied) = pasted {
+            let ask = self.paste(&copied, self.snapped(controller.step()), project, actions);
+            // while it plays, the song is not moved
+            return ask.filter(|_| !controller.playing());
         }
         if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             self.editing = None;
         }
-        let Some((id, n)) = self.selected.clone() else { return };
+        let (id, n) = self.selected.clone()?;
         let Some((module, clip)) = project.module(&id).and_then(|m| Some((m, m.clip(n)?))) else {
             self.selected = None;
-            return;
+            return None;
         };
+        if copy || cut {
+            self.copy(ui, &id, clip);
+        }
+        if cut {
+            actions.push(Action::Edit(format!("Cut a clip of {id}"), vec![Op::RemoveClip { id, clip: n }]));
+            return None;
+        }
         if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Delete) || i.consume_key(Modifiers::NONE, Key::Backspace)) {
             actions.push(Action::Edit(format!("Remove a clip of {id}"), vec![Op::RemoveClip { id, clip: n }]));
         } else if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::D)) {
             self.selected = Some((id, module.free_clip()));
             actions.push(duplicate(module, clip));
         }
+        None
     }
 
     pub fn show(&mut self, ui: &mut Ui, project: &Project, takes: &Takes, controller: &Controller, actions: &mut Vec<Action>) -> Option<Ask> {
-        self.keys(ui, project, actions);
+        let asked = self.keys(ui, project, controller, actions);
         let open = self.editing.clone().and_then(|(id, n)| {
             let module = project.module(&id)?;
             let clip = module.clip(n)?;
@@ -143,9 +226,9 @@ impl Sequencer {
                 let (area, _) = ui.allocate_exact_size(size, Sense::hover());
                 self.grids.show(ui, area, module, clip, notes, step, actions);
             });
-            return None;
+            return asked;
         }
-        self.song(ui, project, takes, controller, actions)
+        self.song(ui, project, takes, controller, actions).or(asked)
     }
 
     fn song(&mut self, ui: &mut Ui, project: &Project, takes: &Takes, controller: &Controller, actions: &mut Vec<Action>) -> Option<Ask> {
@@ -234,7 +317,14 @@ impl Sequencer {
                 }
                 for (i, module) in tracks.into_iter().enumerate() {
                     let row = Rect::from_min_size(space.min + vec2(0.0, i as f32 * ROW), vec2(all.width(), ROW - 2.0));
-                    name(ui, row.with_max_x(row.left() + NAMES - 2.0), project, module, controller, actions);
+                    let head = row.with_max_x(row.left() + NAMES - 2.0);
+                    let r = ui.interact(head, Id::unique(("head", &module.id)), Sense::click());
+                    r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("track {}", module.id)));
+                    if r.clicked() {
+                        self.chosen = Some(module.id.clone());
+                    }
+                    let chosen = self.chosen.as_ref() == Some(&module.id);
+                    name(ui, head, project, module, chosen, controller, actions);
                     let lane = row.with_min_x(lanes.left());
                     let painter = ui.painter().with_clip_rect(lane.intersect(ui.clip_rect()));
                     painter.rect_filled(lane, 0.0, Color32::from_gray(28));
@@ -284,9 +374,24 @@ impl Sequencer {
         let step_seconds = 15.0 / project.tempo;
         let back = ui.interact(lane, Id::unique(("lane", id)), Sense::click());
         back.widget_info(|| WidgetInfo::labeled(Role::Canvas, true, format!("{id} track")));
-        if back.clicked() {
+        if back.clicked() || back.secondary_clicked() {
             self.selected = None;
+            self.chosen = Some(id.clone());
         }
+        // where the button was pressed, and not where the menu is
+        let spot = Id::unique(("paste", id));
+        if back.secondary_clicked()
+            && let Some(p) = back.interact_pointer_pos()
+        {
+            ui.data_mut(|d| d.insert_temp(spot, self.snapped(step_at(p.x))));
+        }
+        back.context_menu(|ui| {
+            if ui.add_enabled(self.copied.is_some(), Button::new("Paste here")).clicked()
+                && let (Some(copied), Some(start)) = (self.copied.clone(), ui.data(|d| d.get_temp(spot)))
+            {
+                self.paste(&copied, start, project, actions);
+            }
+        });
         if back.double_clicked()
             && spec.track == Track::Notes
             && let Some(p) = back.interact_pointer_pos()
@@ -334,6 +439,7 @@ impl Sequencer {
             }
             if r.clicked() || r.drag_started() || r.secondary_clicked() {
                 self.selected = Some((id.clone(), clip.clip));
+                self.chosen = Some(id.clone());
             }
             if r.double_clicked() && !audio {
                 self.editing = Some((id.clone(), clip.clip));
@@ -383,6 +489,9 @@ impl Sequencer {
                 if ui.add_enabled(!split.is_empty(), Button::new("Split where the song is")).clicked() {
                     actions.push(Action::Edit(format!("Split a clip of {id}"), split));
                 }
+                if ui.button("Copy").clicked() {
+                    self.copy(ui, id, clip);
+                }
                 if ui.button("Duplicate").clicked() {
                     actions.push(duplicate(module, clip));
                 }
@@ -414,9 +523,9 @@ impl Sequencer {
     }
 }
 
-fn name(ui: &mut Ui, rect: Rect, project: &Project, module: &Module, controller: &Controller, actions: &mut Vec<Action>) {
+fn name(ui: &mut Ui, rect: Rect, project: &Project, module: &Module, chosen: bool, controller: &Controller, actions: &mut Vec<Action>) {
     let [r, g, b] = module.spec().color;
-    ui.painter().rect_filled(rect, 2.0, Color32::from_gray(44));
+    ui.painter().rect_filled(rect, 2.0, Color32::from_gray(if chosen { 66 } else { 44 }));
     ui.painter().rect_filled(rect.with_max_x(rect.left() + 5.0), 2.0, Color32::from_rgb(r, g, b));
     ui.painter().with_clip_rect(rect.with_max_x(rect.right() - 4.0)).text(rect.min + vec2(12.0, 4.0), Align2::LEFT_TOP, &module.id, FontId::proportional(13.0), INK);
     meter(ui, Rect::from_min_size(rect.min + vec2(12.0, rect.height() - 11.0), vec2(70.0, 5.0)), controller.level(&module.id));

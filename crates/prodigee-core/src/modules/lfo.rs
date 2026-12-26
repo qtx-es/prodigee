@@ -22,6 +22,8 @@ pub static SPEC: Spec = Spec {
     track: Track::None,
     place: Place::Rack,
     buses: 0,
+    presets: &[],
+    sampler: false,
     build: |_| Box::new(Lfo { phase: 0.0, random: 0.0, value: 0.0, noise: Noise::new(9) }),
 };
 

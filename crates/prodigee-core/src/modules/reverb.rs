@@ -21,6 +21,8 @@ pub static SPEC: Spec = Spec {
     track: Track::None,
     place: Place::Rack,
     buses: 0,
+    presets: &[],
+    sampler: false,
     build: |sr| {
         Box::new(Reverb {
             pre: Delay::new((sr * 0.25) as usize),
