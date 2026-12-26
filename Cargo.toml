@@ -1,0 +1,10 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+# the tests render sound: without optimising they take minutes
+[profile.dev]
+opt-level = 2
+
+[profile.release]
+lto = "thin"

@@ -1,0 +1,87 @@
+//! The whole conversation against a pretend API: nothing leaves the machine.
+
+use anthropic::transport::mock::MockHttpClient;
+use anthropic::types::shared::ErrorType;
+use anthropic::types::beta::messages::{BetaMessage, BetaToolUseBlockParam};
+use prodigee_ai::{Assistant, Event};
+use prodigee_core::demo;
+use prodigee_core::document::Document;
+use serde_json::{Value, json};
+use std::time::Duration;
+
+fn call(id: &str, name: &str, input: Value) -> BetaMessage {
+    BetaMessage::mock([BetaToolUseBlockParam::builder().id(id).name(name).input(input).build()])
+}
+
+/// Does what the panel does until the turn ends; returns the text and the errors.
+fn serve(assistant: &Assistant, document: &mut Document) -> (String, Vec<String>) {
+    let (mut text, mut errors) = (String::new(), Vec::new());
+    loop {
+        match assistant.events.recv_timeout(Duration::from_secs(20)).expect("the turn ends") {
+            Event::Text(t) => text += &t,
+            Event::Working(_) => {}
+            Event::Edit { summary, ops, reply } => {
+                let _ = reply.send(document.edit(&summary, &ops));
+            }
+            Event::Snapshot(reply) => {
+                let _ = reply.send(document.project().clone());
+            }
+            Event::Error(e) => errors.push(e),
+            Event::Done => return (text, errors),
+        }
+    }
+}
+
+fn result(request: &Value) -> &Value {
+    &request["messages"].as_array().unwrap().last().unwrap()["content"][0]
+}
+
+#[test]
+fn edits_corrects_itself_listens_and_answers() {
+    let api = MockHttpClient::new();
+    api.push_message_stream(call("t1", "edit_rack", json!({"summary": "Darker bass", "ops": [{"op": "set", "id": "bass", "params": {"cutof": 100}}]})));
+    api.push_message_stream(call("t2", "edit_rack", json!({"summary": "Darker bass", "ops": [{"op": "set", "id": "bass", "params": {"cutoff": 100, "filter": "lp12"}}, {"op": "tempo", "bpm": 110}]})));
+    api.push_message_stream(call("t3", "listen", json!({"bars": 1})));
+    api.push_message_stream(BetaMessage::mock("The bass is darker."));
+    let client = api.client();
+    let assistant = Assistant::with_client(move || Ok(client.clone()), || {});
+    let mut document = Document::new(demo::project());
+
+    assistant.ask("darker bass", document.project());
+    let (text, errors) = serve(&assistant, &mut document);
+    assert_eq!((text.as_str(), errors.len()), ("The bass is darker.", 0), "{errors:?}");
+    assert_eq!(document.project().module("bass").unwrap().params["cutoff"], 100.0);
+    assert_eq!(document.project().tempo, 110.0);
+    assert_eq!(document.undo_label(), Some("Darker bass"));
+    document.undo();
+    assert_eq!(*document.project(), demo::project());
+
+    let requests: Vec<Value> = api.requests().iter().map(|r| r.json()).collect();
+    assert_eq!(requests.len(), 4);
+    let first = requests[0]["messages"][0].to_string();
+    assert!(first.contains("bass (synth)") && first.contains("darker bass"));
+    assert!(result(&requests[1])["is_error"] == true && result(&requests[1]).to_string().contains("cutoff"));
+    assert!(result(&requests[2]).to_string().contains("Done."));
+    assert!(result(&requests[3]).to_string().contains("loudness_lufs"));
+    // what was said is never rewritten: the cache depends on it
+    for pair in requests.windows(2) {
+        let (a, b) = (pair[0]["messages"].as_array().unwrap(), pair[1]["messages"].as_array().unwrap());
+        assert_eq!(a.len() + 2, b.len());
+        assert!(pair[0]["system"] == pair[1]["system"] && pair[0]["tools"] == pair[1]["tools"]);
+    }
+}
+
+#[test]
+fn a_failure_does_not_spoil_the_conversation() {
+    let api = MockHttpClient::new();
+    api.push_api_error(400, ErrorType::InvalidRequest, "no");
+    api.push_message_stream(BetaMessage::mock("Hello."));
+    let client = api.client();
+    let assistant = Assistant::with_client(move || Ok(client.clone()), || {});
+    let mut document = Document::new(demo::project());
+    assistant.ask("one", document.project());
+    assert_eq!(serve(&assistant, &mut document).1.len(), 1);
+    assistant.ask("two", document.project());
+    assert_eq!(serve(&assistant, &mut document), ("Hello.".into(), vec![]));
+    assert_eq!(api.last_request().json()["messages"].as_array().unwrap().len(), 1);
+}

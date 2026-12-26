@@ -1,0 +1,23 @@
+[package]
+name = "prodigee"
+version = "0.1.0"
+edition = "2024"
+default-run = "prodigee"
+
+[features]
+default = ["audio"]
+# without it the program opens and works, in silence
+audio = ["dep:cpal"]
+
+[dependencies]
+cpal = { version = "0.18.2", optional = true }
+eframe = "0.38.1"
+prodigee-ai = { path = "../prodigee-ai" }
+prodigee-core = { path = "../prodigee-core" }
+rfd = "0.18.0"
+
+[dev-dependencies]
+anthropic = { version = "0.5.0", features = ["test-util"] }
+egui_kittest = { version = "0.38.1", features = ["eframe", "wgpu"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+serde_json = "1.0.157"

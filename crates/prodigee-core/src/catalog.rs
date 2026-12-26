@@ -1,0 +1,171 @@
+//! Every kind of module describes itself here. The panel, the back of the rack
+//! and what the AI knows are all derived from these descriptions.
+
+use crate::engine::Processor;
+use crate::modules;
+use std::fmt::Write;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SignalKind {
+    /// Stereo sound.
+    Audio,
+    /// A slow control signal, usually from -1 to 1.
+    Cv,
+    /// Notes with their velocity.
+    Notes,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Port {
+    pub key: &'static str,
+    pub signal: SignalKind,
+}
+
+pub const fn audio(key: &'static str) -> Port {
+    Port { key, signal: SignalKind::Audio }
+}
+pub const fn cv(key: &'static str) -> Port {
+    Port { key, signal: SignalKind::Cv }
+}
+pub const fn notes(key: &'static str) -> Port {
+    Port { key, signal: SignalKind::Notes }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Scale {
+    Linear,
+    Log,
+    /// The value is the index of one of these names.
+    Choice(&'static [&'static str]),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Param {
+    pub key: &'static str,
+    pub label: &'static str,
+    /// Parameters of the same group are drawn together.
+    pub group: &'static str,
+    pub min: f32,
+    pub max: f32,
+    pub default: f32,
+    pub scale: Scale,
+    pub unit: &'static str,
+}
+
+pub const fn lin(label: &'static str, group: &'static str, min: f32, max: f32, default: f32, unit: &'static str) -> Param {
+    Param { key: "", label, group, min, max, default, scale: Scale::Linear, unit }
+}
+pub const fn log(label: &'static str, group: &'static str, min: f32, max: f32, default: f32, unit: &'static str) -> Param {
+    Param { key: "", label, group, min, max, default, scale: Scale::Log, unit }
+}
+pub const fn choice(label: &'static str, group: &'static str, names: &'static [&'static str], default: usize) -> Param {
+    Param { key: "", label, group, min: 0.0, max: (names.len() - 1) as f32, default: default as f32, scale: Scale::Choice(names), unit: "" }
+}
+
+impl Param {
+    pub const fn key(mut self, key: &'static str) -> Self {
+        self.key = key;
+        self
+    }
+
+    pub fn clean(&self, value: f32) -> f32 {
+        let value = value.clamp(self.min, self.max);
+        if matches!(self.scale, Scale::Choice(_)) { value.round() } else { value }
+    }
+
+    /// Position of the knob, from 0 to 1.
+    pub fn to_knob(&self, value: f32) -> f32 {
+        match self.scale {
+            Scale::Log => (value / self.min).ln() / (self.max / self.min).ln(),
+            _ => (value - self.min) / (self.max - self.min),
+        }
+    }
+
+    pub fn from_knob(&self, knob: f32) -> f32 {
+        let knob = knob.clamp(0.0, 1.0);
+        match self.scale {
+            Scale::Log => self.min * (self.max / self.min).powf(knob),
+            _ => self.min + (self.max - self.min) * knob,
+        }
+    }
+
+    pub fn show(&self, value: f32) -> String {
+        match self.scale {
+            Scale::Choice(names) => names[(value.round() as usize).min(names.len() - 1)].to_string(),
+            _ if value.abs() >= 100.0 => format!("{value:.0} {}", self.unit),
+            _ if value.abs() >= 10.0 => format!("{value:.1} {}", self.unit),
+            _ => format!("{value:.2} {}", self.unit),
+        }
+        .trim_end()
+        .to_string()
+    }
+}
+
+/// Declares the parameters of a module and an enum `P` with their positions, so
+/// that the sound code cannot disagree with the description.
+#[macro_export]
+macro_rules! params {
+    ($($id:ident: $param:expr),* $(,)?) => {
+        #[allow(non_camel_case_types, clippy::upper_case_acronyms)]
+        #[derive(Clone, Copy)]
+        enum P { $($id),* }
+        static PARAMS: &[$crate::catalog::Param] = &[$($param.key(stringify!($id))),*];
+    };
+}
+
+pub struct Spec {
+    pub kind: &'static str,
+    pub title: &'static str,
+    /// For the person and for the AI: what it does and how to use it.
+    pub about: &'static str,
+    pub color: [u8; 3],
+    pub params: &'static [Param],
+    pub inputs: &'static [Port],
+    pub outputs: &'static [Port],
+    pub build: fn(sample_rate: f32) -> Box<dyn Processor>,
+}
+
+impl Spec {
+    pub fn param(&self, key: &str) -> Option<&'static Param> {
+        self.params.iter().find(|p| p.key == key)
+    }
+}
+
+/// To add a module to prodigee, write its file and add it here.
+pub static CATALOG: &[&Spec] = &[
+    &modules::synth::SPEC,
+    &modules::drums::SPEC,
+    &modules::sequencer::SPEC,
+    &modules::mixer::SPEC,
+    &modules::lfo::SPEC,
+    &modules::drive::SPEC,
+    &modules::eq::SPEC,
+    &modules::comp::SPEC,
+    &modules::delay::SPEC,
+    &modules::reverb::SPEC,
+    &modules::output::SPEC,
+];
+
+pub fn spec(kind: &str) -> Option<&'static Spec> {
+    CATALOG.iter().copied().find(|s| s.kind == kind)
+}
+
+/// The whole catalog as text, for the AI. Always the same, so it can be cached.
+pub fn describe() -> String {
+    let mut out = String::new();
+    let ports = |ports: &[Port]| {
+        let list: Vec<_> = ports.iter().map(|p| format!("{} ({:?})", p.key, p.signal).to_lowercase()).collect();
+        if list.is_empty() { "none".into() } else { list.join(", ") }
+    };
+    for s in CATALOG {
+        let _ = writeln!(out, "## {}\n{}\ninputs: {}\noutputs: {}", s.kind, s.about, ports(s.inputs), ports(s.outputs));
+        for p in s.params {
+            let _ = match p.scale {
+                Scale::Choice(names) => writeln!(out, "- {}: one of {} (default {})", p.key, names.join(" | "), p.show(p.default)),
+                _ => writeln!(out, "- {}: {} to {} {} (default {})", p.key, p.min, p.max, p.unit, p.default),
+            };
+        }
+        out.push('\n');
+    }
+    out
+}

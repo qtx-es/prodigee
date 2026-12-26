@@ -1,0 +1,304 @@
+//! The rack: knobs on the front, cables on the back. Everything is drawn from
+//! the catalog, so a new module needs nothing here.
+
+use crate::grid::{self, Grids};
+use crate::widgets::*;
+use eframe::egui::epaint::CubicBezierShape;
+use eframe::egui::*;
+use prodigee_core::catalog::{Param, Port, Scale, SignalKind, Spec};
+use prodigee_core::live::Controller;
+use prodigee_core::ops::Op;
+use prodigee_core::project::{Module, OUT, PortRef, Project};
+use std::collections::HashMap;
+
+pub const WIDTH: f32 = 860.0;
+const EAR: f32 = 26.0;
+const HEAD: f32 = 26.0;
+const CELL: Vec2 = vec2(52.0, 54.0);
+const GROUP_HEAD: f32 = 15.0;
+const GAP: f32 = 6.0;
+
+/// What the person did, to be applied once everything is drawn.
+pub enum Action {
+    Edit(String, Vec<Op>),
+    /// Joins the previous one until the mouse is released.
+    Drag(String, Vec<Op>),
+    Preview(String, u8),
+}
+
+#[derive(Default)]
+pub struct Rack {
+    pub back: bool,
+    /// To be cleared with a new project.
+    pub grids: Grids,
+    /// The end of a cable that is not in the hand, and whether it is an output.
+    cable: Option<(PortRef, bool, SignalKind)>,
+}
+
+struct Group {
+    params: std::ops::Range<usize>,
+    rect: Rect,
+}
+
+/// Places the groups in rows. Those of many equal groups go as the strips of a
+/// mixer, one next to the other.
+fn layout(spec: &Spec) -> (Vec<Group>, f32) {
+    let mut ranges: Vec<std::ops::Range<usize>> = Vec::new();
+    for (i, p) in spec.params.iter().enumerate() {
+        match ranges.last_mut() {
+            Some(r) if spec.params[r.start].group == p.group => r.end = i + 1,
+            _ => ranges.push(i..i + 1),
+        }
+    }
+    let room = WIDTH - 2.0 * EAR - 2.0 * GAP;
+    if ranges.len() >= 6 {
+        let wide = room / ranges.len() as f32;
+        let tall = ranges.iter().map(|r| r.len()).max().unwrap_or(0) as f32 * CELL.y + GROUP_HEAD;
+        let groups = ranges.into_iter().enumerate().map(|(i, params)| Group { params, rect: Rect::from_min_size(pos2(i as f32 * wide, 0.0), vec2(wide - 4.0, tall)) });
+        return (groups.collect(), tall);
+    }
+    let (mut x, mut y) = (0.0, 0.0);
+    let tall = CELL.y + GROUP_HEAD;
+    let mut groups = Vec::new();
+    for params in ranges {
+        let wide = params.len() as f32 * CELL.x + 8.0;
+        if x > 0.0 && x + wide > room {
+            (x, y) = (0.0, y + tall + GAP);
+        }
+        groups.push(Group { params, rect: Rect::from_min_size(pos2(x, y), vec2(wide, tall)) });
+        x += wide + GAP;
+    }
+    (groups, y + tall)
+}
+
+fn height(project: &Project, module: &Module) -> f32 {
+    let grid = if module.patterns.is_empty() { 0.0 } else { grid::height(project, module) + GAP };
+    HEAD + layout(module.spec()).1 + grid + 2.0 * GAP
+}
+
+fn cable_color(from: &PortRef, signal: SignalKind) -> Color32 {
+    const AUDIO: [Color32; 5] = [
+        Color32::from_rgb(214, 72, 58),
+        Color32::from_rgb(226, 148, 48),
+        Color32::from_rgb(208, 92, 140),
+        Color32::from_rgb(190, 110, 66),
+        Color32::from_rgb(228, 196, 92),
+    ];
+    match signal {
+        SignalKind::Audio => AUDIO[from.module.bytes().map(|b| b as usize).sum::<usize>() % AUDIO.len()],
+        SignalKind::Cv => Color32::from_rgb(158, 112, 220),
+        SignalKind::Notes => Color32::from_rgb(76, 184, 140),
+    }
+}
+
+impl Rack {
+    pub fn show(&mut self, ui: &mut Ui, project: &Project, controller: &Controller) -> Vec<Action> {
+        let mut actions = Vec::new();
+        ScrollArea::both().auto_shrink(false).show(ui, |ui| {
+            let heights: Vec<f32> = project.modules.iter().map(|m| height(project, m)).collect();
+            let total = heights.iter().sum::<f32>() + 4.0 * heights.len() as f32 + 40.0;
+            let (space, _) = ui.allocate_exact_size(vec2(ui.available_width().max(WIDTH), total), Sense::hover());
+            let mut top = pos2((space.center().x - WIDTH / 2.0).round(), space.top() + 8.0);
+            let mut jacks = HashMap::new();
+            for (at, (module, tall)) in project.modules.iter().zip(heights).enumerate() {
+                let rect = Rect::from_min_size(top, vec2(WIDTH, tall));
+                top.y += tall + 4.0;
+                // the back is needed whole, for the cables
+                if !self.back && !ui.is_rect_visible(rect) {
+                    continue;
+                }
+                let face = self.case(ui, rect, at, module, project.modules.len(), controller, &mut actions);
+                if self.back {
+                    jacks_of(ui, face, module, &mut jacks);
+                } else {
+                    self.front(ui, face, project, module, controller, &mut actions);
+                }
+            }
+            if self.back {
+                self.cables(ui, project, &jacks, &mut actions);
+            }
+        });
+        actions
+    }
+
+    /// The box, its name and its buttons. Returns the space that is left.
+    #[allow(clippy::too_many_arguments)]
+    fn case(&self, ui: &mut Ui, rect: Rect, at: usize, module: &Module, count: usize, controller: &Controller, actions: &mut Vec<Action>) -> Rect {
+        let spec = module.spec();
+        let id = &module.id;
+        let [r, g, b] = spec.color;
+        let color = if self.back { Color32::from_rgb(52, 53, 56) } else { Color32::from_rgb(r, g, b) };
+        ui.painter().rect_filled(rect, 4.0, Color32::from_gray(40));
+        for x in [rect.left() + EAR / 2.0, rect.right() - EAR / 2.0] {
+            for y in [rect.top() + 12.0, rect.bottom() - 12.0] {
+                ui.painter().circle(pos2(x, y), 5.0, Color32::from_gray(120), Stroke::new(1.0, Color32::from_gray(20)));
+                ui.painter().line_segment([pos2(x - 3.0, y - 2.0), pos2(x + 3.0, y + 2.0)], Stroke::new(1.5, Color32::from_gray(50)));
+            }
+        }
+        let plate = rect.shrink2(vec2(EAR, 0.0));
+        ui.painter().rect_filled(plate, 2.0, color);
+        ui.painter().hline(plate.x_range(), plate.top() + 0.5, Stroke::new(1.0, shade(color, 1.5)));
+        ui.painter().hline(plate.x_range(), plate.bottom() - 0.5, Stroke::new(1.0, shade(color, 0.5)));
+        let (head, face) = plate.split_top_bottom_at_y(plate.top() + HEAD);
+        ui.painter().rect_filled(head, 2.0, shade(color, 0.72));
+        text(ui, head.left_center() + vec2(8.0, 0.0), Align2::LEFT_CENTER, id, 14.0, INK);
+        let x = 16.0 + ui.painter().layout_no_wrap(id.clone(), FontId::proportional(14.0), INK).size().x;
+        text(ui, head.left_center() + vec2(x, 1.0), Align2::LEFT_CENTER, spec.title, 10.5, DIM);
+
+        if spec.outputs.first().is_some_and(|p| p.signal != SignalKind::Cv) || id == OUT {
+            meter(ui, Rect::from_center_size(head.right_center() - vec2(150.0, 0.0), vec2(120.0, 7.0)), controller.level(id));
+        }
+        let button = |n: f32, icon: &[[f32; 2]], name: &str, enabled: bool| {
+            let rect = Rect::from_center_size(head.right_center() - vec2(14.0 + n * 22.0, 0.0), Vec2::splat(18.0));
+            let r = ui.interact(rect, Id::unique(("case", id, name)), if enabled { Sense::click() } else { Sense::hover() });
+            r.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, format!("{name} {id}")));
+            let color = if !enabled { Color32::from_white_alpha(30) } else if r.hovered() { LIT } else { DIM };
+            let points = icon.iter().map(|&[x, y]| rect.center() + vec2(x, y) * 4.0).collect();
+            ui.painter().add(Shape::line(points, Stroke::new(1.8, color)));
+            r.on_hover_text(name).clicked()
+        };
+        if button(2.0, &[[-1.0, 0.5], [0.0, -0.5], [1.0, 0.5]], "Move up", at > 0) {
+            actions.push(Action::Edit(format!("Move {id}"), vec![Op::Move { id: id.clone(), index: at - 1 }]));
+        }
+        if button(1.0, &[[-1.0, -0.5], [0.0, 0.5], [1.0, -0.5]], "Move down", at + 1 < count) {
+            actions.push(Action::Edit(format!("Move {id}"), vec![Op::Move { id: id.clone(), index: at + 1 }]));
+        }
+        if id != OUT && button(0.0, &[[-1.0, -1.0], [1.0, 1.0], [0.0, 0.0], [1.0, -1.0], [-1.0, 1.0]], "Remove", true) {
+            actions.push(Action::Edit(format!("Remove {id}"), vec![Op::Remove { id: id.clone() }]));
+        }
+        face.shrink(GAP)
+    }
+
+    fn front(&mut self, ui: &mut Ui, face: Rect, project: &Project, module: &Module, controller: &Controller, actions: &mut Vec<Action>) {
+        let spec = module.spec();
+        let (groups, tall) = layout(spec);
+        for group in groups {
+            let rect = group.rect.translate(face.min.to_vec2());
+            let params: &[Param] = &spec.params[group.params];
+            ui.painter().rect_filled(rect, 3.0, Color32::from_black_alpha(50));
+            text(ui, rect.center_top() + vec2(0.0, 2.0), Align2::CENTER_TOP, params[0].group.to_uppercase(), 9.0, DIM);
+            let strip = rect.width() < params.len() as f32 * CELL.x;
+            for (i, p) in params.iter().enumerate() {
+                let corner = rect.min + vec2(0.0, GROUP_HEAD);
+                let cell = if strip {
+                    Rect::from_min_size(corner + vec2(0.0, i as f32 * CELL.y), vec2(rect.width(), CELL.y))
+                } else {
+                    Rect::from_min_size(corner + vec2(4.0 + i as f32 * CELL.x, 0.0), CELL)
+                };
+                let id = Id::unique(("param", &module.id, p.key));
+                let name = format!("{} {}", module.id, p.key);
+                let value = module.get(p);
+                let op = |v| vec![Op::set(&module.id, p.key, v)];
+                if matches!(p.scale, Scale::Choice(_)) {
+                    if let Some(v) = selector(ui, cell, id, &name, p, value) {
+                        actions.push(Action::Edit(format!("{} of {}", p.label, module.id), op(v)));
+                    }
+                } else if let Some(v) = knob(ui, cell, id, &name, p, value) {
+                    actions.push(Action::Drag(format!("{} of {}", p.label, module.id), op(v)));
+                }
+            }
+        }
+        if !module.patterns.is_empty() {
+            let area = Rect::from_min_max(pos2(face.left(), face.top() + tall + GAP), face.max);
+            let step = controller.playing().then(|| controller.step());
+            self.grids.show(ui, area, project, module, step, actions);
+        }
+    }
+
+    fn cables(&mut self, ui: &mut Ui, project: &Project, jacks: &HashMap<(PortRef, bool), Jack>, actions: &mut Vec<Action>) {
+        let mut target = None;
+        for ((port, output), jack) in jacks {
+            let r = ui.interact(Rect::from_center_size(jack.pos, Vec2::splat(24.0)), Id::unique(("jack", port, output)), Sense::drag());
+            r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{port} {}", if *output { "output" } else { "input" })));
+            if r.drag_started() {
+                // an input that is taken gives back its cable
+                let taken = if *output { None } else { project.cable_to(&port.module, &port.port) };
+                self.cable = Some(match taken {
+                    Some(c) => {
+                        actions.push(Action::Drag(format!("Cable to {port}"), vec![Op::Disconnect { to: port.clone() }]));
+                        (c.from.clone(), true, jack.signal)
+                    }
+                    None => (port.clone(), *output, jack.signal),
+                });
+            }
+            if let Some((held, held_output, signal)) = &self.cable {
+                let fits = *signal == jack.signal && held_output != output && held.module != port.module;
+                if fits {
+                    ui.painter().circle_stroke(jack.pos, 12.0, Stroke::new(2.0, LIT));
+                    if ui.input(|i| i.pointer.latest_pos()).is_some_and(|p| p.distance(jack.pos) < 16.0) {
+                        target = Some(port.clone());
+                    }
+                }
+            }
+            if r.hovered() && self.cable.is_none() {
+                ui.ctx().set_cursor_icon(CursorIcon::Grab);
+            }
+        }
+        for c in &project.cables {
+            if let (Some(a), Some(b)) = (jacks.get(&(c.from.clone(), true)), jacks.get(&(c.to.clone(), false))) {
+                hang(ui, a.pos, b.pos, cable_color(&c.from, a.signal));
+            }
+        }
+        if let Some((held, output, signal)) = self.cable.clone() {
+            if let (Some(jack), Some(pos)) = (jacks.get(&(held.clone(), output)), ui.input(|i| i.pointer.latest_pos())) {
+                hang(ui, jack.pos, pos, cable_color(&held, signal));
+            }
+            if ui.input(|i| i.pointer.any_released() || !i.pointer.any_down()) {
+                self.cable = None;
+                if let Some(port) = target {
+                    let (from, to) = if output { (held, port) } else { (port, held) };
+                    actions.push(Action::Edit(format!("Cable {from} to {to}"), vec![Op::connect(from, to)]));
+                }
+            }
+        }
+    }
+}
+
+struct Jack {
+    pos: Pos2,
+    signal: SignalKind,
+}
+
+fn jacks_of(ui: &Ui, face: Rect, module: &Module, jacks: &mut HashMap<(PortRef, bool), Jack>) {
+    let spec = module.spec();
+    let mut draw = |ports: &[Port], output: bool| {
+        let step = 58.0;
+        let wide = ports.len() as f32 * step;
+        let left = if output { face.right() - wide - 4.0 } else { face.left() + 4.0 };
+        if ports.is_empty() {
+            return;
+        }
+        let y = face.center().y.min(face.top() + 32.0);
+        let frame = Rect::from_min_size(pos2(left, y - 30.0), vec2(wide, 58.0));
+        ui.painter().rect_filled(frame, 3.0, Color32::from_black_alpha(if output { 110 } else { 50 }));
+        text(ui, frame.center_bottom() - vec2(0.0, 1.0), Align2::CENTER_BOTTOM, if output { "OUT" } else { "IN" }, 8.0, DIM);
+        for (i, p) in ports.iter().enumerate() {
+            let pos = pos2(left + (i as f32 + 0.5) * step, y);
+            let ring = match p.signal {
+                SignalKind::Audio => Color32::from_gray(190),
+                SignalKind::Cv => Color32::from_rgb(158, 112, 220),
+                SignalKind::Notes => Color32::from_rgb(76, 184, 140),
+            };
+            ui.painter().circle(pos, 9.0, ring, Stroke::new(1.0, Color32::BLACK));
+            ui.painter().circle_filled(pos, 5.0, Color32::BLACK);
+            text(ui, pos - vec2(0.0, 13.0), Align2::CENTER_BOTTOM, p.key.replace('_', " "), 9.5, INK);
+            jacks.insert((PortRef::new(&module.id, p.key), output), Jack { pos, signal: p.signal });
+        }
+    };
+    draw(spec.inputs, false);
+    draw(spec.outputs, true);
+}
+
+/// A cable with its weight and its shadow.
+fn hang(ui: &Ui, a: Pos2, b: Pos2, color: Color32) {
+    let sag = vec2(0.0, 26.0 + 0.22 * a.distance(b).min(500.0));
+    let curve = |offset: Vec2, stroke: Stroke| {
+        ui.painter().add(CubicBezierShape::from_points_stroke([a + offset, a + sag + offset, b + sag + offset, b + offset], false, Color32::TRANSPARENT, stroke));
+    };
+    curve(vec2(2.0, 4.0), Stroke::new(5.0, Color32::from_black_alpha(80)));
+    curve(Vec2::ZERO, Stroke::new(5.0, shade(color, 0.6)));
+    curve(vec2(0.0, -0.8), Stroke::new(2.5, color));
+    for p in [a, b] {
+        ui.painter().circle(p, 6.0, shade(color, 0.8), Stroke::new(1.0, Color32::BLACK));
+    }
+}

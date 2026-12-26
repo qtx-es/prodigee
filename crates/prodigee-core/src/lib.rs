@@ -1,0 +1,14 @@
+//! The rack, without screen, sound card or network: what a project is, how it
+//! is edited, and how it sounds.
+
+pub mod analysis;
+pub mod catalog;
+pub mod demo;
+pub mod document;
+pub mod dsp;
+pub mod engine;
+pub mod live;
+pub mod modules;
+pub mod ops;
+pub mod project;
+pub mod wav;
