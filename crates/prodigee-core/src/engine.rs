@@ -4,14 +4,18 @@
 //! thread; when it arrives, the modules that were already sounding move into it
 //! with their voices and echoes. Nothing here allocates while it plays.
 
-use crate::catalog::{Scale, SignalKind};
+use crate::catalog::{Scale, Track};
 use crate::dsp::pole;
-use crate::project::{OUT, Pattern, Project};
+use crate::modules::channel;
+use crate::project::{Content, Loop, Note, OUT, Project};
+use crate::take::{Take, Takes};
+use rtrb::{Consumer, Producer};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 pub const BLOCK: usize = 64;
 const MAX_EVENTS: usize = 256;
+const MAX_HELD: usize = 64;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NoteEvent {
@@ -26,71 +30,125 @@ pub struct NoteEvent {
 pub struct Signal {
     pub l: [f32; BLOCK],
     pub r: [f32; BLOCK],
-    pub notes: Vec<NoteEvent>,
 }
 
-impl Signal {
-    fn new() -> Self {
-        Signal { l: [0.0; BLOCK], r: [0.0; BLOCK], notes: Vec::with_capacity(MAX_EVENTS) }
-    }
+const SILENCE: Signal = Signal { l: [0.0; BLOCK], r: [0.0; BLOCK] };
 
-    pub fn note(&mut self, event: NoteEvent) {
-        if self.notes.len() < MAX_EVENTS {
-            self.notes.push(event);
-        }
-    }
+/// A stretch of the song inside of a block. There are two when the loop goes
+/// back to its start.
+#[derive(Clone, Copy)]
+pub struct Span {
+    /// In steps.
+    pub from: f64,
+    pub to: f64,
+    /// First sample, and how many.
+    pub at: usize,
+    pub n: usize,
+}
+
+pub enum Sound {
+    Notes(Vec<Note>),
+    Audio { take: Option<Arc<Take>>, offset: f64, gain: f32 },
+}
+
+/// A clip ready to play, in steps.
+pub struct PlanClip {
+    pub start: f64,
+    pub len: f64,
+    pub cycle: Option<f64>,
+    pub sound: Sound,
 }
 
 pub struct Context<'a> {
     pub sr: f32,
     pub playing: bool,
-    /// Where the song is, in steps, when the block starts and when it ends.
+    /// Where the song is, in steps, when the block starts.
     pub from: f64,
-    pub to: f64,
+    pub spans: &'a [Span],
+    /// Steps that the song advances.
+    pub per_sample: f64,
     pub step_seconds: f32,
-    pub patterns: &'a [Pattern],
+    /// What its track plays in this block, in order.
+    pub notes: &'a [NoteEvent],
+    pub clips: &'a [PlanClip],
+    /// What comes from the sound card.
+    pub input: (&'a [f32; BLOCK], &'a [f32; BLOCK]),
+    /// Some channel is in solo.
+    pub soloing: bool,
 }
 
 pub trait Processor: Send {
-    /// `p` are the parameters in the order of the catalog. It has to fill every
-    /// audio and CV output; `notes` arrive empty.
+    /// `p` are the parameters in the order of the catalog. It has to fill all
+    /// of its outputs.
     fn process(&mut self, cx: &Context, p: &[f32], inputs: &Inputs, out: &mut [Signal]);
-    /// The source of its notes changed: let go of the ones that are held.
-    fn release(&mut self) {}
-    /// Plays a note asked for from the panel.
-    fn preview(&mut self, _pitch: u8) {}
+    /// Decibels that it is turning down, for the panel.
+    fn reduction(&self) -> f32 {
+        0.0
+    }
+    /// Gain of the safety limiter: 1 when it does nothing.
+    fn limiting(&self) -> f32 {
+        1.0
+    }
 }
 
 pub struct Inputs<'a> {
     before: &'a [Node],
     after: &'a [Node],
     wires: &'a [Option<(usize, usize)>],
+    channels: &'a [usize],
 }
 
 impl<'a> Inputs<'a> {
+    fn node(&self, node: usize) -> &'a Node {
+        let at = self.before.len();
+        if node < at { &self.before[node] } else { &self.after[node - at - 1] }
+    }
+
     /// A cable that goes back up closes a loop: it brings the previous block.
     pub fn get(&self, port: usize) -> Option<&'a Signal> {
         let (node, out) = self.wires[port]?;
-        let at = self.before.len();
-        let node = if node < at { &self.before[node] } else { &self.after[node - at - 1] };
-        Some(&node.outs[out])
+        Some(&self.node(node).outs[out])
     }
 
     pub fn audio(&self, port: usize) -> (&'a [f32; BLOCK], &'a [f32; BLOCK]) {
-        static SILENCE: [f32; BLOCK] = [0.0; BLOCK];
-        self.get(port).map_or((&SILENCE, &SILENCE), |s| (&s.l, &s.r))
+        static NOTHING: Signal = SILENCE;
+        let signal = self.get(port).unwrap_or(&NOTHING);
+        (&signal.l, &signal.r)
     }
 
     pub fn cv(&self, port: usize) -> f32 {
         self.get(port).map_or(0.0, |s| s.l[0])
     }
+
+    /// Only for the master: what each channel of the desk gives, and its sends.
+    pub fn channels(&self) -> impl Iterator<Item = &'a [Signal]> {
+        self.channels.iter().map(|&n| &self.node(n).outs[..])
+    }
 }
 
-/// Level of a module for the panel; it falls slowly.
-pub type Meter = Arc<AtomicU32>;
+/// What a module tells the panel.
+#[derive(Default)]
+pub struct Gauge {
+    peak: AtomicU32,
+    reduction: AtomicU32,
+}
 
-pub fn read_meter(meter: &Meter) -> f32 {
-    f32::from_bits(meter.load(Relaxed))
+pub type Meter = Arc<Gauge>;
+
+impl Gauge {
+    /// Its level, which falls slowly.
+    pub fn peak(&self) -> f32 {
+        f32::from_bits(self.peak.load(Relaxed))
+    }
+    pub fn reduction(&self) -> f32 {
+        f32::from_bits(self.reduction.load(Relaxed))
+    }
+}
+
+struct Held {
+    pitch: u8,
+    /// In steps of the song.
+    until: f64,
 }
 
 struct Node {
@@ -102,23 +160,109 @@ struct Node {
     smooth: Vec<f32>,
     steps: Vec<bool>,
     wires: Vec<Option<(usize, usize)>>,
-    note_source: Option<String>,
-    patterns: Vec<Pattern>,
+    channels: Vec<usize>,
+    clips: Vec<PlanClip>,
+    held: Vec<Held>,
+    notes: Vec<NoteEvent>,
+    /// Pitch, blocks left, and whether it has to start.
+    preview: Option<(u8, u32, bool)>,
     outs: Vec<Signal>,
-    has_notes: bool,
+    /// The output that represents it in meters and measurements.
+    main: usize,
     meter: Meter,
+}
+
+impl Node {
+    fn note(&mut self, at: usize, pitch: u8, vel: f32) {
+        if self.notes.len() < MAX_EVENTS {
+            self.notes.push(NoteEvent { at, pitch, vel });
+        }
+    }
+
+    fn release(&mut self, at: usize) {
+        while let Some(h) = self.held.pop() {
+            self.note(at, h.pitch, 0.0);
+        }
+    }
+
+    /// Finds the notes of its track that start or end in the block.
+    fn sequence(&mut self, spans: &[Span], per_sample: f64, swing: f64) {
+        self.notes.clear();
+        if let Some((pitch, left, start)) = self.preview {
+            if start {
+                self.note(0, pitch, 0.8);
+            } else if left == 0 {
+                self.note(0, pitch, 0.0);
+            }
+            self.preview = (left > 0).then(|| (pitch, left - 1, false));
+        }
+        if spans.is_empty() {
+            self.release(0);
+        }
+        for (n, span) in spans.iter().enumerate() {
+            if n > 0 {
+                self.release(span.at);
+            }
+            let place = |time: f64| span.at + (((time - span.from) / per_sample) as usize).min(span.n - 1);
+            let mut i = 0;
+            while i < self.held.len() {
+                if self.held[i].until < span.to {
+                    let h = self.held.swap_remove(i);
+                    self.note(place(h.until), h.pitch, 0.0);
+                } else {
+                    i += 1;
+                }
+            }
+            let clips = std::mem::take(&mut self.clips);
+            for clip in clips.iter().filter(|c| c.start < span.to && c.start + c.len > span.from) {
+                let Sound::Notes(notes) = &clip.sound else { continue };
+                for note in notes {
+                    let late = if note.step as u32 % 2 == 1 { swing } else { 0.0 };
+                    let first = clip.start + note.step as f64 + late;
+                    let (turn, turns) = match clip.cycle {
+                        Some(cycle) if note.step as f64 >= cycle => continue,
+                        Some(cycle) => (((span.from - first) / cycle).floor().max(0.0), 2),
+                        None => (0.0, 1),
+                    };
+                    for k in 0..turns {
+                        // always the same number for the same note, whatever the
+                        // block: so it sounds exactly once
+                        let time = first + (turn + k as f64) * clip.cycle.unwrap_or(0.0);
+                        if time < span.from || time >= span.to || time >= clip.start + clip.len {
+                            continue;
+                        }
+                        let at = place(time);
+                        if let Some(old) = self.held.iter().position(|h| h.pitch == note.pitch) {
+                            self.held.swap_remove(old);
+                            self.note(at, note.pitch, 0.0);
+                        }
+                        if self.held.len() < MAX_HELD {
+                            self.note(at, note.pitch, note.vel);
+                            self.held.push(Held { pitch: note.pitch, until: (time + note.len as f64).min(clip.start + clip.len) });
+                        }
+                    }
+                }
+            }
+            self.clips = clips;
+        }
+        // where they coincide, first the ones that end
+        self.notes.sort_unstable_by(|a, b| a.at.cmp(&b.at).then((a.vel > 0.0).cmp(&(b.vel > 0.0))));
+    }
 }
 
 pub struct Plan {
     nodes: Vec<Node>,
     out: usize,
     tempo: f32,
+    swing: f32,
+    looping: Loop,
 }
 
 impl Plan {
-    pub fn new(project: &Project, sr: f32, mut meter: impl FnMut(&str) -> Meter) -> Plan {
+    pub fn new(project: &Project, takes: &Takes, sr: f32, mut meter: impl FnMut(&str) -> Meter) -> Plan {
         let order = order(project);
         let place = |id: &str| order.iter().position(|&m| project.modules[m].id == id);
+        let channels: Vec<usize> = (0..order.len()).filter(|&i| project.modules[order[i]].kind == "channel").collect();
         let nodes: Vec<Node> = order
             .iter()
             .map(|&m| {
@@ -131,6 +275,15 @@ impl Plan {
                     let out = project.modules[order[source]].spec().outputs.iter().position(|p| p.key == from.port)?;
                     Some((source, out))
                 };
+                let clip = |c: &crate::project::Clip| PlanClip {
+                    start: c.start as f64,
+                    len: c.len as f64,
+                    cycle: c.cycle.map(f64::from),
+                    sound: match &c.content {
+                        Content::Notes(notes) => Sound::Notes(notes.clone()),
+                        Content::Audio(s) => Sound::Audio { take: takes.get(&s.take).cloned(), offset: s.offset as f64, gain: crate::dsp::db(s.gain) },
+                    },
+                };
                 Node {
                     id: module.id.clone(),
                     kind: spec.kind,
@@ -139,21 +292,19 @@ impl Plan {
                     params,
                     steps: spec.params.iter().map(|p| matches!(p.scale, Scale::Choice(_))).collect(),
                     wires: spec.inputs.iter().map(|p| wire(p.key)).collect(),
-                    note_source: spec
-                        .inputs
-                        .iter()
-                        .find(|p| p.signal == SignalKind::Notes)
-                        .and_then(|p| project.cable_to(&module.id, p.key))
-                        .map(|c| c.from.to_string()),
-                    patterns: module.patterns.clone(),
-                    outs: (0..spec.outputs.len().max(1)).map(|_| Signal::new()).collect(),
-                    has_notes: spec.outputs.first().is_some_and(|p| p.signal == SignalKind::Notes),
+                    channels: if module.id == OUT { channels.clone() } else { Vec::new() },
+                    clips: module.clips.iter().map(clip).collect(),
+                    held: Vec::with_capacity(MAX_HELD),
+                    notes: Vec::with_capacity(if spec.track == Track::Notes { MAX_EVENTS } else { 0 }),
+                    preview: None,
+                    outs: (0..spec.outputs.len() + spec.buses).map(|_| SILENCE).collect(),
+                    main: if spec.buses > 0 { spec.outputs.len() } else { 0 },
                     meter: meter(&module.id),
                 }
             })
             .collect();
         let out = nodes.iter().position(|n| n.id == OUT).expect("every project has an output");
-        Plan { nodes, out, tempo: project.tempo }
+        Plan { nodes, out, tempo: project.tempo, swing: project.swing, looping: project.looping }
     }
 
     pub fn find(&self, id: &str) -> Option<usize> {
@@ -167,9 +318,11 @@ fn order(project: &Project) -> Vec<usize> {
         if std::mem::replace(&mut seen[m], true) {
             return;
         }
-        for cable in project.cables.iter().filter(|c| c.to.module == project.modules[m].id) {
-            if let Some(from) = project.modules.iter().position(|x| x.id == cable.from.module) {
-                visit(project, from, seen, order);
+        let module = &project.modules[m];
+        for (i, other) in project.modules.iter().enumerate() {
+            let cable = project.cables.iter().any(|c| c.to.module == module.id && c.from.module == other.id);
+            if cable || (module.id == OUT && other.kind == "channel") {
+                visit(project, i, seen, order);
             }
         }
         order.push(m);
@@ -184,13 +337,55 @@ fn order(project: &Project) -> Vec<usize> {
     order
 }
 
+pub type Frame = [f32; 2];
+
 pub enum Message {
     Plan(Box<Plan>),
     Param { node: usize, param: usize, value: f32 },
-    Tempo(f32),
+    Tempo { bpm: f32, swing: f32 },
+    Loop(Loop),
     Play,
     Stop,
+    Seek(f64),
+    /// Plays and gives what comes in, after waiting for some steps with the click.
+    Record { sink: Producer<Frame>, wait: f64 },
+    /// Goes on playing, without recording.
+    PunchOut,
+    Click(bool),
+    /// Where the sound card leaves what it hears.
+    Input(Option<Consumer<Frame>>),
     Preview { node: usize, pitch: u8 },
+}
+
+/// What the engine no longer needs, to be freed in another thread.
+pub enum Garbage {
+    Plan(Box<Plan>),
+    Sink(Producer<Frame>),
+    Input(Consumer<Frame>),
+}
+
+/// The metronome.
+struct Click {
+    on: bool,
+    freq: f32,
+    /// Seconds since it was hit.
+    t: f32,
+    out: [f32; BLOCK],
+}
+
+impl Click {
+    fn block(&mut self, from: f64, per_sample: f64, sounding: bool, sr: f32) {
+        let beat = (from / 4.0).ceil() * 4.0;
+        let at = ((beat - from) / per_sample) as usize;
+        for (i, out) in self.out.iter_mut().enumerate() {
+            if sounding && i == at {
+                self.t = 0.0;
+                self.freq = if beat.rem_euclid(16.0) < 0.5 { 1760.0 } else { 1175.0 };
+            }
+            *out = if self.t < 0.08 && self.freq > 0.0 { (self.t * self.freq * std::f32::consts::TAU).sin() * (-self.t / 0.012).exp() * 0.35 } else { 0.0 };
+            self.t += 1.0 / sr;
+        }
+    }
 }
 
 pub struct Engine {
@@ -198,11 +393,22 @@ pub struct Engine {
     sr: f32,
     pub playing: bool,
     pub step: f64,
+    /// Steps left before it starts to record.
+    wait: f64,
+    sink: Option<Producer<Frame>>,
+    source: Option<Consumer<Frame>>,
+    /// It has enough stored not to run out at once.
+    primed: bool,
+    input: Signal,
+    click: Click,
     glide: f32,
     fall: f32,
     /// What is left of the last block when the sound card asks for less.
     spare: usize,
 }
+
+/// Frames that wait between the input and the engine, whose clocks differ.
+const CUSHION: usize = 768;
 
 impl Engine {
     pub fn new(plan: Box<Plan>, sr: f32) -> Self {
@@ -211,14 +417,35 @@ impl Engine {
             sr,
             playing: false,
             step: 0.0,
+            wait: 0.0,
+            sink: None,
+            source: None,
+            primed: false,
+            input: SILENCE,
+            click: Click { on: false, freq: 0.0, t: 0.0, out: [0.0; BLOCK] },
             glide: pole(0.01, sr / BLOCK as f32),
             fall: (-(BLOCK as f32) / (0.25 * sr)).exp(),
             spare: 0,
         }
     }
 
-    /// Returns the plan that it stops using, to be freed somewhere else.
-    pub fn handle(&mut self, message: Message) -> Option<Box<Plan>> {
+    pub fn sr(&self) -> f32 {
+        self.sr
+    }
+
+    /// Frames of the input that are waiting: part of the delay of a recording.
+    pub fn backlog(&self) -> usize {
+        self.source.as_ref().map_or(0, |s| s.slots())
+    }
+
+    fn release(&mut self) {
+        // `sequence` lets go of everything that ends before now
+        for h in self.plan.nodes.iter_mut().flat_map(|n| &mut n.held) {
+            h.until = f64::NEG_INFINITY;
+        }
+    }
+
+    pub fn handle(&mut self, message: Message) -> Option<Garbage> {
         match message {
             Message::Plan(mut plan) => {
                 for new in &mut plan.nodes {
@@ -226,72 +453,142 @@ impl Engine {
                         std::mem::swap(&mut new.proc, &mut old.proc);
                         std::mem::swap(&mut new.smooth, &mut old.smooth);
                         std::mem::swap(&mut new.outs, &mut old.outs);
-                        if new.note_source != old.note_source {
-                            new.proc.release();
-                        }
+                        std::mem::swap(&mut new.held, &mut old.held);
+                        new.preview = old.preview;
                     }
                 }
                 std::mem::swap(&mut self.plan, &mut plan);
-                return Some(plan);
+                return Some(Garbage::Plan(plan));
             }
             Message::Param { node, param, value } => {
                 if let Some(p) = self.plan.nodes.get_mut(node).and_then(|n| n.params.get_mut(param)) {
                     *p = value;
                 }
             }
-            Message::Tempo(bpm) => self.plan.tempo = bpm,
+            Message::Tempo { bpm, swing } => {
+                self.plan.tempo = bpm;
+                self.plan.swing = swing;
+            }
+            Message::Loop(looping) => self.plan.looping = looping,
             Message::Play => self.playing = true,
             Message::Stop => {
                 self.playing = false;
-                self.step = 0.0;
+                self.wait = 0.0;
+                return self.sink.take().map(Garbage::Sink);
+            }
+            Message::Seek(step) => {
+                self.step = step.max(0.0);
+                self.release();
+            }
+            Message::Record { sink, wait } => {
+                self.playing = true;
+                self.wait = wait;
+                return self.sink.replace(sink).map(Garbage::Sink);
+            }
+            Message::PunchOut => return self.sink.take().map(Garbage::Sink),
+            Message::Click(on) => self.click.on = on,
+            Message::Input(source) => {
+                self.primed = false;
+                return std::mem::replace(&mut self.source, source).map(Garbage::Input);
             }
             Message::Preview { node, pitch } => {
                 if let Some(node) = self.plan.nodes.get_mut(node) {
-                    node.proc.preview(pitch);
+                    if let Some((old, ..)) = node.preview {
+                        // let go of the last one in the next block
+                        node.held.push(Held { pitch: old, until: f64::NEG_INFINITY });
+                    }
+                    node.preview = Some((pitch, 200, true));
                 }
             }
         }
         None
     }
 
-    fn block(&mut self) {
-        let per_sample = self.plan.tempo as f64 * 4.0 / 60.0 / self.sr as f64;
-        let from = self.step;
-        if self.playing {
-            self.step += per_sample * BLOCK as f64;
+    fn read_input(&mut self) {
+        self.input = SILENCE;
+        let Some(source) = &mut self.source else { return };
+        let ready = source.slots();
+        self.primed = if self.primed { ready >= BLOCK } else { ready >= CUSHION };
+        if !self.primed {
+            return;
         }
+        // the input runs faster, or it was late and now it comes all together
+        for _ in 0..if ready > CUSHION * 6 { ready - CUSHION } else { 0 } {
+            let _ = source.pop();
+        }
+        for (l, r) in self.input.l.iter_mut().zip(&mut self.input.r) {
+            [*l, *r] = source.pop().unwrap_or_default();
+        }
+    }
+
+    fn block(&mut self) {
+        self.read_input();
+        let per_sample = self.plan.tempo as f64 * 4.0 / 60.0 / self.sr as f64;
+        let ahead = per_sample * BLOCK as f64;
+        let from = self.step;
+        let mut spans = [Span { from, to: from + ahead, at: 0, n: BLOCK }; 2];
+        let mut count = 0;
+        let waiting = self.playing && self.wait > 0.0;
+        self.click.block(if waiting { -self.wait } else { from }, per_sample, self.playing && (self.click.on || waiting), self.sr);
+        if waiting {
+            self.wait -= ahead;
+        } else if self.playing {
+            count = 1;
+            self.step = spans[0].to;
+            let Loop { on, start, end } = self.plan.looping;
+            let (start, end) = (start as f64, end as f64);
+            // a recording goes straight on
+            if on && self.sink.is_none() && from < end && self.step >= end {
+                let n = (((end - from) / per_sample).ceil() as usize).clamp(1, BLOCK);
+                spans[0] = Span { from, to: end, at: 0, n };
+                self.step = start + (BLOCK - n) as f64 * per_sample;
+                if n < BLOCK {
+                    spans[1] = Span { from: start, to: self.step, at: n, n: BLOCK - n };
+                    count = 2;
+                } else {
+                    self.release();
+                }
+            }
+            if let Some(sink) = &mut self.sink {
+                for (l, r) in self.input.l.iter().zip(&self.input.r) {
+                    let _ = sink.push([*l, *r]);
+                }
+            }
+        }
+        let spans = &spans[..count];
+        let soloing = self.plan.nodes.iter().any(|n| n.kind == "channel" && n.params[channel::SOLO] > 0.5);
         for i in 0..self.plan.nodes.len() {
             let (before, rest) = self.plan.nodes.split_at_mut(i);
             let (node, after) = rest.split_first_mut().expect("i is inside");
             for ((s, &p), &jumps) in node.smooth.iter_mut().zip(&node.params).zip(&node.steps) {
                 *s = if jumps { p } else { *s + (p - *s) * self.glide };
             }
-            for out in &mut node.outs {
-                out.notes.clear();
+            if node.notes.capacity() > 0 {
+                node.sequence(spans, per_sample, self.plan.swing as f64 * 0.5);
             }
             let cx = Context {
                 sr: self.sr,
-                playing: self.playing,
+                playing: count > 0,
                 from,
-                to: self.step,
+                spans,
+                per_sample,
                 step_seconds: (1.0 / (per_sample * self.sr as f64)) as f32,
-                patterns: &node.patterns,
+                notes: &node.notes,
+                clips: &node.clips,
+                input: (&self.input.l, &self.input.r),
+                soloing,
             };
-            node.proc.process(&cx, &node.smooth, &Inputs { before, after, wires: &node.wires }, &mut node.outs);
+            let inputs = Inputs { before, after, wires: &node.wires, channels: &node.channels };
+            node.proc.process(&cx, &node.smooth, &inputs, &mut node.outs);
 
-            let first = &mut node.outs[0];
-            let peak = if node.has_notes {
-                first.notes.iter().fold(0.0, |m: f32, n| m.max(n.vel))
-            } else {
-                first.l.iter().chain(&first.r).fold(0.0, |m: f32, x| m.max(x.abs()))
-            };
-            if !peak.is_finite() || peak > 1000.0 {
+            let main = &node.outs[node.main];
+            let peak = main.l.iter().chain(&main.r).fold(0.0, |m: f32, x| if x.is_finite() { m.max(x.abs()) } else { f32::INFINITY });
+            if peak > 1000.0 {
                 // a loop that got out of hand
-                first.l.fill(0.0);
-                first.r.fill(0.0);
+                node.outs.fill_with(|| SILENCE);
             } else {
-                let last = f32::from_bits(node.meter.load(Relaxed));
-                node.meter.store(peak.max(last * self.fall).to_bits(), Relaxed);
+                node.meter.peak.store(peak.max(node.meter.peak() * self.fall).to_bits(), Relaxed);
+                node.meter.reduction.store(node.proc.reduction().to_bits(), Relaxed);
             }
         }
     }
@@ -305,17 +602,21 @@ impl Engine {
                 self.block();
                 self.spare = BLOCK;
             }
-            let out = &self.plan.nodes[self.plan.out].outs[0];
-            (*l, *r) = (out.l[BLOCK - self.spare], out.r[BLOCK - self.spare]);
+            let i = BLOCK - self.spare;
+            let node = &self.plan.nodes[self.plan.out];
+            let out = &node.outs[node.main];
+            (*l, *r) = (out.l[i] + self.click.out[i], out.r[i] + self.click.out[i]);
             self.spare -= 1;
         }
     }
 
-    /// For rendering without a sound card: one block of every module.
-    pub fn step_block(&mut self, mut each: impl FnMut(&str, &Signal)) {
+    /// For rendering without a sound card: one block of every module, and the
+    /// gain of the limiter of the master.
+    pub fn step_block(&mut self, mut each: impl FnMut(&str, &Signal)) -> f32 {
         self.block();
-        for node in self.plan.nodes.iter().filter(|n| !n.has_notes) {
-            each(&node.id, &node.outs[0]);
+        for node in &self.plan.nodes {
+            each(&node.id, &node.outs[node.main]);
         }
+        self.plan.nodes[self.plan.out].proc.limiting()
     }
 }

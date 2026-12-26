@@ -11,8 +11,22 @@ pub enum SignalKind {
     Audio,
     /// A slow control signal, usually from -1 to 1.
     Cv,
-    /// Notes with their velocity.
+}
+
+/// What its track in the sequencer has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Track {
+    None,
     Notes,
+    Audio,
+}
+
+/// Where its controls are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    Rack,
+    /// In the mixing desk; in the rack there is only a box with its connectors.
+    Desk,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -26,9 +40,6 @@ pub const fn audio(key: &'static str) -> Port {
 }
 pub const fn cv(key: &'static str) -> Port {
     Port { key, signal: SignalKind::Cv }
-}
-pub const fn notes(key: &'static str) -> Port {
-    Port { key, signal: SignalKind::Notes }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -106,7 +117,7 @@ impl Param {
 #[macro_export]
 macro_rules! params {
     ($($id:ident: $param:expr),* $(,)?) => {
-        #[allow(non_camel_case_types, clippy::upper_case_acronyms)]
+        #[allow(dead_code, non_camel_case_types, clippy::upper_case_acronyms)]
         #[derive(Clone, Copy)]
         enum P { $($id),* }
         static PARAMS: &[$crate::catalog::Param] = &[$($param.key(stringify!($id))),*];
@@ -122,6 +133,11 @@ pub struct Spec {
     pub params: &'static [Param],
     pub inputs: &'static [Port],
     pub outputs: &'static [Port],
+    pub track: Track,
+    pub place: Place,
+    /// Outputs without a connector, which come after the others: those of a
+    /// channel go to the master by themselves.
+    pub buses: usize,
     pub build: fn(sample_rate: f32) -> Box<dyn Processor>,
 }
 
@@ -135,7 +151,8 @@ impl Spec {
 pub static CATALOG: &[&Spec] = &[
     &modules::synth::SPEC,
     &modules::drums::SPEC,
-    &modules::sequencer::SPEC,
+    &modules::audio::SPEC,
+    &modules::channel::SPEC,
     &modules::mixer::SPEC,
     &modules::lfo::SPEC,
     &modules::drive::SPEC,
@@ -158,7 +175,7 @@ pub fn describe() -> String {
         if list.is_empty() { "none".into() } else { list.join(", ") }
     };
     for s in CATALOG {
-        let _ = writeln!(out, "## {}\n{}\ninputs: {}\noutputs: {}", s.kind, s.about, ports(s.inputs), ports(s.outputs));
+        let _ = writeln!(out, "## {}\n{}\ntrack: {}\ninputs: {}\noutputs: {}", s.kind, s.about, format!("{:?}", s.track).to_lowercase(), ports(s.inputs), ports(s.outputs));
         for p in s.params {
             let _ = match p.scale {
                 Scale::Choice(names) => writeln!(out, "- {}: one of {} (default {})", p.key, names.join(" | "), p.show(p.default)),

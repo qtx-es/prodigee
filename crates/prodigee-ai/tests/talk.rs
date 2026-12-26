@@ -24,7 +24,7 @@ fn serve(assistant: &Assistant, document: &mut Document) -> (String, Vec<String>
                 let _ = reply.send(document.edit(&summary, &ops));
             }
             Event::Snapshot(reply) => {
-                let _ = reply.send(document.project().clone());
+                let _ = reply.send((document.project().clone(), document.takes().clone()));
             }
             Event::Error(e) => errors.push(e),
             Event::Done => return (text, errors),
@@ -41,11 +41,11 @@ fn edits_corrects_itself_listens_and_answers() {
     let api = MockHttpClient::new();
     api.push_message_stream(call("t1", "edit_rack", json!({"summary": "Darker bass", "ops": [{"op": "set", "id": "bass", "params": {"cutof": 100}}]})));
     api.push_message_stream(call("t2", "edit_rack", json!({"summary": "Darker bass", "ops": [{"op": "set", "id": "bass", "params": {"cutoff": 100, "filter": "lp12"}}, {"op": "tempo", "bpm": 110}]})));
-    api.push_message_stream(call("t3", "listen", json!({"bars": 1})));
+    api.push_message_stream(call("t3", "listen", json!({"from_bar": 5, "bars": 1})));
     api.push_message_stream(BetaMessage::mock("The bass is darker."));
     let client = api.client();
     let assistant = Assistant::with_client(move || Ok(client.clone()), || {});
-    let mut document = Document::new(demo::project());
+    let mut document = Document::new(demo::project(), Default::default());
 
     assistant.ask("darker bass", document.project());
     let (text, errors) = serve(&assistant, &mut document);
@@ -78,7 +78,7 @@ fn a_failure_does_not_spoil_the_conversation() {
     api.push_message_stream(BetaMessage::mock("Hello."));
     let client = api.client();
     let assistant = Assistant::with_client(move || Ok(client.clone()), || {});
-    let mut document = Document::new(demo::project());
+    let mut document = Document::new(demo::project(), Default::default());
     assistant.ask("one", document.project());
     assert_eq!(serve(&assistant, &mut document).1.len(), 1);
     assistant.ask("two", document.project());

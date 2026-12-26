@@ -1,4 +1,4 @@
-use crate::catalog::{Param, Spec, audio, lin, log, notes};
+use crate::catalog::{Place, Track, Param, Spec, audio, lin, log};
 use crate::dsp::*;
 use crate::engine::{BLOCK, Context, Inputs, Processor, Signal};
 use std::f32::consts::TAU;
@@ -36,8 +36,11 @@ pub static SPEC: Spec = Spec {
     about: "Synthesized drum machine. Pitches: kick 36, rim 37, snare 38, clap 39, closed hat 42, tom 45, open hat 46 (the closed one cuts it), crash 49. The length of the notes does not matter. `out` is the whole kit; `kick` is the kick alone, meant for the sidechain of a comp.",
     color: [168, 118, 40],
     params: PARAMS,
-    inputs: &[notes("notes")],
+    inputs: &[],
     outputs: &[audio("out"), audio("kick")],
+    track: Track::Notes,
+    place: Place::Rack,
+    buses: 0,
     build: |sr| {
         Box::new(Drums {
             hits: Default::default(),
@@ -94,12 +97,12 @@ fn metal(hit: &mut Hit, tune: f32, dt: f32) -> f32 {
 }
 
 impl Processor for Drums {
-    fn process(&mut self, cx: &Context, p: &[f32], inputs: &Inputs, out: &mut [Signal]) {
+    fn process(&mut self, cx: &Context, p: &[f32], _: &Inputs, out: &mut [Signal]) {
         let [kit, kick] = out else { return };
         for x in [&mut kit.l, &mut kit.r, &mut kick.l, &mut kick.r] {
             x.fill(0.0);
         }
-        let events = inputs.get(0).map_or(&[][..], |s| &s.notes);
+        let events = cx.notes;
         let dt = 1.0 / cx.sr;
         for n in 0..PADS.len() {
             let [tune, decay, level] = p[n * PER_PAD..][..PER_PAD] else { continue };

@@ -1,22 +1,41 @@
-//! What is saved in a file: modules, cables and patterns.
+//! What is saved in a file: modules, cables and the clips of the song.
 
-use crate::catalog::{self, Param, SignalKind, Spec};
+use crate::catalog::{self, Param, SignalKind, Spec, Track};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
 
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 /// The module that is always there, and where the sound leaves.
 pub const OUT: &str = "out";
-pub const PATTERNS: usize = 4;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Project {
     pub version: u32,
     pub tempo: f32,
-    /// In the order of the rack, from top to bottom.
+    /// How late the even sixteenths go, from 0 to 1.
+    #[serde(default)]
+    pub swing: f32,
+    #[serde(default, rename = "loop")]
+    pub looping: Loop,
+    /// In the order of the rack, from top to bottom, which is also that of the
+    /// tracks and of the channels of the desk.
     pub modules: Vec<Module>,
     pub cables: Vec<Cable>,
+}
+
+/// The part of the song that repeats, in steps.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Loop {
+    pub on: bool,
+    pub start: f32,
+    pub end: f32,
+}
+
+impl Default for Loop {
+    fn default() -> Self {
+        Loop { on: false, start: 0.0, end: 64.0 }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -25,20 +44,86 @@ pub struct Module {
     pub kind: String,
     #[serde(default)]
     pub params: BTreeMap<String, f32>,
+    /// Its track in the sequencer.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub patterns: Vec<Pattern>,
+    pub clips: Vec<Clip>,
 }
 
-/// Times are in steps: sixteenth notes.
+/// A piece of a track. All times are in steps: sixteenth notes.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Pattern {
-    pub steps: u32,
-    pub notes: Vec<Note>,
+pub struct Clip {
+    /// To talk about it: unique in its track, and it does not change.
+    pub clip: u32,
+    pub start: f32,
+    pub len: f32,
+    /// If it is there, what is inside repeats every so many steps until `len`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cycle: Option<f32>,
+    #[serde(flatten)]
+    pub content: Content,
 }
 
-impl Default for Pattern {
-    fn default() -> Self {
-        Pattern { steps: 16, notes: Vec::new() }
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Content {
+    /// Their steps count from the start of the clip.
+    Notes(Vec<Note>),
+    Audio(Sound),
+}
+
+/// A part of a take.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Sound {
+    pub take: String,
+    /// Seconds of the take that are skipped.
+    #[serde(default)]
+    pub offset: f32,
+    /// In dB.
+    #[serde(default)]
+    pub gain: f32,
+}
+
+impl Clip {
+    pub fn end(&self) -> f32 {
+        self.start + self.len
+    }
+
+    /// Length of what is inside.
+    pub fn inside(&self) -> f32 {
+        self.cycle.unwrap_or(self.len)
+    }
+
+    fn clean(&mut self) -> Result<(), String> {
+        let numbers = [self.start, self.len, self.cycle.unwrap_or(1.0)];
+        if numbers.iter().any(|x| !x.is_finite()) || !(0.0..=100_000.0).contains(&self.start) || !(0.0..=100_000.0).contains(&self.len) {
+            return Err(format!("clip {} starts at {} and lasts {}, which cannot be", self.clip, self.start, self.len));
+        }
+        self.len = self.len.max(0.05);
+        self.cycle = self.cycle.filter(|c| *c > 0.0).map(|c| c.max(0.25));
+        match &mut self.content {
+            Content::Notes(notes) => {
+                if notes.len() > 4096 {
+                    return Err("a clip has at most 4096 notes".into());
+                }
+                for n in notes.iter_mut() {
+                    if !(n.step.is_finite() && n.len.is_finite() && n.vel.is_finite()) || !(0.0..100_000.0).contains(&n.step) {
+                        return Err(format!("clip {} has a note at step {}, which cannot be", self.clip, n.step));
+                    }
+                    n.pitch = n.pitch.min(127);
+                    n.len = n.len.clamp(0.05, 100_000.0);
+                    n.vel = n.vel.clamp(0.01, 1.0);
+                }
+                notes.sort_by(|a, b| a.step.total_cmp(&b.step).then(a.pitch.cmp(&b.pitch)));
+            }
+            Content::Audio(s) => {
+                if !(s.offset.is_finite() && s.gain.is_finite()) {
+                    return Err(format!("clip {} has a number that is not one", self.clip));
+                }
+                s.offset = s.offset.max(0.0);
+                s.gain = s.gain.clamp(-60.0, 24.0);
+            }
+        }
+        Ok(())
     }
 }
 
@@ -102,7 +187,7 @@ impl fmt::Display for PortRef {
 
 impl Module {
     pub fn new(id: &str, spec: &Spec) -> Self {
-        let mut module = Module { id: id.into(), kind: spec.kind.into(), params: BTreeMap::new(), patterns: Vec::new() };
+        let mut module = Module { id: id.into(), kind: spec.kind.into(), params: BTreeMap::new(), clips: Vec::new() };
         module.complete(spec);
         module
     }
@@ -115,11 +200,32 @@ impl Module {
             let value = self.params.entry(p.key.into()).or_insert(p.default);
             *value = if value.is_finite() { p.clean(*value) } else { p.default };
         }
-        if spec.kind == "sequencer" {
-            self.patterns.resize_with(PATTERNS, Pattern::default);
-        } else {
-            self.patterns.clear();
+    }
+
+    /// Orders the clips and checks that they are of the kind of the track.
+    pub fn settle(&mut self) -> Result<(), String> {
+        let track = self.spec().track;
+        for clip in &mut self.clips {
+            clip.clean()?;
+            let fits = matches!((&clip.content, track), (Content::Notes(_), Track::Notes) | (Content::Audio(_), Track::Audio));
+            if !fits {
+                return Err(format!("`{}` ({}) cannot have a clip like that: its track is of {track:?}", self.id, self.kind).to_lowercase());
+            }
         }
+        self.clips.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.clip.cmp(&b.clip)));
+        if self.clips.len() > 1000 {
+            return Err("a track has at most 1000 clips".into());
+        }
+        Ok(())
+    }
+
+    pub fn clip(&self, n: u32) -> Option<&Clip> {
+        self.clips.iter().find(|c| c.clip == n)
+    }
+
+    /// A number for a new clip.
+    pub fn free_clip(&self) -> u32 {
+        self.clips.iter().map(|c| c.clip + 1).max().unwrap_or(1)
     }
 
     /// Its kind was checked when it was added or loaded.
@@ -137,6 +243,8 @@ impl Default for Project {
         Project {
             version: VERSION,
             tempo: 120.0,
+            swing: 0.0,
+            looping: Loop::default(),
             modules: vec![Module::new(OUT, catalog::spec("output").expect("in the catalog"))],
             cables: Vec::new(),
         }
@@ -146,6 +254,27 @@ impl Default for Project {
 impl Project {
     pub fn module(&self, id: &str) -> Option<&Module> {
         self.modules.iter().find(|m| m.id == id)
+    }
+
+    /// Where the last clip ends, in steps.
+    pub fn end(&self) -> f32 {
+        self.modules.iter().flat_map(|m| &m.clips).map(Clip::end).fold(0.0, f32::max)
+    }
+
+    /// The channel of the desk that a module goes to, directly or through effects.
+    pub fn channel_of(&self, id: &str) -> Option<&Module> {
+        let mut at = id;
+        // no longer than the rack, in case the cables go in circles
+        for _ in 0..self.modules.len() {
+            let mut next = self.cables.iter().filter(|c| c.from.module == at && c.to.port != "sidechain").map(|c| &c.to);
+            let to = next.find(|to| self.signal(to, false) == Ok(SignalKind::Audio))?;
+            let module = self.module(&to.module)?;
+            if module.kind == "channel" {
+                return Some(module);
+            }
+            at = &module.id;
+        }
+        None
     }
 
     pub fn cable_to(&self, module: &str, port: &str) -> Option<&Cable> {
@@ -171,14 +300,20 @@ impl Project {
         if project.version > VERSION {
             return Err(format!("the file is from a newer prodigee (format {})", project.version));
         }
-        project.version = VERSION;
+        if project.version < VERSION {
+            return Err("the file is from before the song had a single sequencer (format 1), and it cannot be opened".into());
+        }
         project.tempo = clean_tempo(project.tempo)?;
+        project.swing = project.swing.clamp(0.0, 1.0);
+        clean_loop(&project.looping)?;
         for (i, module) in project.modules.iter_mut().enumerate() {
             let spec = catalog::spec(&module.kind).ok_or_else(|| format!("module {i} is of an unknown kind: `{}`", module.kind))?;
             check_id(&module.id)?;
             module.complete(spec);
-            for pattern in &mut module.patterns {
-                clean_pattern(pattern)?;
+            module.settle()?;
+            let numbers: std::collections::HashSet<_> = module.clips.iter().map(|c| c.clip).collect();
+            if numbers.len() != module.clips.len() {
+                return Err(format!("two clips of `{}` have the same number", module.id));
             }
         }
         let ids: std::collections::HashSet<_> = project.modules.iter().map(|m| &m.id).collect();
@@ -217,21 +352,6 @@ pub fn clean_tempo(bpm: f32) -> Result<f32, String> {
     if bpm.is_finite() { Ok(bpm.clamp(30.0, 300.0)) } else { Err("the tempo is not a number".into()) }
 }
 
-pub fn clean_pattern(pattern: &mut Pattern) -> Result<(), String> {
-    if !(1..=128).contains(&pattern.steps) {
-        return Err(format!("a pattern has from 1 to 128 steps, not {}", pattern.steps));
-    }
-    if pattern.notes.len() > 512 {
-        return Err("a pattern has at most 512 notes".into());
-    }
-    for n in &mut pattern.notes {
-        if !(n.step.is_finite() && n.len.is_finite() && n.vel.is_finite()) || n.step < 0.0 || n.step >= pattern.steps as f32 {
-            return Err(format!("the note at step {} is outside of the pattern: steps go from 0 to {}", n.step, pattern.steps - 1));
-        }
-        n.pitch = n.pitch.min(127);
-        n.len = n.len.clamp(0.05, pattern.steps as f32);
-        n.vel = n.vel.clamp(0.01, 1.0);
-    }
-    pattern.notes.sort_by(|a, b| a.step.total_cmp(&b.step).then(a.pitch.cmp(&b.pitch)));
-    Ok(())
+pub fn clean_loop(l: &Loop) -> Result<(), String> {
+    if l.start >= 0.0 && l.end <= 100_000.0 && l.end - l.start >= 1.0 { Ok(()) } else { Err("the loop has to last at least one step".into()) }
 }

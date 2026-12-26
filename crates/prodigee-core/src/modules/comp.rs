@@ -1,5 +1,5 @@
-use crate::catalog::{Spec, audio, lin, log};
-use crate::dsp::{db, pole, to_db};
+use crate::catalog::{Place, Track, Spec, audio, lin, log};
+use crate::dsp::{Squash, db, pole};
 use crate::engine::{BLOCK, Context, Inputs, Processor, Signal};
 
 crate::params! {
@@ -19,30 +19,32 @@ pub static SPEC: Spec = Spec {
     params: PARAMS,
     inputs: &[audio("in"), audio("sidechain")],
     outputs: &[audio("out")],
-    build: |_| Box::new(Comp { down: 0.0 }),
+    track: Track::None,
+    place: Place::Rack,
+    buses: 0,
+    build: |_| Box::new(Comp::default()),
 };
 
-struct Comp {
-    /// Decibels that it is taking away.
-    down: f32,
-}
+#[derive(Default)]
+struct Comp(Squash);
 
 impl Processor for Comp {
     fn process(&mut self, cx: &Context, p: &[f32], inputs: &Inputs, out: &mut [Signal]) {
         let g = |i: P| p[i as usize];
         let (attack, release) = (pole(g(P::attack), cx.sr), pole(g(P::release), cx.sr));
-        let slope = 1.0 - 1.0 / g(P::ratio);
         let makeup = db(g(P::makeup));
         let (l, r) = inputs.audio(0);
         let key = inputs.audio(if inputs.get(1).is_some() { 1 } else { 0 });
         let out = &mut out[0];
         for i in 0..BLOCK {
-            let over = to_db(key.0[i].abs().max(key.1[i].abs())) - g(P::threshold);
-            let want = over.max(0.0) * slope;
-            self.down += (want - self.down) * if want > self.down { attack } else { release };
-            let gain = 1.0 + (10f32.powf(-self.down / 20.0) * makeup - 1.0) * g(P::mix);
+            let gain = self.0.tick(key.0[i].abs().max(key.1[i].abs()), g(P::threshold), g(P::ratio), attack, release);
+            let gain = 1.0 + (gain * makeup - 1.0) * g(P::mix);
             out.l[i] = l[i] * gain;
             out.r[i] = r[i] * gain;
         }
+    }
+
+    fn reduction(&self) -> f32 {
+        self.0.down
     }
 }

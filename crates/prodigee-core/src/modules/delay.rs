@@ -1,4 +1,4 @@
-use crate::catalog::{Spec, audio, choice, lin, log};
+use crate::catalog::{Place, Track, Spec, audio, choice, lin, log};
 use crate::dsp::{Delay, pole};
 use crate::engine::{BLOCK, Context, Inputs, Processor, Signal};
 
@@ -18,6 +18,9 @@ pub static SPEC: Spec = Spec {
     params: PARAMS,
     inputs: &[audio("in")],
     outputs: &[audio("out")],
+    track: Track::None,
+    place: Place::Rack,
+    buses: 0,
     build: |sr| Box::new(Echo { lines: [(); 2].map(|_| Delay::new((sr * 4.5) as usize)), low: [0.0; 2], length: 0.0 }),
 };
 

@@ -1,19 +1,14 @@
 //! What sounds the first time that the program is opened.
 
 use crate::ops::Op;
-use crate::project::Project;
-use serde_json::json;
+use crate::project::{OUT, Project};
+use serde_json::{Value, json};
 
 pub fn project() -> Project {
-    let hits = |pitch: u8, steps: &[f32], vel: f32| -> Vec<_> { steps.iter().map(|s| json!({"step": s, "pitch": pitch, "vel": vel})).collect() };
-    let beat = [
-        hits(36, &[0.0, 4.0, 8.0, 12.0], 1.0),
-        hits(39, &[4.0, 12.0], 0.8),
-        hits(42, &[0.0, 1.0, 3.0, 4.0, 5.0, 7.0, 8.0, 9.0, 11.0, 12.0, 13.0, 15.0], 0.6),
-        hits(46, &[2.0, 6.0, 10.0, 14.0], 0.8),
-        hits(37, &[7.0, 10.0], 0.5),
-    ]
-    .concat();
+    let hits = |pitch: u8, steps: &[f32], vel: f32| -> Vec<Value> { steps.iter().map(|s| json!({"step": s, "pitch": pitch, "vel": vel})).collect() };
+    let hats = [hits(42, &[0.0, 1.0, 3.0, 4.0, 5.0, 7.0, 8.0, 9.0, 11.0, 12.0, 13.0, 15.0], 0.6), hits(46, &[2.0, 6.0, 10.0, 14.0], 0.8)].concat();
+    let beat = [hats.clone(), hits(36, &[0.0, 4.0, 8.0, 12.0], 1.0), hits(39, &[4.0, 12.0], 0.8), hits(37, &[7.0, 10.0], 0.5)].concat();
+    let fill = [hits(36, &[0.0, 4.0], 1.0), hits(38, &[8.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0], 0.7), hits(45, &[9.0, 13.0, 15.0], 0.8)].concat();
     // step, pitch, length, velocity: where the length goes over the next note it slides
     let line = [
         (0, 33, 0.6, 1.0), (2, 33, 0.5, 0.6), (3, 45, 1.4, 0.9), (4, 33, 0.6, 0.6), (6, 36, 0.5, 0.8), (7, 33, 0.5, 0.6),
@@ -25,41 +20,47 @@ pub fn project() -> Project {
 
     let ops = json!([
         {"op": "tempo", "bpm": 124},
-        {"op": "add", "kind": "sequencer", "id": "beat", "params": {"swing": 0.12}},
+        {"op": "swing", "amount": 0.12},
+        {"op": "loop", "on": false, "start": 64, "end": 128},
         {"op": "add", "kind": "drums", "id": "drums", "params": {"kick_level": -3, "hat_level": -4, "open_level": -6, "clap_level": -2}},
-        {"op": "add", "kind": "sequencer", "id": "bassline"},
         {"op": "add", "kind": "synth", "id": "bass", "params": {
             "osc1": "saw", "osc2": "square", "mix": 0.25, "detune": 3, "width": 0, "cutoff": 220, "reso": 0.72, "env": 3.2, "vel": 1.2, "drive": 9,
             "f_decay": 0.28, "f_sustain": 0, "a_sustain": 0.8, "a_release": 0.05, "mode": "mono", "glide": 0.06}},
-        {"op": "add", "kind": "sequencer", "id": "chords"},
+        {"op": "add", "kind": "delay", "id": "echo", "params": {"mix": 0.22}},
         {"op": "add", "kind": "synth", "id": "pad", "params": {
             "detune": 14, "width": 0.9, "cutoff": 1100, "reso": 0.15, "env": 1.2, "a_attack": 0.35, "a_release": 1.2, "f_attack": 0.8, "f_decay": 3, "level": -4}},
         {"op": "add", "kind": "lfo", "id": "wobble", "params": {"sync": "4 bars", "depth": 0.25}},
-        {"op": "add", "kind": "comp", "id": "pump", "params": {"threshold": -20, "ratio": 2.5, "attack": 0.003, "release": 0.18}},
-        {"op": "add", "kind": "delay", "id": "echo", "params": {"mix": 0.22}},
-        {"op": "add", "kind": "mixer", "id": "mixer", "params": {"level1": -6, "level2": 0, "level3": 0, "send1": -22, "send2": -20, "send3": -6}},
+        {"op": "add", "kind": "audio", "id": "voice"},
         {"op": "add", "kind": "reverb", "id": "hall", "params": {"mix": 1, "decay": 2.8}},
-        {"op": "pattern", "id": "beat", "steps": 16, "notes": beat},
-        {"op": "pattern", "id": "bassline", "steps": 16, "notes": bass},
-        {"op": "pattern", "id": "chords", "steps": 64, "notes": pads},
-        {"op": "connect", "from": "beat.notes", "to": "drums.notes"},
-        {"op": "connect", "from": "bassline.notes", "to": "bass.notes"},
-        {"op": "connect", "from": "chords.notes", "to": "pad.notes"},
+        {"op": "add", "kind": "channel", "id": "drums_ch", "params": {"level": -6, "send1": -22}},
+        {"op": "add", "kind": "channel", "id": "bass_ch", "params": {"level": 0, "send1": -22, "hpf_on": "on", "hpf": 32}},
+        {"op": "add", "kind": "channel", "id": "pad_ch", "params": {
+            "level": 0, "send1": -6, "hpf_on": "on", "hpf": 160, "hf": 2,
+            "comp_on": "on", "comp_threshold": -20, "comp_ratio": 2.5, "comp_attack": "fast", "comp_release": 0.18}},
+        {"op": "add", "kind": "channel", "id": "voice_ch", "params": {"send1": -14, "hpf_on": "on", "hpf": 90}},
+        {"op": "set", "id": "out", "params": {"comp_on": "on", "comp_threshold": -10, "comp_ratio": "2:1", "comp_makeup": 1}},
+
+        {"op": "clip", "id": "drums", "clip": 1, "start": 0, "len": 64, "cycle": 16, "notes": hats},
+        {"op": "clip", "id": "drums", "clip": 2, "start": 64, "len": 112, "cycle": 16, "notes": beat},
+        {"op": "clip", "id": "drums", "clip": 3, "start": 176, "len": 16, "notes": fill},
+        {"op": "copy_clip", "id": "drums", "clip": 2, "new": 4, "start": 192},
+        {"op": "clip", "id": "drums", "clip": 4, "len": 64},
+        {"op": "clip", "id": "bass", "clip": 1, "start": 64, "len": 192, "cycle": 16, "notes": bass},
+        {"op": "clip", "id": "pad", "clip": 1, "start": 0, "len": 256, "cycle": 64, "notes": pads},
+
         {"op": "connect", "from": "wobble.out", "to": "pad.cutoff_cv"},
-        {"op": "connect", "from": "drums.out", "to": "mixer.in1"},
+        {"op": "connect", "from": "drums.out", "to": "drums_ch.in"},
         {"op": "connect", "from": "bass.out", "to": "echo.in"},
-        {"op": "connect", "from": "echo.out", "to": "mixer.in2"},
-        {"op": "connect", "from": "pad.out", "to": "pump.in"},
-        {"op": "connect", "from": "drums.kick", "to": "pump.sidechain"},
-        {"op": "connect", "from": "pump.out", "to": "mixer.in3"},
-        {"op": "connect", "from": "mixer.send", "to": "hall.in"},
-        {"op": "connect", "from": "hall.out", "to": "mixer.return"},
-        {"op": "connect", "from": "mixer.out", "to": "out.in"}
+        {"op": "connect", "from": "echo.out", "to": "bass_ch.in"},
+        {"op": "connect", "from": "pad.out", "to": "pad_ch.in"},
+        {"op": "connect", "from": "drums.kick", "to": "pad_ch.sidechain"},
+        {"op": "connect", "from": "voice.out", "to": "voice_ch.in"},
+        {"op": "connect", "from": "out.send1", "to": "hall.in"},
+        {"op": "connect", "from": "hall.out", "to": "out.return1"}
     ]);
     let ops: Vec<Op> = serde_json::from_value(ops).expect("tested");
     let mut project = Project::default();
     project.apply(&ops).expect("tested");
-    // the output, at the bottom
-    project.modules.rotate_left(1);
+    project.apply(&[Op::Move { id: OUT.into(), index: usize::MAX }]).expect("the output is always there");
     project
 }

@@ -18,7 +18,7 @@ pub struct Chat {
     working: Option<String>,
 }
 
-const IDEAS: [&str; 3] = ["Make the bass dirtier and give it a B pattern", "Add an arpeggio on top of the chords", "Listen to the mix and fix what is wrong"];
+const IDEAS: [&str; 3] = ["Make the bass dirtier and vary it at the end", "Add an arpeggio on top of the chords", "Listen to the mix and fix what is wrong"];
 
 impl Chat {
     pub fn new(ctx: &Context) -> Self {
@@ -47,7 +47,7 @@ impl Chat {
                     let _ = reply.send(result);
                 }
                 Event::Snapshot(reply) => {
-                    let _ = reply.send(document.project().clone());
+                    let _ = reply.send((document.project().clone(), document.takes().clone()));
                 }
                 Event::Error(text) => self.lines.push(Line::Error(text)),
                 Event::Done => self.working = None,
@@ -87,7 +87,7 @@ impl Chat {
         });
         ScrollArea::vertical().auto_shrink(false).stick_to_bottom(true).show(ui, |ui| {
             if self.lines.is_empty() {
-                ui.label(RichText::new("It sees the rack, moves the same knobs as you, writes patterns and measures the mix. Everything it does can be undone.").color(DIM));
+                ui.label(RichText::new("It sees the rack, moves the same knobs as you, arranges the song and measures the mix. Everything it does can be undone.").color(DIM));
                 ui.add_space(8.0);
                 for idea in IDEAS {
                     if ui.add(Button::new(idea).wrap()).clicked() {

@@ -1,10 +1,10 @@
 # prodigee
 
-A rack of synthesizers, drums and effects in the spirit of Reason, with Claude sitting at it: you ask for a sound, a pattern or a better mix, and it moves the same knobs and plugs the same cables as you. Native, in Rust, without samples.
+A rack of synthesizers, drums and effects in the spirit of Reason, with one sequencer for the whole song, a classic mixing desk and audio recording. Claude sits at it: you ask for a sound, an arrangement or a better mix, and it moves the same knobs and plugs the same cables as you. Native, in Rust, without samples.
 
     cargo run --release                          # opens the demo: press space
     cargo run --release -- song.prodigee
-    cargo run --release -- --render song.prodigee out.wav 16   # without a window or a sound card
+    cargo run --release -- --render song.prodigee out.wav   # the whole song, without a window or a sound card
 
 On Linux it needs the ALSA headers (`alsa-lib` in Arch, `libasound2-dev` in Debian). Without them, or on a machine with no sound, `--no-default-features` compiles it silent.
 
@@ -15,12 +15,28 @@ For Claude: `ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platf
 | | |
 |---|---|
 | Space | play, stop |
+| F5, F6, F7 | the desk, the rack, show or hide the sequencer |
 | Tab | turn the rack around, to the cables |
-| Knob | drag; with Shift, fine; double click, back to its default |
+| Knobs and faders | drag; with Shift, fine; double click, back to its default |
+| Clips | drag to move, from their ends to change their length; double click opens the notes, or creates a clip where there is none; right click for the rest. Ctrl/Cmd D duplicates, Delete removes |
+| Ruler | click to go there; drag its two handles for the loop (L) |
+| Wheel | moves; with Shift, along the song; with Ctrl/Cmd, zoom |
 | Notes | click to add or remove, drag to the right to make them longer, right click to change how hard they are played |
 | Cables | drag from one connector to another; pull from an input to unplug |
 | Ctrl/Cmd Z, Shift Z | undo, redo, also what Claude does |
 | Ctrl/Cmd S, O | save, open |
+
+### Recording
+
+Add an Audio Track, turn on its **R** and press Record (Ctrl/Cmd Enter). There is a bar of click before it starts, if Count-in is on, and C keeps the click while it plays. **in** lets you hear the input through the desk: with headphones, or it will howl. Several tracks can record at once, each with the side of the input that it chooses.
+
+What is recorded is moved back by the delay that the sound card declares, so that it falls where it was played. It takes the place of what was there in the track, and undo brings that back. The input is the default one of the system, and it is only open while a track asks for it. The takes are saved inside the `.prodigee` file, which is a zip with the project and its WAVs. They do not stretch if the tempo changes.
+
+In macOS the permission for the microphone is asked in the name of the terminal from which the program was started. If it is denied, silence is recorded.
+
+### The desk
+
+Each channel, from top to bottom: input, compressor with side chain, gate, filters, four bands of EQ, eight sends, width, pan, mute, solo and fader. At the right, the master with its bus compressor and the levels of the returns. An instrument brings its channel; effects can go between both, in the rack, or in the sends and returns at the back of the master.
 
 ## How it is made
 

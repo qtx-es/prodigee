@@ -1,30 +1,37 @@
 //! Renders without a sound card, and measures: these are the ears of the AI.
 
-use crate::dsp::{Biquad, BiquadState, db, fft, to_db};
+use crate::dsp::{Biquad, BiquadState, fft, to_db};
 use crate::engine::{BLOCK, Engine, Message, Plan};
-use crate::project::Project;
+use crate::project::{Loop, OUT, Project};
+use crate::take::Takes;
 use serde::Serialize;
 use std::collections::BTreeMap;
 
 pub struct Render {
     pub sr: f32,
+    /// The most that the limiter of the master turned down.
+    pub limiter_db: f32,
     /// Left and right of each module that gives sound; `out` is the whole song.
     pub tracks: BTreeMap<String, [Vec<f32>; 2]>,
 }
 
-/// `only`: keep the sound of these modules; empty, of all.
-pub fn render(project: &Project, sr: f32, bars: f32, tail: f32, only: &[&str]) -> Render {
-    let mut engine = Engine::new(Box::new(Plan::new(project, sr, |_| Default::default())), sr);
+/// `from` and `steps` say which part of the song, and `tail` how many seconds
+/// more after it. `only`: keep the sound of these modules; empty, of all.
+pub fn render(project: &Project, takes: &Takes, sr: f32, from: f32, steps: f32, tail: f32, only: &[&str]) -> Render {
+    let mut engine = Engine::new(Box::new(Plan::new(project, takes, sr, |_| Default::default())), sr);
+    engine.handle(Message::Loop(Loop::default()));
+    engine.handle(Message::Seek(from as f64));
     engine.handle(Message::Play);
-    let song = bars as f64 * 16.0 * 60.0 / (project.tempo as f64 * 4.0) * sr as f64;
+    let song = steps as f64 * 15.0 / project.tempo as f64 * sr as f64;
     let blocks = |samples: f64| (samples / BLOCK as f64).ceil() as usize;
     let mut tracks = BTreeMap::<String, [Vec<f32>; 2]>::new();
+    let mut limiting = 1f32;
     for (n, playing) in [(blocks(song), true), (blocks((tail * sr) as f64), false)] {
         if !playing {
             engine.handle(Message::Stop);
         }
         for _ in 0..n {
-            engine.step_block(|id, signal| {
+            let gain = engine.step_block(|id, signal| {
                 if !only.is_empty() && !only.contains(&id) {
                     return;
                 }
@@ -35,9 +42,10 @@ pub fn render(project: &Project, sr: f32, bars: f32, tail: f32, only: &[&str]) -
                 track[0].extend_from_slice(&signal.l);
                 track[1].extend_from_slice(&signal.r);
             });
+            limiting = limiting.min(gain);
         }
     }
-    Render { sr, tracks }
+    Render { sr, limiter_db: -to_db(limiting), tracks }
 }
 
 #[derive(Serialize, Debug, Clone)]
@@ -126,26 +134,29 @@ fn bands(track: &[Vec<f32>; 2], sr: f32) -> BTreeMap<&'static str, f32> {
 
 #[derive(Serialize, Debug)]
 pub struct Listening {
+    pub from_bar: f32,
     pub bars: f32,
-    /// How much the limiter of the output had to turn down the loudest peak.
+    /// How much the limiter of the master had to turn down the loudest peak.
     pub limiter_db: f32,
     pub mix: Report,
-    /// What each module gives, before the mixer. CV sources are not here.
+    /// What each module gives: the instruments before the desk, and the
+    /// channels after their fader. Those that are silent are not here.
     pub modules: BTreeMap<String, Report>,
 }
 
-pub fn listen(project: &Project, bars: f32) -> Listening {
-    let bars = bars.clamp(1.0, 32.0);
+/// Bars count from 1.
+pub fn listen(project: &Project, takes: &Takes, from_bar: f32, bars: f32) -> Listening {
+    let bars = bars.clamp(1.0, 64.0);
+    let from_bar = from_bar.clamp(1.0, 5000.0);
     let sr = 48000.0;
-    let mut render = render(project, sr, bars, 0.0, &[]);
-    let mix = render.tracks.remove("out").expect("every project has an output");
-    let feed = project.cable_to("out", "in").and_then(|c| render.tracks.get(&c.from.module));
-    let volume = project.module("out").and_then(|m| m.params.get("volume")).copied().unwrap_or(0.0);
-    let before = feed.map_or(0.0, |t| t.iter().flatten().fold(0f32, |m, x| m.max(x.abs()))) * db(volume);
-    render.tracks.retain(|id, _| project.module(id).is_some_and(|m| m.kind != "lfo"));
+    let mut render = render(project, takes, sr, (from_bar - 1.0) * 16.0, bars * 16.0, 0.0, &[]);
+    let mix = render.tracks.remove(OUT).expect("every project has an output");
+    let sounding = |id: &str, t: &[Vec<f32>; 2]| project.module(id).is_some_and(|m| m.kind != "lfo") && t.iter().flatten().any(|x| x.abs() > 1e-4);
+    render.tracks.retain(|id, t| sounding(id, t));
     Listening {
+        from_bar,
         bars,
-        limiter_db: round((to_db(before) + 0.3).max(0.0)),
+        limiter_db: round(render.limiter_db),
         mix: measure(&mix, sr),
         modules: render.tracks.iter().map(|(id, t)| (id.clone(), measure(t, sr))).collect(),
     }

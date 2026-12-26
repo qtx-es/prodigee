@@ -7,7 +7,7 @@ default-run = "prodigee"
 [features]
 default = ["audio"]
 # without it the program opens and works, in silence
-audio = ["dep:cpal"]
+audio = ["dep:cpal", "dep:rtrb"]
 
 [dependencies]
 cpal = { version = "0.18.2", optional = true }
@@ -15,6 +15,7 @@ eframe = "0.38.1"
 prodigee-ai = { path = "../prodigee-ai" }
 prodigee-core = { path = "../prodigee-core" }
 rfd = "0.18.0"
+rtrb = { version = "0.4.1", optional = true }
 
 [dev-dependencies]
 anthropic = { version = "0.5.0", features = ["test-util"] }

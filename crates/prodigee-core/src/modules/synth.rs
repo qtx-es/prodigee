@@ -1,4 +1,4 @@
-use crate::catalog::{Spec, audio, choice, cv, lin, log, notes};
+use crate::catalog::{Place, Track, Spec, audio, choice, cv, lin, log};
 use crate::dsp::*;
 use crate::engine::{BLOCK, Context, Inputs, NoteEvent, Processor, Signal};
 
@@ -37,8 +37,11 @@ pub static SPEC: Spec = Spec {
     about: "Subtractive synthesizer of 12 voices: two oscillators, noise, filter with its own envelope. `env` and `vel` open the filter by that many octaves with the envelope and with the velocity. In mono, notes that overlap (len longer than the distance to the next one) slide without restarting the envelopes, as in an acid bass; `glide` is how long the slide takes. CV: 1 moves the cutoff 4 octaves and the pitch 1 semitone.",
     color: [150, 62, 48],
     params: PARAMS,
-    inputs: &[notes("notes"), cv("cutoff_cv"), cv("pitch_cv")],
+    inputs: &[cv("cutoff_cv"), cv("pitch_cv")],
     outputs: &[audio("out")],
+    track: Track::Notes,
+    place: Place::Rack,
+    buses: 0,
     build: |_| {
         Box::new(Synth {
             voices: std::array::from_fn(|i| Voice { phase: [i as f32 * 0.137 % 1.0, i as f32 * 0.371 % 1.0], ..Default::default() }),
@@ -124,14 +127,11 @@ impl Processor for Synth {
         out.l.fill(0.0);
         out.r.fill(0.0);
         let mono = g(P::mode) > 0.5;
-        if inputs.get(0).is_none() {
-            self.release();
-        }
-        let events = inputs.get(0).map_or(&[][..], |s| &s.notes);
+        let events = cx.notes;
         let amp = AdsrCoef::new(g(P::a_attack), g(P::a_decay), g(P::a_sustain), g(P::a_release), cx.sr);
         let env = AdsrCoef::new(g(P::f_attack), g(P::f_decay), g(P::f_sustain), g(P::f_release), cx.sr);
         let shapes = [g(P::osc1) as usize, g(P::osc2) as usize];
-        let offsets = [inputs.cv(2) - g(P::detune) / 200.0, inputs.cv(2) + g(P::semi).round() + g(P::detune) / 200.0];
+        let offsets = [inputs.cv(1) - g(P::detune) / 200.0, inputs.cv(1) + g(P::semi).round() + g(P::detune) / 200.0];
         let mix = g(P::mix);
         let gains = [(1.0 - mix).min(0.5) * 2.0, mix.min(0.5) * 2.0];
         let side = g(P::width) * 0.5;
@@ -154,7 +154,7 @@ impl Processor for Synth {
                 }
                 v.pitch += (v.target - v.pitch) * glide;
                 let dt = offsets.map(|o| (440.0 * 2f32.powf((v.pitch + o - 69.0) / 12.0) / cx.sr).min(0.45));
-                let octaves = v.env.level * g(P::env) + v.vel * g(P::vel) + inputs.cv(1) * 4.0;
+                let octaves = v.env.level * g(P::env) + v.vel * g(P::vel) + inputs.cv(0) * 4.0;
                 // from here up it is only harmonics that nobody hears
                 let cutoff = (g(P::cutoff) * 2f32.powf(octaves)).clamp(20.0, 18000.0);
                 let coef = SvfCoef::new(cutoff, q, cx.sr);
@@ -191,10 +191,5 @@ impl Processor for Synth {
             out.l[i] *= level;
             out.r[i] *= level;
         }
-    }
-
-    fn release(&mut self) {
-        self.held.clear();
-        self.voices.iter_mut().for_each(|v| v.gate = false);
     }
 }

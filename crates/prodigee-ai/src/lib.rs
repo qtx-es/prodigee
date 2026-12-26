@@ -12,7 +12,8 @@ use anthropic::{Client, ConfigError};
 use prodigee_core::analysis::listen;
 use prodigee_core::catalog;
 use prodigee_core::ops::Op;
-use prodigee_core::project::Project;
+use prodigee_core::project::{Content, Project};
+use prodigee_core::take::Takes;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use tokio::sync::{mpsc, oneshot};
 
@@ -27,7 +28,7 @@ pub enum Event {
     /// To be applied as one step of undo; the answer goes back to Claude.
     Edit { summary: String, ops: Vec<Op>, reply: oneshot::Sender<Result<(), String>> },
     /// It needs the project as it is now.
-    Snapshot(oneshot::Sender<Project>),
+    Snapshot(oneshot::Sender<(Project, Takes)>),
     Error(String),
     /// The turn is over, well or not.
     Done,
@@ -86,7 +87,7 @@ impl Out {
         (self.wake)();
     }
 
-    async fn snapshot(&self) -> Result<Project, String> {
+    async fn snapshot(&self) -> Result<(Project, Takes), String> {
         let (reply, answer) = oneshot::channel();
         self.send(Event::Snapshot(reply));
         answer.await.map_err(|_| "the panel is closed".to_string())
@@ -204,10 +205,10 @@ async fn run_tool(call: &BetaToolUseBlock, out: &Out) -> BetaToolResultBlockPara
     let result = match call.name.as_str() {
         "edit_rack" => edit(call, out).await,
         "listen" => match call.parse_input::<tools::ListenInput>() {
-            Ok(input) => hear(input.bars, out).await,
+            Ok(input) => hear(input.from_bar, input.bars, out).await,
             Err(e) => Err(e.to_string()),
         },
-        "get_rack" => out.snapshot().await.map(|p| rack(&p)),
+        "get_rack" => out.snapshot().await.map(|(p, _)| rack(&p)),
         name => Err(format!("there is no tool `{name}`")),
     };
     match result {
@@ -224,20 +225,20 @@ async fn edit(call: &BetaToolUseBlock, out: &Out) -> Result<String, String> {
     Ok("Done.".into())
 }
 
-async fn hear(bars: f32, out: &Out) -> Result<String, String> {
-    if !bars.is_finite() {
-        return Err("bars is not a number".into());
+async fn hear(from_bar: f32, bars: f32, out: &Out) -> Result<String, String> {
+    if !(bars.is_finite() && from_bar.is_finite()) {
+        return Err("that is not a number of bars".into());
     }
     out.send(Event::Working("Listening"));
-    let project = out.snapshot().await?;
-    let heard = tokio::task::spawn_blocking(move || listen(&project, bars)).await.map_err(|e| e.to_string())?;
+    let (project, takes) = out.snapshot().await?;
+    let heard = tokio::task::spawn_blocking(move || listen(&project, &takes, from_bar, bars)).await.map_err(|e| e.to_string())?;
     serde_json::to_string(&heard).map_err(|e| e.to_string())
 }
 
 /// The project in few words: parameters only where they are not the default.
 fn rack(project: &Project) -> String {
     use std::fmt::Write;
-    let mut out = format!("tempo {}\n", project.tempo);
+    let mut out = format!("tempo {}, swing {}, loop {} from step {} to {}, the song ends at step {}\n", project.tempo, project.swing, if project.looping.on { "on" } else { "off" }, project.looping.start, project.looping.end, project.end());
     for m in &project.modules {
         let _ = write!(out, "{} ({})", m.id, m.kind);
         for p in m.spec().params.iter().filter(|p| m.get(p) != p.default) {
@@ -248,10 +249,21 @@ fn rack(project: &Project) -> String {
             let _ = write!(out, " {}={value}", p.key);
         }
         out.push('\n');
-        for (slot, pattern) in m.patterns.iter().enumerate().filter(|(_, p)| !p.notes.is_empty()) {
-            let _ = write!(out, "  slot {slot}, {} steps, notes as step:pitch:len:vel", pattern.steps);
-            for n in &pattern.notes {
-                let _ = write!(out, " {}:{}:{}:{}", n.step, n.pitch, n.len, n.vel);
+        for c in &m.clips {
+            let _ = write!(out, "  clip {}: start {}, len {}", c.clip, c.start, c.len);
+            if let Some(cycle) = c.cycle {
+                let _ = write!(out, ", cycle {cycle}");
+            }
+            match &c.content {
+                Content::Notes(notes) => {
+                    out.push_str(", notes as step:pitch:len:vel");
+                    for n in notes {
+                        let _ = write!(out, " {}:{}:{}:{}", n.step, n.pitch, n.len, n.vel);
+                    }
+                }
+                Content::Audio(s) => {
+                    let _ = write!(out, ", recorded sound {}", s.take);
+                }
             }
             out.push('\n');
         }

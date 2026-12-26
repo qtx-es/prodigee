@@ -1,11 +1,10 @@
 //! The rack: knobs on the front, cables on the back. Everything is drawn from
 //! the catalog, so a new module needs nothing here.
 
-use crate::grid::{self, Grids};
 use crate::widgets::*;
 use eframe::egui::epaint::CubicBezierShape;
 use eframe::egui::*;
-use prodigee_core::catalog::{Param, Port, Scale, SignalKind, Spec};
+use prodigee_core::catalog::{Param, Place, Port, Scale, SignalKind, Spec};
 use prodigee_core::live::Controller;
 use prodigee_core::ops::Op;
 use prodigee_core::project::{Module, OUT, PortRef, Project};
@@ -29,8 +28,6 @@ pub enum Action {
 #[derive(Default)]
 pub struct Rack {
     pub back: bool,
-    /// To be cleared with a new project.
-    pub grids: Grids,
     /// The end of a cable that is not in the hand, and whether it is an output.
     cable: Option<(PortRef, bool, SignalKind)>,
 }
@@ -71,9 +68,10 @@ fn layout(spec: &Spec) -> (Vec<Group>, f32) {
     (groups, y + tall)
 }
 
-fn height(project: &Project, module: &Module) -> f32 {
-    let grid = if module.patterns.is_empty() { 0.0 } else { grid::height(project, module) + GAP };
-    HEAD + layout(module.spec()).1 + grid + 2.0 * GAP
+fn height(module: &Module, back: bool) -> f32 {
+    let front = if module.spec().place == Place::Desk { 0.0 } else { layout(module.spec()).1 };
+    // the same on both sides, unless its connectors do not fit
+    HEAD + if back { front.max(58.0) } else { front } + 2.0 * GAP
 }
 
 fn cable_color(from: &PortRef, signal: SignalKind) -> Color32 {
@@ -87,7 +85,6 @@ fn cable_color(from: &PortRef, signal: SignalKind) -> Color32 {
     match signal {
         SignalKind::Audio => AUDIO[from.module.bytes().map(|b| b as usize).sum::<usize>() % AUDIO.len()],
         SignalKind::Cv => Color32::from_rgb(158, 112, 220),
-        SignalKind::Notes => Color32::from_rgb(76, 184, 140),
     }
 }
 
@@ -95,7 +92,7 @@ impl Rack {
     pub fn show(&mut self, ui: &mut Ui, project: &Project, controller: &Controller) -> Vec<Action> {
         let mut actions = Vec::new();
         ScrollArea::both().auto_shrink(false).show(ui, |ui| {
-            let heights: Vec<f32> = project.modules.iter().map(|m| height(project, m)).collect();
+            let heights: Vec<f32> = project.modules.iter().map(|m| height(m, self.back)).collect();
             let total = heights.iter().sum::<f32>() + 4.0 * heights.len() as f32 + 40.0;
             let (space, _) = ui.allocate_exact_size(vec2(ui.available_width().max(WIDTH), total), Sense::hover());
             let mut top = pos2((space.center().x - WIDTH / 2.0).round(), space.top() + 8.0);
@@ -107,11 +104,11 @@ impl Rack {
                 if !self.back && !ui.is_rect_visible(rect) {
                     continue;
                 }
-                let face = self.case(ui, rect, at, module, project.modules.len(), controller, &mut actions);
+                let face = self.case(ui, rect, at, project, controller, &mut actions);
                 if self.back {
                     jacks_of(ui, face, module, &mut jacks);
                 } else {
-                    self.front(ui, face, project, module, controller, &mut actions);
+                    self.front(ui, face, module, &mut actions);
                 }
             }
             if self.back {
@@ -123,7 +120,9 @@ impl Rack {
 
     /// The box, its name and its buttons. Returns the space that is left.
     #[allow(clippy::too_many_arguments)]
-    fn case(&self, ui: &mut Ui, rect: Rect, at: usize, module: &Module, count: usize, controller: &Controller, actions: &mut Vec<Action>) -> Rect {
+    fn case(&self, ui: &mut Ui, rect: Rect, at: usize, project: &Project, controller: &Controller, actions: &mut Vec<Action>) -> Rect {
+        let module = &project.modules[at];
+        let count = project.modules.len();
         let spec = module.spec();
         let id = &module.id;
         let [r, g, b] = spec.color;
@@ -145,7 +144,10 @@ impl Rack {
         let x = 16.0 + ui.painter().layout_no_wrap(id.clone(), FontId::proportional(14.0), INK).size().x;
         text(ui, head.left_center() + vec2(x, 1.0), Align2::LEFT_CENTER, spec.title, 10.5, DIM);
 
-        if spec.outputs.first().is_some_and(|p| p.signal != SignalKind::Cv) || id == OUT {
+        if spec.place == Place::Desk && !self.back {
+            text(ui, head.left_center() + vec2(230.0, 1.0), Align2::LEFT_CENTER, "its controls are in the desk (F5)", 10.0, shade(DIM, 0.75));
+        }
+        if spec.outputs.first().is_none_or(|p| p.signal != SignalKind::Cv) {
             meter(ui, Rect::from_center_size(head.right_center() - vec2(150.0, 0.0), vec2(120.0, 7.0)), controller.level(id));
         }
         let button = |n: f32, icon: &[[f32; 2]], name: &str, enabled: bool| {
@@ -164,14 +166,17 @@ impl Rack {
             actions.push(Action::Edit(format!("Move {id}"), vec![Op::Move { id: id.clone(), index: at + 1 }]));
         }
         if id != OUT && button(0.0, &[[-1.0, -1.0], [1.0, 1.0], [0.0, 0.0], [1.0, -1.0], [-1.0, 1.0]], "Remove", true) {
-            actions.push(Action::Edit(format!("Remove {id}"), vec![Op::Remove { id: id.clone() }]));
+            actions.push(Action::Edit(format!("Remove {id}"), project.ops_to_remove(id)));
         }
         face.shrink(GAP)
     }
 
-    fn front(&mut self, ui: &mut Ui, face: Rect, project: &Project, module: &Module, controller: &Controller, actions: &mut Vec<Action>) {
+    fn front(&self, ui: &mut Ui, face: Rect, module: &Module, actions: &mut Vec<Action>) {
         let spec = module.spec();
-        let (groups, tall) = layout(spec);
+        if spec.place == Place::Desk {
+            return;
+        }
+        let (groups, _) = layout(spec);
         for group in groups {
             let rect = group.rect.translate(face.min.to_vec2());
             let params: &[Param] = &spec.params[group.params];
@@ -193,15 +198,10 @@ impl Rack {
                     if let Some(v) = selector(ui, cell, id, &name, p, value) {
                         actions.push(Action::Edit(format!("{} of {}", p.label, module.id), op(v)));
                     }
-                } else if let Some(v) = knob(ui, cell, id, &name, p, value) {
+                } else if let Some(v) = knob(ui, cell, id, &name, p, value, CAP) {
                     actions.push(Action::Drag(format!("{} of {}", p.label, module.id), op(v)));
                 }
             }
-        }
-        if !module.patterns.is_empty() {
-            let area = Rect::from_min_max(pos2(face.left(), face.top() + tall + GAP), face.max);
-            let step = controller.playing().then(|| controller.step());
-            self.grids.show(ui, area, project, module, step, actions);
         }
     }
 
@@ -262,13 +262,13 @@ struct Jack {
 fn jacks_of(ui: &Ui, face: Rect, module: &Module, jacks: &mut HashMap<(PortRef, bool), Jack>) {
     let spec = module.spec();
     let mut draw = |ports: &[Port], output: bool| {
-        let step = 58.0;
+        let step = 58f32.min((face.width() - 24.0) / (spec.inputs.len() + spec.outputs.len()) as f32);
         let wide = ports.len() as f32 * step;
         let left = if output { face.right() - wide - 4.0 } else { face.left() + 4.0 };
         if ports.is_empty() {
             return;
         }
-        let y = face.center().y.min(face.top() + 32.0);
+        let y = face.top() + 30.0;
         let frame = Rect::from_min_size(pos2(left, y - 30.0), vec2(wide, 58.0));
         ui.painter().rect_filled(frame, 3.0, Color32::from_black_alpha(if output { 110 } else { 50 }));
         text(ui, frame.center_bottom() - vec2(0.0, 1.0), Align2::CENTER_BOTTOM, if output { "OUT" } else { "IN" }, 8.0, DIM);
@@ -277,8 +277,7 @@ fn jacks_of(ui: &Ui, face: Rect, module: &Module, jacks: &mut HashMap<(PortRef, 
             let ring = match p.signal {
                 SignalKind::Audio => Color32::from_gray(190),
                 SignalKind::Cv => Color32::from_rgb(158, 112, 220),
-                SignalKind::Notes => Color32::from_rgb(76, 184, 140),
-            };
+                    };
             ui.painter().circle(pos, 9.0, ring, Stroke::new(1.0, Color32::BLACK));
             ui.painter().circle_filled(pos, 5.0, Color32::BLACK);
             text(ui, pos - vec2(0.0, 13.0), Align2::CENTER_BOTTOM, p.key.replace('_', " "), 9.5, INK);

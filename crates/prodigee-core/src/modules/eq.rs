@@ -1,4 +1,4 @@
-use crate::catalog::{Spec, audio, lin, log};
+use crate::catalog::{Place, Track, Spec, audio, lin, log};
 use crate::dsp::{Biquad, BiquadState};
 use crate::engine::{BLOCK, Context, Inputs, Processor, Signal};
 
@@ -21,6 +21,9 @@ pub static SPEC: Spec = Spec {
     params: PARAMS,
     inputs: &[audio("in")],
     outputs: &[audio("out")],
+    track: Track::None,
+    place: Place::Rack,
+    buses: 0,
     build: |_| Box::new(Eq::default()),
 };
 

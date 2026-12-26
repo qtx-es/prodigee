@@ -145,6 +145,21 @@ impl Adsr {
     }
 }
 
+/// The part of a compressor that decides how much to turn down.
+#[derive(Default)]
+pub struct Squash {
+    /// Decibels that it is taking away.
+    pub down: f32,
+}
+
+impl Squash {
+    pub fn tick(&mut self, level: f32, threshold: f32, ratio: f32, attack: f32, release: f32) -> f32 {
+        let want = (to_db(level) - threshold).max(0.0) * (1.0 - 1.0 / ratio);
+        self.down += (want - self.down) * if want > self.down { attack } else { release };
+        10f32.powf(-self.down / 20.0)
+    }
+}
+
 /// Second order filters from Robert Bristow-Johnson's formulas.
 #[derive(Clone, Copy)]
 pub struct Biquad {
@@ -164,6 +179,12 @@ impl Biquad {
         let (sin, cos) = (TAU * freq / sr).sin_cos();
         let alpha = sin / (2.0 * q);
         Self::new([(1.0 + cos) / 2.0, -(1.0 + cos), (1.0 + cos) / 2.0], [1.0 + alpha, -2.0 * cos, 1.0 - alpha])
+    }
+
+    pub fn lowpass(freq: f32, q: f32, sr: f32) -> Self {
+        let (sin, cos) = (TAU * (freq / sr).min(0.49)).sin_cos();
+        let alpha = sin / (2.0 * q);
+        Self::new([(1.0 - cos) / 2.0, 1.0 - cos, (1.0 - cos) / 2.0], [1.0 + alpha, -2.0 * cos, 1.0 - alpha])
     }
 
     pub fn peak(freq: f32, q: f32, gain_db: f32, sr: f32) -> Self {

@@ -1,4 +1,4 @@
-use crate::catalog::{Param, Spec, audio, choice, lin};
+use crate::catalog::{Place, Track, Param, Spec, audio, choice, lin};
 use crate::dsp::{Ramp, db};
 use crate::engine::{BLOCK, Context, Inputs, Processor, Signal};
 
@@ -20,12 +20,15 @@ static PARAMS: &[Param] = channels!(1 2 3 4 5 6 7 8);
 
 pub static SPEC: Spec = Spec {
     kind: "mixer",
-    title: "Mixer 8",
-    about: "Eight stereo channels. For a shared reverb or delay: mixer.send -> effect.in, effect.out -> mixer.return, with the effect at mix 1 and the amount in each channel's send. -60 dB is silence.",
+    title: "Line Mixer 8",
+    about: "Small mixer to join several sounds before a single channel of the desk, for example layers or a group with its own effects. The song is mixed in the desk, with `channel`, not here. -60 dB is silence.",
     color: [74, 84, 98],
     params: PARAMS,
     inputs: &[audio("in1"), audio("in2"), audio("in3"), audio("in4"), audio("in5"), audio("in6"), audio("in7"), audio("in8"), audio("return")],
     outputs: &[audio("out"), audio("send")],
+    track: Track::None,
+    place: Place::Rack,
+    buses: 0,
     build: |_| Box::new(Mixer::default()),
 };
 

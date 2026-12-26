@@ -1,7 +1,7 @@
 //! The only way to change a project. The person, through the panel, and the AI,
 //! through its tool, use the same operations.
 
-use crate::catalog::{self, Scale, SignalKind};
+use crate::catalog::{self, Scale, Track};
 use crate::project::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -19,14 +19,27 @@ pub enum Op {
     Set { id: String, params: BTreeMap<String, Value> },
     Connect { from: PortRef, to: PortRef },
     Disconnect { to: PortRef },
-    Pattern {
+    /// Creates the clip, or changes what is given of one that exists.
+    Clip {
         id: String,
+        clip: u32,
         #[serde(default)]
-        slot: usize,
-        steps: u32,
-        notes: Vec<Note>,
+        start: Option<f32>,
+        #[serde(default)]
+        len: Option<f32>,
+        /// 0 so that it does not repeat.
+        #[serde(default)]
+        cycle: Option<f32>,
+        #[serde(default)]
+        notes: Option<Vec<Note>>,
+        #[serde(default)]
+        audio: Option<Sound>,
     },
+    CopyClip { id: String, clip: u32, new: u32, start: f32 },
+    RemoveClip { id: String, clip: u32 },
     Tempo { bpm: f32 },
+    Swing { amount: f32 },
+    Loop { on: bool, start: f32, end: f32 },
     Move { id: String, index: usize },
 }
 
@@ -119,15 +132,68 @@ impl Project {
                 self.cables.retain(|c| c.to != *to);
                 Ok(())
             }
-            Op::Pattern { id, slot, steps, notes } => {
+            Op::Clip { id, clip, start, len, cycle, notes, audio } => {
                 let at = self.position(id)?;
                 let module = &mut self.modules[at];
-                if module.patterns.is_empty() {
-                    return Err(format!("`{id}` is a {}, only a sequencer has patterns", module.kind));
+                let had = |n: &Note| matches!(module.clip(*clip).map(|c| &c.content), Some(Content::Notes(old)) if old.contains(n));
+                // a clip that was made shorter keeps the notes that do not fit
+                let new: Vec<Note> = notes.iter().flatten().copied().filter(|n| !had(n)).collect();
+                let content = match (notes, audio) {
+                    (Some(_), Some(_)) => return Err("a clip has notes or audio, not both".into()),
+                    (Some(notes), None) => Some(Content::Notes(notes.clone())),
+                    (None, Some(sound)) => Some(Content::Audio(sound.clone())),
+                    (None, None) => None,
+                };
+                if let Some(old) = module.clips.iter_mut().find(|c| c.clip == *clip) {
+                    old.start = start.unwrap_or(old.start);
+                    old.len = len.unwrap_or(old.len);
+                    old.cycle = cycle.or(old.cycle);
+                    if let Some(content) = content {
+                        old.content = content;
+                    }
+                } else {
+                    let (Some(start), Some(len), Some(content)) = (start, len, content) else {
+                        let have: Vec<_> = module.clips.iter().map(|c| c.clip.to_string()).collect();
+                        return Err(format!("`{id}` has no clip {clip} (it has: {}), and a new one needs start, len and its content", have.join(", ")));
+                    };
+                    module.clips.push(Clip { clip: *clip, start: *start, len: *len, cycle: *cycle, content });
                 }
-                let mut pattern = Pattern { steps: *steps, notes: notes.clone() };
-                clean_pattern(&mut pattern)?;
-                *module.patterns.get_mut(*slot).ok_or_else(|| format!("slots go from 0 to {}", PATTERNS - 1))? = pattern;
+                if let Some(c) = module.clip(*clip)
+                    && let Some(n) = new.iter().find(|n| n.step >= c.inside())
+                {
+                    return Err(format!("the note at step {} is outside of clip {clip}, whose content lasts {} steps: they count from the start of the clip", n.step, c.inside()));
+                }
+                module.settle()
+            }
+            Op::CopyClip { id, clip, new, start } => {
+                let at = self.position(id)?;
+                let module = &mut self.modules[at];
+                let mut copy = module.clip(*clip).ok_or_else(|| format!("`{id}` has no clip {clip}"))?.clone();
+                if module.clip(*new).is_some() {
+                    return Err(format!("`{id}` already has a clip {new}"));
+                }
+                (copy.clip, copy.start) = (*new, *start);
+                module.clips.push(copy);
+                module.settle()
+            }
+            Op::RemoveClip { id, clip } => {
+                let at = self.position(id)?;
+                let module = &mut self.modules[at];
+                module.clip(*clip).ok_or_else(|| format!("`{id}` has no clip {clip}"))?;
+                module.clips.retain(|c| c.clip != *clip);
+                Ok(())
+            }
+            Op::Swing { amount } => {
+                if !amount.is_finite() {
+                    return Err("the swing goes from 0 to 1".into());
+                }
+                self.swing = amount.clamp(0.0, 1.0);
+                Ok(())
+            }
+            Op::Loop { on, start, end } => {
+                let looping = Loop { on: *on, start: *start, end: *end };
+                clean_loop(&looping)?;
+                self.looping = looping;
                 Ok(())
             }
             Op::Tempo { bpm } => {
@@ -143,28 +209,82 @@ impl Project {
     }
 
     /// What the panel does when a module is added by hand: gives it a free id
-    /// and plugs its cables where they usually go.
+    /// and, if it makes sound by itself, its channel in the desk.
     pub fn ops_to_add(&self, kind: &str) -> Vec<Op> {
         let Some(spec) = catalog::spec(kind) else { return Vec::new() };
-        let id = (1..).map(|n| format!("{kind}{n}")).find(|id| self.module(id).is_none()).expect("numbers do not end");
-        let mut ops = vec![Op::Add { kind: kind.into(), id: id.clone(), params: BTreeMap::new() }];
-        let free = |signal: SignalKind, only: &dyn Fn(&Module) -> bool| {
-            self.modules.iter().filter(|m| only(m)).find_map(|m| {
-                let port = m.spec().inputs.iter().find(|p| p.signal == signal && self.cable_to(&m.id, p.key).is_none())?;
-                Some(PortRef::new(&m.id, port.key))
-            })
-        };
-        // effects wait for the person to say where they go
-        let source = !spec.inputs.iter().any(|p| p.signal == SignalKind::Audio);
-        let target = match spec.outputs.first().map(|p| p.signal) {
-            Some(SignalKind::Notes) => free(SignalKind::Notes, &|_| true),
-            Some(SignalKind::Audio) if kind == "mixer" => free(SignalKind::Audio, &|m| m.id == OUT),
-            Some(SignalKind::Audio) if source => free(SignalKind::Audio, &|m| m.kind == "mixer").or_else(|| free(SignalKind::Audio, &|m| m.id == OUT)),
-            _ => None,
-        };
-        if let Some(to) = target {
-            ops.push(Op::connect(PortRef::new(&id, spec.outputs[0].key), to));
+        let free = |id: &String| self.module(id).is_none() && self.module(&format!("{id}_ch")).is_none();
+        let id = (1..).map(|n| format!("{kind}{n}")).find(free).expect("numbers do not end");
+        let add = |kind: &str, id: &str| Op::Add { kind: kind.into(), id: id.into(), params: BTreeMap::new() };
+        let mut ops = vec![add(kind, &id)];
+        if spec.track != Track::None {
+            let channel = format!("{id}_ch");
+            ops.push(add("channel", &channel));
+            ops.push(Op::connect(PortRef::new(&id, "out"), PortRef::new(&channel, "in")));
         }
         ops
+    }
+
+    /// Takes with it its channel, if nothing else uses it.
+    pub fn ops_to_remove(&self, id: &str) -> Vec<Op> {
+        let mut ops = vec![Op::Remove { id: id.into() }];
+        for c in self.cables.iter().filter(|c| c.from.module == id && c.to.port == "in") {
+            if self.module(&c.to.module).is_some_and(|m| m.kind == "channel") {
+                ops.push(Op::Remove { id: c.to.module.clone() });
+            }
+        }
+        ops
+    }
+
+    /// Makes room in a track, as when recording over what there was.
+    pub fn ops_to_clear(&self, id: &str, from: f32, to: f32) -> Vec<Op> {
+        let mut project = self.clone();
+        let mut all = Vec::new();
+        for at in [from, to] {
+            let clips: Vec<u32> = project.module(id).into_iter().flat_map(|m| &m.clips).map(|c| c.clip).collect();
+            for clip in clips {
+                let ops = project.ops_to_split(id, clip, at);
+                if project.apply(&ops).is_ok() {
+                    all.extend(ops);
+                }
+            }
+        }
+        let inside = |c: &&Clip| c.start >= from - 0.06 && c.end() <= to + 0.06;
+        all.extend(project.module(id).into_iter().flat_map(|m| &m.clips).filter(inside).map(|c| Op::RemoveClip { id: id.into(), clip: c.clip }));
+        all
+    }
+
+    /// Cuts a clip in two at a step of the song.
+    pub fn ops_to_split(&self, id: &str, clip: u32, at: f32) -> Vec<Op> {
+        let Some((module, c)) = self.module(id).and_then(|m| Some((m, m.clip(clip)?))) else { return Vec::new() };
+        let first = at - c.start;
+        if first <= 0.05 || first >= c.len - 0.05 {
+            return Vec::new();
+        }
+        let new = module.free_clip();
+        let part = |clip, start, len, content: Content| {
+            let (notes, audio) = match content {
+                Content::Notes(n) => (Some(n), None),
+                Content::Audio(a) => (None, Some(a)),
+            };
+            Op::Clip { id: id.into(), clip, start: Some(start), len: Some(len), cycle: Some(c.cycle.unwrap_or(0.0)), notes, audio }
+        };
+        let second = match &c.content {
+            Content::Audio(s) => {
+                let seconds = first % c.inside() * 15.0 / self.tempo;
+                Content::Audio(Sound { offset: s.offset + seconds, ..s.clone() })
+            }
+            Content::Notes(notes) => {
+                // what repeats is turned around, so that it goes on where it was
+                let turn = |n: &Note| if c.cycle.is_some() { (n.step - first).rem_euclid(c.inside()) } else { n.step - first };
+                let inside = |n: &&Note| c.cycle.is_none_or(|cycle| n.step < cycle);
+                let notes = notes.iter().filter(inside).map(|n| Note { step: turn(n), ..*n });
+                Content::Notes(notes.filter(|n| n.step >= 0.0 && n.step < c.cycle.unwrap_or(c.len - first)).collect())
+            }
+        };
+        if matches!(c.content, Content::Audio(_)) && c.cycle.is_some() {
+            // a repeated take cannot start in the middle: each half keeps its whole turns
+            return Vec::new();
+        }
+        vec![Op::Clip { id: id.into(), clip, start: None, len: Some(first), cycle: None, notes: None, audio: None }, part(new, at, c.len - first, second)]
     }
 }

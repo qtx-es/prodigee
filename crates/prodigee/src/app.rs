@@ -1,14 +1,18 @@
 use crate::audio::{self, Audio};
 use crate::chat::Chat;
+use crate::desk::Desk;
 use crate::rack::{Action, Rack};
+use crate::sequencer::{Ask, Sequencer};
 use crate::widgets::*;
 use eframe::egui::*;
 use prodigee_ai::Assistant;
-use prodigee_core::catalog::CATALOG;
+use prodigee_core::catalog::{CATALOG, Track};
 use prodigee_core::document::Document;
 use prodigee_core::ops::Op;
-use prodigee_core::project::{OUT, Project};
-use prodigee_core::{analysis, wav};
+use prodigee_core::live::Recorded;
+use prodigee_core::project::{OUT, Project, Sound};
+use prodigee_core::take::{Take, Takes};
+use prodigee_core::{analysis, file, wav};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::{Receiver, channel};
@@ -19,37 +23,81 @@ pub struct App {
     path: Option<PathBuf>,
     audio: Audio,
     rack: Rack,
+    desk: Desk,
+    sequencer: Sequencer,
+    /// In the middle, the desk or the rack.
+    mixing: bool,
+    /// Below, the sequencer.
+    arranging: bool,
+    /// A bar of click before recording.
+    count_in: bool,
     chat: Chat,
-    /// The last thing worth telling, at the top.
+    /// The last thing worth telling, at the bottom.
     notice: Option<String>,
     export: Option<Receiver<Result<(), String>>>,
 }
 
-/// Writes the song and the two seconds and a half that its echoes last.
-pub fn export(project: &Project, path: &Path, bars: f32) -> Result<(), String> {
-    let render = analysis::render(project, 48000.0, bars, 2.5, &[OUT]);
+/// Writes from the start, and the two seconds and a half that its echoes last.
+/// `bars`: how many, if not the whole song.
+pub fn export(project: &Project, takes: &Takes, path: &Path, bars: Option<f32>) -> Result<(), String> {
+    let steps = bars.map_or(project.end(), |b| b * 16.0);
+    if steps <= 0.0 {
+        return Err("the song is empty".into());
+    }
+    let render = analysis::render(project, takes, 48000.0, 0.0, steps, 2.5, &[OUT]);
     let [l, r] = &render.tracks[OUT];
     let mut data = Vec::new();
     wav::write(&mut data, 48000, l, r).and_then(|()| std::fs::write(path, data)).map_err(|e| format!("{}: {e}", path.display()))
 }
 
+pub fn load(path: &Path) -> Result<(Project, Takes), String> {
+    std::fs::read(path).map_err(|e| e.to_string()).and_then(|data| file::load(&data)).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// So that opening a song never opens the microphone.
+fn disarmed(mut project: Project) -> Project {
+    for module in project.modules.iter_mut().filter(|m| m.kind == "audio") {
+        module.params.insert("rec".into(), 0.0);
+        module.params.insert("monitor".into(), 0.0);
+    }
+    project
+}
+
+fn on(project: &Project, id: &str, key: &str) -> bool {
+    project.module(id).and_then(|m| Some(m.get(m.spec().param(key)?))).is_some_and(|v| v > 0.5)
+}
+
 impl App {
-    pub fn new(ctx: &Context, project: Project, path: Option<PathBuf>) -> Self {
-        Self::with(ctx, project, path, Chat::new(ctx))
+    pub fn new(ctx: &Context, project: Project, takes: Takes, path: Option<PathBuf>) -> Self {
+        Self::with(ctx, project, takes, path, Chat::new(ctx))
     }
 
     pub fn with_assistant(ctx: &Context, project: Project, assistant: Assistant) -> Self {
-        Self::with(ctx, project, None, Chat::with(assistant))
+        Self::with(ctx, project, Takes::new(), None, Chat::with(assistant))
     }
 
-    fn with(ctx: &Context, project: Project, path: Option<PathBuf>, chat: Chat) -> Self {
+    fn with(ctx: &Context, project: Project, takes: Takes, path: Option<PathBuf>, chat: Chat) -> Self {
         ctx.set_theme(Theme::Dark);
         ctx.style_mut_of(Theme::Dark, |style| {
             style.visuals.panel_fill = Color32::from_rgb(30, 31, 34);
             style.visuals.selection.bg_fill = shade(LIT, 0.55);
         });
-        let audio = audio::start(&project);
-        App { notice: audio.problem.clone(), audio, document: Document::new(project), path, rack: Rack::default(), chat, export: None }
+        let project = disarmed(project);
+        let audio = audio::start(&project, &takes);
+        App {
+            notice: audio.problem.clone(),
+            audio,
+            document: Document::new(project, takes),
+            path,
+            rack: Rack::default(),
+            desk: Desk::default(),
+            sequencer: Sequencer::default(),
+            mixing: false,
+            arranging: true,
+            count_in: true,
+            chat,
+            export: None,
+        }
     }
 
     pub fn project(&self) -> &Project {
@@ -62,10 +110,13 @@ impl App {
         }
     }
 
-    fn replace(&mut self, project: Project, path: Option<PathBuf>) {
-        self.audio.controller.play(false);
-        self.document = Document::new(project);
-        self.rack.grids = Default::default();
+    fn replace(&mut self, project: Project, takes: Takes, path: Option<PathBuf>) {
+        if self.audio.controller.playing() {
+            self.audio.controller.stop();
+        }
+        self.audio.controller.seek(0.0);
+        self.document = Document::new(disarmed(project), takes);
+        self.sequencer = Sequencer::default();
         self.path = path;
         self.notice = None;
     }
@@ -86,9 +137,9 @@ impl App {
             return;
         }
         let Some(path) = rfd::FileDialog::new().add_filter("prodigee", &["prodigee"]).pick_file() else { return };
-        match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|text| Project::from_json(&text)) {
-            Ok(project) => self.replace(project, Some(path)),
-            Err(e) => self.notice = Some(format!("{}: {e}", path.display())),
+        match load(&path) {
+            Ok((project, takes)) => self.replace(project, takes, Some(path)),
+            Err(e) => self.notice = Some(e),
         }
     }
 
@@ -97,7 +148,8 @@ impl App {
         let Some(path) = known.or_else(|| rfd::FileDialog::new().add_filter("prodigee", &["prodigee"]).set_file_name("song.prodigee").save_file()) else { return };
         // to one side first, so that a failure does not leave half a file
         let aside = path.with_extension("prodigee.tmp");
-        match std::fs::write(&aside, self.project().to_json()).and_then(|()| std::fs::rename(&aside, &path)) {
+        let data = file::save(self.project(), self.document.takes());
+        match data.and_then(|data| std::fs::write(&aside, data).and_then(|()| std::fs::rename(&aside, &path)).map_err(|e| e.to_string())) {
             Ok(()) => {
                 self.notice = Some(format!("Saved in {}", path.display()));
                 self.path = Some(path);
@@ -107,21 +159,102 @@ impl App {
         }
     }
 
-    fn export(&mut self, bars: f32, ctx: &Context) {
+    fn export(&mut self, ctx: &Context) {
         let Some(path) = rfd::FileDialog::new().add_filter("WAV", &["wav"]).set_file_name("song.wav").save_file() else { return };
         let (sender, receiver) = channel();
-        let (project, ctx) = (self.project().clone(), ctx.clone());
+        let (project, takes, ctx) = (self.project().clone(), self.document.takes().clone(), ctx.clone());
         std::thread::spawn(move || {
-            let _ = sender.send(export(&project, &path, bars));
+            let _ = sender.send(export(&project, &takes, &path, None));
             ctx.request_repaint();
         });
         self.export = Some(receiver);
         self.notice = Some("Exporting…".into());
     }
 
+    fn import(&mut self) {
+        let Some(path) = rfd::FileDialog::new().add_filter("WAV", &["wav"]).pick_file() else { return };
+        match std::fs::read(&path).map_err(|e| e.to_string()).and_then(|data| wav::read(&data)) {
+            Ok(take) => self.import_take(take),
+            Err(e) => self.notice = Some(format!("{}: {e}", path.display())),
+        }
+    }
+
+    /// Puts it where the song is, in the chosen audio track or in a new one.
+    pub fn import_take(&mut self, take: Take) {
+        let chosen = self.sequencer.selected.as_ref().and_then(|(id, _)| self.project().module(id));
+        let track = chosen.into_iter().chain(&self.project().modules).find(|m| m.spec().track == Track::Audio).map(|m| m.id.clone());
+        let track = track.or_else(|| {
+            self.add("audio");
+            self.project().modules.iter().find(|m| m.kind == "audio").map(|m| m.id.clone())
+        });
+        let Some(track) = track else { return };
+        let start = self.audio.controller.step();
+        self.place(vec![(track, take)], start, 0.0);
+    }
+
+    /// Each take in its track, over what there was.
+    fn place(&mut self, takes: Vec<(String, Take)>, start: f32, offset: f32) {
+        let mut ops = Vec::new();
+        for (id, take) in takes {
+            let len = (take.seconds() - offset) * self.project().tempo / 15.0;
+            if len < 0.25 {
+                self.notice = Some("Too short: nothing was kept".into());
+                continue;
+            }
+            let clear = self.project().ops_to_clear(&id, start, start + len);
+            // after those that are made by the cuts
+            let made = clear.iter().filter_map(|op| if let Op::Clip { clip, .. } = op { Some(clip + 1) } else { None });
+            let clip = made.chain(self.project().module(&id).map(|m| m.free_clip())).max().unwrap_or(1);
+            ops.extend(clear);
+            let sound = Sound { take: self.document.add_take(take), offset, gain: 0.0 };
+            ops.push(Op::Clip { id: id.clone(), clip, start: Some(start), len: Some(len), cycle: None, notes: None, audio: Some(sound) });
+            self.sequencer.selected = Some((id, clip));
+        }
+        if !ops.is_empty() {
+            self.edit("Record", &ops);
+        }
+    }
+
+    fn armed(&self) -> Vec<String> {
+        self.project().modules.iter().filter(|m| m.kind == "audio" && on(self.project(), &m.id, "rec")).map(|m| m.id.clone()).collect()
+    }
+
+    fn keep(&mut self, recorded: &Recorded) {
+        let takes: Vec<_> = self.armed().into_iter().map(|id| {
+            let input = self.project().module(&id).and_then(|m| m.params.get("input").copied()).unwrap_or(0.0);
+            (id, recorded.take(input))
+        }).collect();
+        self.place(takes, recorded.start, recorded.delay);
+    }
+
     fn toggle_play(&mut self) {
-        let playing = self.audio.controller.playing();
-        self.audio.controller.play(!playing);
+        if self.audio.controller.playing() {
+            self.audio.controller.stop();
+        } else {
+            self.audio.controller.play();
+        }
+    }
+
+    fn toggle_record(&mut self) {
+        if self.audio.controller.recording() {
+            self.audio.controller.punch_out();
+        } else if self.armed().is_empty() {
+            self.notice = Some("To record, turn on the R of an audio track (Add, Audio Track)".into());
+        } else {
+            self.audio.controller.record(if self.count_in { 16.0 } else { 0.0 });
+        }
+    }
+
+    fn toggle_loop(&mut self) {
+        let l = self.project().looping;
+        self.edit("Loop", &[Op::Loop { on: !l.on, start: l.start, end: l.end }]);
+    }
+
+    fn add(&mut self, kind: &str) {
+        let mut ops = self.project().ops_to_add(kind);
+        // the output likes to be the last one
+        ops.push(Op::Move { id: OUT.into(), index: usize::MAX });
+        self.edit(&format!("Add {kind}"), &ops);
     }
 
     fn shortcuts(&mut self, ui: &Ui) {
@@ -139,6 +272,19 @@ impl App {
         if hit(Modifiers::NONE, Key::Tab) {
             ctx.memory_mut(|m| m.move_focus(FocusDirection::None));
             self.rack.back = !self.rack.back;
+            self.mixing = false;
+        }
+        if hit(Modifiers::NONE, Key::F5) {
+            self.mixing = true;
+        }
+        if hit(Modifiers::NONE, Key::F6) {
+            self.mixing = false;
+        }
+        if hit(Modifiers::NONE, Key::F7) {
+            self.arranging = !self.arranging;
+        }
+        if hit(Modifiers::COMMAND, Key::Enter) {
+            self.toggle_record();
         }
         // while writing, these keys belong to the text
         if !ctx.text_edit_focused() {
@@ -151,19 +297,22 @@ impl App {
             if hit(Modifiers::NONE, Key::Space) {
                 self.toggle_play();
             }
+            if hit(Modifiers::NONE, Key::L) {
+                self.toggle_loop();
+            }
+            if hit(Modifiers::NONE, Key::C) {
+                let on = self.audio.controller.click;
+                self.audio.controller.set_click(!on);
+            }
         }
     }
 
     fn bar(&mut self, ui: &mut Ui) {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().button_padding = vec2(9.0, 5.0);
             ui.menu_button("File", |ui| {
                 if ui.button("New").clicked() && self.can_leave() {
-                    let mut project = Project::default();
-                    let ops = project.ops_to_add("mixer");
-                    project.apply(&ops).expect("an empty project takes a mixer");
-                    project.modules.reverse();
-                    self.replace(project, None);
+                    self.replace(Project::default(), Takes::new(), None);
                 }
                 if ui.button("Open…").clicked() {
                     self.open();
@@ -174,32 +323,51 @@ impl App {
                 if ui.button("Save as…").clicked() {
                     self.save(true);
                 }
-                ui.menu_button("Export WAV", |ui| {
-                    for bars in [4, 8, 16, 32, 64] {
-                        if ui.button(format!("{bars} bars")).clicked() {
-                            self.export(bars as f32, ui.ctx());
-                        }
-                    }
-                });
+                ui.separator();
+                if ui.button("Import WAV…").on_hover_text("Where the song is, in an audio track").clicked() {
+                    self.import();
+                }
+                if ui.button("Export WAV…").on_hover_text("The whole song").clicked() {
+                    self.export(ui.ctx());
+                }
             });
             ui.menu_button("Add", |ui| {
                 for spec in CATALOG.iter().filter(|s| s.kind != "output") {
                     if ui.button(spec.title).on_hover_text(spec.about).clicked() {
-                        let mut ops = self.project().ops_to_add(spec.kind);
-                        // above the output, which likes to be the last one
-                        if let Some(Op::Add { id, .. }) = ops.first() {
-                            let last = self.project().modules.iter().position(|m| m.id == OUT).unwrap_or(0);
-                            ops.push(Op::Move { id: id.clone(), index: last });
-                        }
-                        self.edit(&format!("Add {}", spec.title), &ops);
+                        self.add(spec.kind);
                     }
                 }
             });
+            for (name, this, key) in [("Mixer", true, "F5"), ("Rack", false, "F6")] {
+                if ui.add(Button::new(name).selected(self.mixing == this)).on_hover_text(key).clicked() {
+                    self.mixing = this;
+                }
+            }
+            if ui.add(Button::new("Sequencer").selected(self.arranging)).on_hover_text("F7").clicked() {
+                self.arranging = !self.arranging;
+            }
             ui.separator();
             let playing = self.audio.controller.playing();
             if ui.add(Button::new(if playing { "Stop" } else { "Play" }).min_size(vec2(68.0, 0.0)).selected(playing)).on_hover_text("Space").clicked() {
                 self.toggle_play();
             }
+            if !playing && ui.button("To start").clicked() {
+                self.audio.controller.stop();
+            }
+            let recording = self.audio.controller.recording();
+            let record = Button::new(RichText::new("Record").color(if recording { PIT } else { INK })).fill(if recording { Color32::from_rgb(240, 60, 50) } else { Color32::from_rgb(92, 36, 34) });
+            if ui.add(record).on_hover_text("In the audio tracks with their R on (Ctrl Enter)").clicked() {
+                self.toggle_record();
+            }
+            let looping = self.project().looping.on;
+            if ui.add(Button::new("Loop").selected(looping)).on_hover_text("L").clicked() {
+                self.toggle_loop();
+            }
+            let click = self.audio.controller.click;
+            if ui.add(Button::new("Click").selected(click)).on_hover_text("C").clicked() {
+                self.audio.controller.set_click(!click);
+            }
+            ui.checkbox(&mut self.count_in, "Count-in").on_hover_text("A bar of click before recording");
             let step = self.audio.controller.step() as u32;
             ui.label(RichText::new(format!("{:>3}.{}.{}", step / 16 + 1, step / 4 % 4 + 1, step % 4 + 1)).monospace().color(LIT));
             let mut tempo = self.project().tempo;
@@ -215,7 +383,7 @@ impl App {
             if ui.add_enabled(redo.is_some(), Button::new("Redo")).on_hover_text(redo.unwrap_or_default()).clicked() {
                 self.document.redo();
             }
-            if ui.add(Button::new("Cables").selected(self.rack.back)).on_hover_text("Turn the rack around (Tab)").clicked() {
+            if !self.mixing && ui.add(Button::new("Cables").selected(self.rack.back)).on_hover_text("Turn the rack around (Tab)").clicked() {
                 self.rack.back = !self.rack.back;
             }
             ui.separator();
@@ -223,9 +391,6 @@ impl App {
             meter(ui, rect, self.audio.controller.level(OUT));
             let name = self.path.as_ref().and_then(|p| p.file_stem()).map_or("untitled".into(), |n| n.to_string_lossy());
             ui.label(RichText::new(format!("{name}{}", if self.document.dirty { " •" } else { "" })).color(DIM));
-            if let Some(notice) = &self.notice {
-                ui.add(Label::new(RichText::new(notice).color(LIT)).truncate()).on_hover_text(notice);
-            }
         });
     }
 }
@@ -239,18 +404,57 @@ impl eframe::App for App {
             self.export = None;
         }
         if self.audio.lost.swap(false, Relaxed) {
-            let playing = self.audio.controller.playing();
-            self.audio = audio::start(self.document.project());
-            self.audio.controller.play(playing);
+            let (playing, step, click) = (self.audio.controller.playing(), self.audio.controller.step(), self.audio.controller.click);
+            // what was being recorded is not lost with the device
+            if self.audio.controller.recording() {
+                self.audio.controller.punch_out();
+            }
+            let cut = self.audio.controller.cut();
+            self.audio = audio::start(self.document.project(), self.document.takes());
+            self.audio.controller.seek(step);
+            self.audio.controller.set_click(click);
+            if playing && cut.is_none() {
+                self.audio.controller.play();
+            }
             self.notice = self.audio.problem.clone();
+            if let Some(recorded) = cut {
+                self.keep(&recorded);
+            }
+        }
+        if let Some(recorded) = self.audio.controller.recorded() {
+            self.keep(&recorded);
+        }
+        let wanted = self.project().modules.iter().any(|m| m.kind == "audio" && (on(self.project(), &m.id, "rec") || on(self.project(), &m.id, "monitor")));
+        if let Err(e) = self.audio.listen(wanted) {
+            self.notice = Some(e);
         }
 
         Panel::top("bar").frame(Frame::side_top_panel(ui.style()).inner_margin(8)).show(ui, |ui| self.bar(ui));
         Panel::right("chat").default_size(320.0).min_size(240.0).show(ui, |ui| self.chat.show(ui, &self.document));
-        let actions = CentralPanel::default()
-            .frame(Frame::new().fill(Color32::from_rgb(18, 18, 20)))
-            .show(ui, |ui| self.rack.show(ui, self.document.project(), &self.audio.controller))
-            .inner;
+        // always there, so that nothing moves when there is something to tell
+        Panel::bottom("notice").exact_size(20.0).resizable(false).frame(Frame::new().fill(PIT).inner_margin(Margin::symmetric(8, 2))).show(ui, |ui| {
+            let notice = self.notice.as_deref().unwrap_or_default();
+            ui.add(Label::new(RichText::new(notice).color(LIT).size(12.0)).truncate());
+        });
+        let mut actions = Vec::new();
+        let dark = Frame::new().fill(Color32::from_rgb(18, 18, 20));
+        if self.arranging {
+            let tall = ui.available_height();
+            let ask = Panel::bottom("sequencer")
+                .default_size(250.0)
+                .size_range(120.0..=(tall - 160.0).max(140.0))
+                .resizable(true)
+                .frame(Frame::new().fill(Color32::from_rgb(34, 35, 39)).inner_margin(6))
+                .show(ui, |ui| self.sequencer.show(ui, self.document.project(), self.document.takes(), &self.audio.controller, &mut actions))
+                .inner;
+            if let Some(Ask::Seek(step)) = ask {
+                self.audio.controller.seek(step);
+            }
+        }
+        let middle = CentralPanel::default().frame(dark).show(ui, |ui| {
+            if self.mixing { self.desk.show(ui, self.document.project(), &self.audio.controller) } else { self.rack.show(ui, self.document.project(), &self.audio.controller) }
+        });
+        actions.extend(middle.inner);
         for action in actions {
             match action {
                 Action::Edit(label, ops) => self.edit(&label, &ops),
@@ -265,7 +469,7 @@ impl eframe::App for App {
         if ui.input(|i| i.pointer.any_released()) {
             self.document.seal();
         }
-        self.audio.controller.sync(self.document.project());
+        self.audio.controller.sync(self.document.project(), self.document.takes());
 
         if ui.input(|i| i.viewport().close_requested()) && !self.can_leave() {
             ui.ctx().send_viewport_cmd(ViewportCommand::CancelClose);

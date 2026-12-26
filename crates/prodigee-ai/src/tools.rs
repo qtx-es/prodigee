@@ -12,8 +12,14 @@ pub struct EditInput {
 
 #[derive(Deserialize)]
 pub struct ListenInput {
+    #[serde(default = "one")]
+    pub from_bar: f32,
     #[serde(default = "four")]
     pub bars: f32,
+}
+
+fn one() -> f32 {
+    1.0
 }
 
 fn four() -> f32 {
@@ -38,7 +44,7 @@ fn schema() -> Value {
     let note = json!({
         "type": "object",
         "properties": {
-            "step": {"type": "number", "description": "From 0"},
+            "step": {"type": "number", "description": "From the start of the clip"},
             "pitch": {"type": "integer"},
             "len": {"type": "number", "description": "In steps; 1 if missing"},
             "vel": {"type": "number", "description": "0 to 1; 0.8 if missing"}
@@ -56,13 +62,19 @@ fn schema() -> Value {
                 op("set", &["id", "params"], json!({"id": id, "params": params})),
                 op("connect", &["from", "to"], json!({"from": port, "to": port})),
                 op("disconnect", &["to"], json!({"to": port})),
-                op("pattern", &["id", "steps", "notes"], json!({
+                op("clip", &["id", "clip"], json!({
                     "id": id,
-                    "slot": {"type": "integer", "description": "0 to 3; 0 if missing"},
-                    "steps": {"type": "integer", "description": "Length, from 1 to 128"},
+                    "clip": {"type": "integer", "description": "Its number, unique in the track. If it exists, only what is given changes"},
+                    "start": {"type": "number", "description": "Step of the song"},
+                    "len": {"type": "number", "description": "Steps that it takes up in the song"},
+                    "cycle": {"type": "number", "description": "The content repeats every so many steps until len; 0 so that it does not"},
                     "notes": {"type": "array", "items": note}
                 })),
+                op("copy_clip", &["id", "clip", "new", "start"], json!({"id": id, "clip": {"type": "integer"}, "new": {"type": "integer", "description": "Number of the copy"}, "start": {"type": "number"}})),
+                op("remove_clip", &["id", "clip"], json!({"id": id, "clip": {"type": "integer"}})),
                 op("tempo", &["bpm"], json!({"bpm": {"type": "number"}})),
+                op("swing", &["amount"], json!({"amount": {"type": "number", "description": "0 to 1"}})),
+                op("loop", &["on", "start", "end"], json!({"on": {"type": "boolean"}, "start": {"type": "number"}, "end": {"type": "number"}})),
                 op("move", &["id", "index"], json!({"id": id, "index": {"type": "integer", "description": "Place in the rack, 0 is the top"}}))
             ]}}
         },
@@ -76,8 +88,11 @@ pub fn all() -> [BetaTool; 3] {
         tool("edit_rack", "Changes the project. All the operations are applied, in order, or none if one is wrong; then the error says which and why.", schema()),
         tool(
             "listen",
-            "Renders the song from the start, without interrupting the person, and measures the mix and what each module gives: peak, loudness, crest, stereo correlation and balance of six bands.",
-            json!({"type": "object", "properties": {"bars": {"type": "number", "description": "1 to 32; 4 if missing. Enough to cover the longest pattern"}}}),
+            "Renders a part of the song, without interrupting the person, and measures the mix and what each module gives: peak, loudness, crest, stereo correlation and balance of six bands.",
+            json!({"type": "object", "properties": {
+                "from_bar": {"type": "number", "description": "The first bar is 1, which is what it takes if missing. Choose one where what matters is playing"},
+                "bars": {"type": "number", "description": "1 to 64; 4 if missing"}
+            }}),
         ),
         tool("get_rack", "The state of the project now, in case the person changed something while you worked.", json!({"type": "object", "properties": {}})),
     ]

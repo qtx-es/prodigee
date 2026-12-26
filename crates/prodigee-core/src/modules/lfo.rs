@@ -1,4 +1,4 @@
-use crate::catalog::{Spec, choice, cv, lin, log};
+use crate::catalog::{Place, Track, Spec, choice, cv, lin, log};
 use crate::dsp::Noise;
 use crate::engine::{BLOCK, Context, Inputs, Processor, Signal};
 use std::f64::consts::TAU;
@@ -19,6 +19,9 @@ pub static SPEC: Spec = Spec {
     params: PARAMS,
     inputs: &[],
     outputs: &[cv("out")],
+    track: Track::None,
+    place: Place::Rack,
+    buses: 0,
     build: |_| Box::new(Lfo { phase: 0.0, random: 0.0, value: 0.0, noise: Noise::new(9) }),
 };
 

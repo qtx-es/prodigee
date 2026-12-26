@@ -2,6 +2,8 @@
 
 use crate::ops::Op;
 use crate::project::Project;
+use crate::take::{Take, Takes};
+use std::sync::Arc;
 
 const DEPTH: usize = 200;
 
@@ -13,6 +15,8 @@ struct Step {
 #[derive(Default)]
 pub struct Document {
     project: Project,
+    /// They stay here even if their clips are removed, for undo.
+    takes: Takes,
     undo: Vec<Step>,
     redo: Vec<Step>,
     /// While a knob is being turned, all its values are one step.
@@ -21,12 +25,24 @@ pub struct Document {
 }
 
 impl Document {
-    pub fn new(project: Project) -> Self {
-        Document { project, ..Default::default() }
+    pub fn new(project: Project, takes: Takes) -> Self {
+        Document { project, takes, ..Default::default() }
     }
 
     pub fn project(&self) -> &Project {
         &self.project
+    }
+
+    pub fn takes(&self) -> &Takes {
+        &self.takes
+    }
+
+    /// Returns the name that it is given.
+    pub fn add_take(&mut self, take: Take) -> String {
+        let name = (1..).map(|n| format!("take{n}")).find(|n| !self.takes.contains_key(n)).expect("numbers do not end");
+        self.takes.insert(name.clone(), Arc::new(take));
+        self.dirty = true;
+        name
     }
 
     /// Applies the operations as a single step of undo.
