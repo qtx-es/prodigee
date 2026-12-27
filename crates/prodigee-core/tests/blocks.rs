@@ -2,6 +2,7 @@
 
 use prodigee_core::analysis::render;
 use prodigee_core::document::Document;
+use prodigee_core::engine::{Engine, Message, Plan};
 use prodigee_core::ops::Op;
 use prodigee_core::project::{Clip, Content, Point, Project};
 use prodigee_core::take::{Take, Takes, used};
@@ -65,7 +66,7 @@ fn the_song_goes_over_its_blocks() {
     assert_eq!(all, [(16.0, 40), (20.0, 40), (22.0, 50), (28.0, 40), (32.0, 40)]);
     // the last block to start is the one that sounds
     p.apply(&ops(json!([{"op": "block", "block": 2, "len": 8}, {"op": "place", "place": 2, "block": 2, "start": 32, "len": 8}]))).unwrap();
-    assert!(steps(&p, "bass").iter().all(|s| *s < 32.0));
+    assert_eq!(steps(&p, "bass"), [16.0, 20.0, 22.0, 28.0, 40.0, 44.0, 48.0, 52.0]);
     // a curve of the song wins over that of the block
     let cutoff = |p: &Project, step: f32| { let h = p.heard(); let m = h.module("bass").unwrap(); m.at(m.spec().param("cutoff").unwrap(), step) };
     let mut p = song();
@@ -179,4 +180,84 @@ fn sound_is_cut_where_it_should() {
     assert_eq!(used(&p, &takes).count(), 1);
     let (back, kept) = prodigee_core::file::load(&prodigee_core::file::save(&p, &takes).unwrap()).unwrap();
     assert_eq!((back, kept.len()), (p, 1));
+}
+
+/// Another track like one has the same in every block, and is silent where that
+/// one is, whatever is looked at.
+#[test]
+fn a_track_is_duplicated_with_what_it_has_in_the_blocks() {
+    let mut p = song();
+    p.apply(&ops(json!([{"op": "block", "block": 2, "len": 8}, {"op": "place", "place": 2, "block": 1, "start": 60, "len": 16, "mute": ["bass", "tune.cutoff"]}]))).unwrap();
+    for view in [None, Some(1), Some(2)] {
+        let mut q = p.clone();
+        q.apply(&[Op::Look { block: view }]).unwrap();
+        if view.is_some() {
+            q.apply(&ops(json!([{"op": "loop", "on": true, "start": 2, "end": 6}]))).unwrap();
+        }
+        for id in ["bass", "tune"] {
+            let looping = q.looping;
+            q.apply(&q.ops_to_duplicate(id)).unwrap();
+            assert_eq!((q.viewing().map(|b| b.block), q.looping), (view, looping));
+        }
+        q.apply(&[Op::Look { block: None }]).unwrap();
+        let new: Vec<String> = q.modules.iter().map(|m| m.id.clone()).filter(|id| p.module(id).is_none()).collect();
+        assert_eq!(new.len(), 2);
+        for id in new {
+            let old = if id.starts_with("bass") { "bass" } else { "tune" };
+            assert!(!notes(&q, old).is_empty());
+            assert_eq!(notes(&q, &id), notes(&q, old), "{view:?}");
+            assert_eq!(q.heard().module(&id).unwrap().lanes, q.heard().module(old).unwrap().lanes);
+        }
+    }
+}
+
+/// What the players do with the notes of the blocks is written once.
+#[test]
+fn players_are_written_down_with_the_blocks() {
+    let mut p = song();
+    p.apply(&p.ops_to_insert("arp", "bass")).unwrap();
+    p.apply(&ops(json!([{"op": "clip", "id": "bass", "clip": 1, "start": 0, "len": 8, "notes": [{"step": 0, "pitch": 50, "len": 4}]}]))).unwrap();
+    let played = |p: &Project| {
+        let mut engine = Engine::new(Box::new(Plan::new(p, &Takes::new(), 48000.0, |_| Default::default())), 48000.0);
+        engine.handle(Message::Play);
+        let mut all = Vec::new();
+        while engine.step < 64.0 {
+            let start = engine.step;
+            engine.step_block(|_, _| {});
+            all.extend(engine.notes("bass").iter().filter(|n| n.vel > 0.0).map(|n| (((start + n.at as f64 / 6000.0) * 50.0).round() as i64, n.pitch)));
+        }
+        all
+    };
+    let before = played(&p);
+    assert!(before.iter().any(|n| n.0 < 400) && before.iter().any(|n| n.0 > 1000), "{before:?}");
+    p.apply(&p.ops_to_write_down("bass", &Takes::new()).unwrap()).unwrap();
+    assert_eq!(played(&p), before);
+    // the other track goes on having the block
+    assert_eq!(steps(&p, "tune"), [24.0, 40.0, 100.0]);
+}
+
+/// The bars and the names of a MIDI file are of the song; its notes come also to
+/// a block.
+#[test]
+fn a_midi_file_comes_to_a_block() {
+    let mut from = Project::default();
+    from.apply(&ops(json!([
+        {"op": "add", "kind": "synth", "id": "a"}, {"op": "clip", "id": "a", "clip": 1, "start": 0, "len": 16, "notes": [{"step": 3, "pitch": 40}]},
+        {"op": "meters", "meters": [{"step": 0, "beats": 3, "unit": 4}]}, {"op": "markers", "markers": [{"step": 0, "name": "x"}]}
+    ]))).unwrap();
+    let file = prodigee_core::smf::read(&prodigee_core::smf::write(&from)).unwrap();
+    let mut p = Project::default();
+    p.apply(&ops(json!([{"op": "block", "block": 1}, {"op": "look", "block": 1}]))).unwrap();
+    p.apply(&p.ops_to_import(&file, 0.0)).unwrap();
+    assert_eq!(p.modules.iter().flat_map(|m| &m.clips).count(), 1);
+}
+
+/// What was asked for in a block is done there, whatever is looked at later.
+#[test]
+fn what_takes_a_while_goes_where_it_was_asked() {
+    let mut d = Document::new(song(), Takes::new());
+    let clip = ops(json!([{"op": "clip", "id": "bass", "clip": 9, "start": 1, "len": 2, "notes": []}]));
+    d.within(Some(1), |d| d.edit("x", &clip)).unwrap();
+    assert!(d.view().is_none() && d.project().module("bass").unwrap().clip(9).is_none());
+    assert!(d.project().block(1).unwrap().tracks["bass"].clips.iter().any(|c| c.clip == 9));
 }

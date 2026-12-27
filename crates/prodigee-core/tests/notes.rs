@@ -432,3 +432,20 @@ fn the_screens_know_which_keys_are_down() {
     said[3] = 4096.0 + 1.0;
     assert!(lit(&said, 60) && lit(&said, 48) && !lit(&said, 61));
 }
+
+/// The odd steps are those of the song, also for a clip that starts in one of
+/// them or whose turns last an odd number of steps.
+#[test]
+fn the_swing_is_that_of_the_song() {
+    for (start, cycle) in [(0, 4), (1, 4), (0, 3), (3, 5), (0, 1)] {
+        let mut p = song(&[], json!([]));
+        p.apply(&ops(json!([{"op": "swing", "amount": 0.5}, {"op": "clip", "id": "synth1", "clip": 1, "start": start, "len": 30, "cycle": cycle, "notes": (0..cycle).map(|s| json!({"step": s, "pitch": 60 + s, "len": 0.5})).collect::<Vec<_>>()}]))).unwrap();
+        let all = heard(&p, 40.0);
+        assert_eq!(all.len(), 30, "{start} {cycle}");
+        for (i, n) in all.iter().enumerate() {
+            let step = start as f64 + i as f64;
+            let wanted = step + if step % 2.0 == 1.0 { 0.25 } else { 0.0 };
+            assert!((n.0 - wanted).abs() < 0.02, "{start} {cycle}: {} {wanted}", n.0);
+        }
+    }
+}

@@ -47,6 +47,16 @@ fn templates() -> Vec<PathBuf> {
     all
 }
 
+/// What was made with the sound of a clip, and what it was made of.
+struct Reworked {
+    view: Option<u32>,
+    id: String,
+    clip: u32,
+    old: (Sound, f32, f32),
+    take: Take,
+    times: f32,
+}
+
 pub struct App {
     document: Document,
     path: Option<PathBuf>,
@@ -73,7 +83,9 @@ pub struct App {
     /// this recording made in each track.
     played: Vec<(String, Played)>,
     made: HashMap<String, u32>,
-    bounce: Option<Receiver<(String, Take)>>,
+    /// The block that was looked at when it started, if it was not the song.
+    recorded_in: Option<u32>,
+    bounce: Option<Receiver<(Option<u32>, String, Take)>>,
     /// In the middle, the desk or the rack.
     mixing: bool,
     /// The bands that are being looked for: what was asked, and the changes.
@@ -86,7 +98,7 @@ pub struct App {
     count_in: bool,
     count: u8,
     /// The new sound of a clip: whose, and how much longer it is.
-    rework: Option<Receiver<(String, u32, Take, f32)>>,
+    rework: Option<Receiver<Reworked>>,
     /// What is written in the list of plugins.
     wanted_plugin: String,
     /// One that was just added, whose window opens as soon as it runs.
@@ -213,6 +225,7 @@ impl App {
             devices: Default::default(),
             played: Vec::new(),
             made: HashMap::new(),
+            recorded_in: None,
             bounce: None,
             mixing: false,
             matching: None,
@@ -261,6 +274,13 @@ impl App {
         }
     }
 
+    /// What was asked for in a block, or in the song, is left there.
+    fn go_back_to(&mut self, view: Option<u32>) {
+        if self.document.view() != view {
+            let _ = self.document.note(&[Op::Look { block: view }]);
+        }
+    }
+
     fn replace(&mut self, project: Project, takes: Takes, path: Option<PathBuf>) {
         if self.audio.controller.playing() {
             self.audio.controller.stop();
@@ -302,7 +322,9 @@ impl App {
         // to one side first, so that a failure does not leave half a file
         let aside = path.with_extension("prodigee.tmp");
         let data = file::save(self.project(), self.document.takes());
-        match data.and_then(|data| std::fs::write(&aside, data).and_then(|()| std::fs::rename(&aside, &path)).map_err(|e| e.to_string())) {
+        // and all of it in the disc before the old one goes
+        let write = |data: Vec<u8>| std::fs::File::create(&aside).and_then(|mut f| std::io::Write::write_all(&mut f, &data).and_then(|()| f.sync_all())).and_then(|()| std::fs::rename(&aside, &path));
+        match data.and_then(|data| write(data).map_err(|e| e.to_string())) {
             Ok(()) => {
                 self.notice = Some(format!("Saved in {}", path.display()));
                 self.path = Some(path);
@@ -438,7 +460,8 @@ impl App {
         let to = (from + (long * take.sr as f64).round() as usize).min(take.left.len());
         let bpm = time.bpm(clip.start as f64) as f32;
         let (sender, receiver) = channel();
-        let (ctx, id) = (ctx.clone(), id.to_string());
+        let old = (sound.clone(), clip.start, clip.len);
+        let (ctx, id, view) = (ctx.clone(), id.to_string(), self.document.view());
         self.notice = Some("Working on the sound…".into());
         std::thread::spawn(move || {
             let part = Take::new(take.sr, take.left[from.min(to)..to].to_vec(), take.right[from.min(to)..to].to_vec());
@@ -451,15 +474,16 @@ impl App {
                 Rework::Reverse => (1.0, part.reversed()),
                 Rework::Normalize => (1.0, part.normalized(-0.3)),
             };
-            let _ = sender.send((id, n, new, times as f32));
+            let _ = sender.send(Reworked { view, id, clip: n, old, take: new, times: times as f32 });
             ctx.request_repaint();
         });
         self.rework = Some(receiver);
     }
 
-    fn keep_rework(&mut self, id: String, n: u32, take: Take, times: f32) {
-        let Some(clip) = self.project().module(&id).and_then(|m| m.clip(n)).cloned() else { return };
-        let Content::Audio(old) = clip.content else { return };
+    fn keep_rework(&mut self, Reworked { id, clip: n, old: (old, start, len), take, times, .. }: Reworked) {
+        // it can be another one by now
+        let clip = self.project().module(&id).and_then(|m| m.clip(n)).filter(|c| (c.start, c.len) == (start, len) && c.content == Content::Audio(old.clone())).cloned();
+        let Some(clip) = clip else { return self.notice = Some("The clip changed in the meantime, so it is left as it is".into()) };
         let sound = Sound { take: self.document.add_take(take), offset: 0.0, versions: Vec::new(), ..old };
         self.edit(&format!("Sound of a clip of {id}"), &[Op::Clip { id: id.clone(), clip: n, start: None, len: Some(clip.len * times), cycle: clip.cycle.map(|c| c * times), notes: None, audio: Some(sound) }]);
         self.notice = None;
@@ -554,12 +578,12 @@ impl App {
     /// What a module gives by itself, before the desk, to a new audio track.
     fn bounce(&mut self, ctx: &Context, id: &str) {
         let (sender, receiver) = channel();
-        let (project, takes, ctx, id, sr) = (self.project().clone(), self.document.takes().clone(), ctx.clone(), id.to_string(), self.audio.controller.sr);
+        let (project, takes, ctx, id, sr, view) = (self.project().clone(), self.document.takes().clone(), ctx.clone(), id.to_string(), self.audio.controller.sr, self.document.view());
         self.notice = Some(format!("Turning {id} into audio…"));
         std::thread::spawn(move || {
             let mut render = analysis::render(&project, &takes, sr as f64, 0.0, project.end(), 2.5, &[&id]);
             if let Some([l, r]) = render.tracks.remove(&id) {
-                let _ = sender.send((id, Take::of(sr as f64, &l, &r)));
+                let _ = sender.send((view, id, Take::of(sr as f64, &l, &r)));
             }
             ctx.request_repaint();
         });
@@ -605,11 +629,16 @@ impl App {
             }
             !past
         });
-        for (id, p) in ready {
-            let ops = self.document.project().ops_to_play(&id, &[p], &mut self.made);
-            if let Err(e) = self.document.drag("Record notes", &ops) {
-                self.notice = Some(e);
-            }
+        if ready.is_empty() {
+            return;
+        }
+        let made = &mut self.made;
+        let done = self.document.within(self.recorded_in, |document| ready.into_iter().try_for_each(|(id, p)| {
+            let ops = document.project().ops_to_play(&id, &[p], made);
+            document.drag("Record notes", &ops)
+        }));
+        if let Err(e) = done {
+            self.notice = Some(e);
         }
     }
 
@@ -619,6 +648,7 @@ impl App {
 
     fn keep(&mut self, recorded: &Recorded, tracks: Vec<String>) {
         let mut ops = Vec::new();
+        self.go_back_to(self.recorded_in);
         for id in tracks {
             let input = self.project().module(&id).and_then(|m| m.params.get("input").copied()).unwrap_or(0.0);
             let Some(part) = recorded.of(&id).filter(|p| p.seconds() > 0.0) else { continue };
@@ -672,6 +702,7 @@ impl App {
             }
             self.document.seal();
             self.made.clear();
+            self.recorded_in = self.document.view();
             // it is also written to files while it sounds
             if audio && let Some(safe) = &mut self.safe {
                 match safe.begin(&self.document, self.path.as_deref()) {
@@ -831,6 +862,7 @@ impl App {
                         self.replace(back.project, back.takes, back.path);
                         self.document.dirty = true;
                         self.notice = Some("It is as it was. Save it to keep it".into());
+                        self.recorded_in = self.document.view();
                         if let Some((recorded, tracks)) = back.recorded {
                             self.keep(&recorded, tracks);
                         }
@@ -1253,9 +1285,10 @@ impl eframe::App for App {
             self.notice = Some(result.unwrap_or_else(|e| format!("Not exported: {e}")));
             self.export = None;
         }
-        if let Some(Ok((id, n, take, times))) = self.rework.as_ref().map(|r| r.try_recv()) {
+        if let Some(Ok(done)) = self.rework.as_ref().map(|r| r.try_recv()) {
             self.rework = None;
-            self.keep_rework(id, n, take, times);
+            self.go_back_to(done.view);
+            self.keep_rework(done);
         }
         if self.audio.lost.swap(false, Relaxed) {
             let (playing, step, click) = (self.audio.controller.playing(), self.audio.controller.step(), self.audio.controller.click);
@@ -1267,10 +1300,13 @@ impl eframe::App for App {
             let cut = self.audio.controller.cut();
             self.write_played();
             let choice = self.audio.choice.clone();
+            let level = self.audio.controller.click_level;
+            self.audio.end();
             self.audio = audio::start(self.document.project(), self.document.takes(), &choice);
             self.midi.attach(&mut self.audio.controller);
             self.audio.controller.seek(step);
             self.audio.controller.set_click(click);
+            self.audio.controller.set_click_level(level);
             if playing && cut.is_none() {
                 self.audio.controller.play();
             }
@@ -1306,7 +1342,8 @@ impl eframe::App for App {
             self.notice = Some(e);
         }
         self.write_played();
-        if let Some(Ok((id, take))) = self.bounce.as_ref().map(|b| b.try_recv()) {
+        if let Some(Ok((view, id, take))) = self.bounce.as_ref().map(|b| b.try_recv()) {
+            self.go_back_to(view);
             self.keep_bounce(&id, take);
             self.bounce = None;
         }
@@ -1412,6 +1449,7 @@ impl eframe::App for App {
                 Action::Window(id) => self.plugin_window(&id),
                 Action::Rework(id, clip, what) => self.rework(ui.ctx(), &id, clip, what),
                 Action::Bounce(id) => self.bounce(ui.ctx(), &id),
+                Action::Look(_) if self.audio.controller.recording() => self.notice = Some("It is recording here: stop it before looking at something else".into()),
                 Action::Look(block) => {
                     // it is not a change to be undone
                     if let Err(e) = self.document.note(&[Op::Look { block }]) {

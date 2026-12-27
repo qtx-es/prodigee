@@ -120,6 +120,16 @@ impl Project {
         if players.is_empty() {
             return Err(format!("`{id}` has nothing before it"));
         }
+        let blocks: Vec<Clip> = self.from_blocks(id).into_iter().map(|c| c.1).filter(|c| !c.mute).collect();
+        if !blocks.is_empty() {
+            // what they play here is written too, and then they leave this track
+            let mut ops: Vec<Op> = blocks.iter().flat_map(|c| c.ops_to_write(id)).collect();
+            ops.extend(self.placed.iter().map(|p| Op::Place { place: p.place, block: None, start: None, len: None, offset: None, mute: Some(p.mute.iter().cloned().chain([id.to_string()]).collect()) }));
+            let mut now = self.clone();
+            now.apply(&ops)?;
+            ops.extend(now.ops_to_write_down(id, takes)?);
+            return Ok(ops);
+        }
         let own = players.iter().any(|p| ["drummer", "beat", "steps"].contains(&p.kind.as_str()) && p.params.get("plays").is_none_or(|x| *x < 0.5));
         // only those that play by themselves do it without clips
         let (from, to) = match module.clips.first() {

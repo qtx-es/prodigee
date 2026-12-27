@@ -176,7 +176,7 @@ pub fn read(data: &[u8]) -> Result<Song, String> {
                             let micros = u32::from_be_bytes([0, *a, *b, *c]).max(1);
                             song.tempos.push(Point { step: step(now), value: (60_000_000.0 / micros as f64) as f32 });
                         }
-                        (0x58, [beats, unit, ..]) if *beats > 0 && *unit <= 5 => song.meters.push(Meter { step: step(now), beats: (*beats).min(32), unit: 1 << unit }),
+                        (0x58, [beats, unit, ..]) if *beats > 0 && *unit <= 4 => song.meters.push(Meter { step: step(now), beats: (*beats).min(32), unit: 1 << unit }),
                         _ => {}
                     }
                 }
@@ -237,12 +237,13 @@ impl Project {
                 }
             }
             if song.meters.iter().any(|m| (m.beats, m.unit) != (4, 4)) {
-                ops.push(Op::Meters { meters: song.meters.clone() });
+                ops.push(Op::Meters { meters: song.meters.iter().take(1000).copied().collect() });
             }
             if !song.markers.is_empty() {
-                ops.push(Op::Markers { markers: song.markers.clone() });
+                ops.push(Op::Markers { markers: song.markers.iter().take(1000).cloned().collect() });
             }
-            let _ = now.apply(&ops);
+            // a block has none of them, and the notes come all the same
+            ops.retain(|op| now.apply(std::slice::from_ref(op)).is_ok());
         }
         let bars = now.bars();
         for part in song.tracks.iter().filter(|p| !p.notes.is_empty()) {

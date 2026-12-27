@@ -148,6 +148,24 @@ impl Document {
         self.project.apply(ops)
     }
 
+    /// Does something with a block in the tracks, or with the song, whatever is
+    /// looked at now: what takes a while belongs to where it was asked for.
+    pub fn within<R>(&mut self, view: Option<u32>, does: impl FnOnce(&mut Self) -> R) -> R {
+        let now = self.view();
+        if now == view {
+            return does(self);
+        }
+        let _ = self.note(&[Op::Look { block: view }]);
+        let done = does(self);
+        let _ = self.note(&[Op::Look { block: now }]);
+        done
+    }
+
+    /// The block that is looked at.
+    pub fn view(&self) -> Option<u32> {
+        self.project.viewing().map(|b| b.block)
+    }
+
     pub fn seal(&mut self) {
         self.gesture = None;
     }

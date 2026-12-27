@@ -49,6 +49,17 @@ impl Drop for Audio {
 }
 
 impl Audio {
+    /// Lets go of the devices: some of them are only for one at a time, and that
+    /// can be the next one that is opened.
+    pub fn end(&mut self) {
+        self.alive.store(false, Relaxed);
+        #[cfg(feature = "audio")]
+        {
+            self._stream = None;
+            self.input = None;
+        }
+    }
+
     /// With another device.
     pub fn listen_again(&mut self) {
         self.listening = false;

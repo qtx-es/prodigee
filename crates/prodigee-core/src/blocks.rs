@@ -99,6 +99,20 @@ struct Turn<'a> {
     to: f32,
 }
 
+/// What is left between two moments without what is under others, which are in
+/// the order of their start.
+fn left(from: f32, to: f32, over: impl Iterator<Item = (f32, f32)>) -> Vec<(f32, f32)> {
+    let mut at = from;
+    let mut free = Vec::new();
+    for (a, b) in over.filter(|o| o.1 > from && o.0 < to).chain([(to, to)]) {
+        if a.min(to) - at > 0.02 {
+            free.push((at, a.min(to)));
+        }
+        at = at.max(b);
+    }
+    free
+}
+
 impl Clip {
     /// What it plays between two of its steps, as clips. `start` is where it is
     /// in the song.
@@ -110,7 +124,7 @@ impl Clip {
         match &self.content {
             Content::Notes(_) => {
                 let notes = crate::arrange::flat(self).into_iter().filter(|n| n.step >= from - 0.001 && n.step < to - 0.001);
-                let notes = notes.map(|n| Note { step: (n.step - from).max(0.0), len: n.len.min(to - n.step), ..n }).collect();
+                let notes = notes.map(|n| Note { step: (n.step - from).max(0.0), len: n.len.min(to - n.step).max(0.05), ..n }).collect();
                 vec![cut(from, to, Content::Notes(notes))]
             }
             Content::Audio(sound) => {
@@ -287,10 +301,10 @@ impl Project {
 
     pub(crate) fn set_place(&mut self, new: Placed) -> Result<(), String> {
         let len = self.block(new.block).ok_or_else(|| format!("there is no block {}: make it first", new.block))?.len;
-        if ![new.start, new.len].iter().all(|x| (0.0..=100_000.0).contains(x)) || !new.offset.is_finite() {
+        if ![new.start, new.len].iter().all(|x| (0.0..=100_000.0).contains(x)) || !(-100_000.0..=1e6).contains(&new.offset) {
             return Err(format!("a block cannot start at {} and last {}", new.start, new.len));
         }
-        let mut new = Placed { len: new.len.max(0.25), offset: new.offset.rem_euclid(len), ..new };
+        let mut new = Placed { len: new.len.max(0.25), offset: if new.offset < 0.0 { new.offset.rem_euclid(len) } else { new.offset }, ..new };
         new.mute.sort();
         new.mute.dedup();
         self.placed.retain(|p| p.place != new.place);
@@ -345,7 +359,8 @@ impl Project {
         Ok(())
     }
 
-    /// Where the blocks sound, in order. Where two of them are, the last to start.
+    /// Where the blocks sound, in order. Where two of them are, the last to start,
+    /// and when it ends the other one goes on.
     fn turns(&self) -> Vec<Turn<'_>> {
         let mut turns = Vec::new();
         if self.blocks_off || self.aside.is_some() {
@@ -353,11 +368,17 @@ impl Project {
         }
         for (i, placed) in self.placed.iter().enumerate() {
             let Some(block) = self.block(placed.block) else { continue };
-            let end = self.placed.get(i + 1).map_or(placed.end(), |n| n.start.min(placed.end()));
-            let origins = (0..).map(|k| placed.start - placed.offset + k as f32 * block.len).take_while(|o| *o < end - 0.001);
-            turns.extend(origins.map(|origin| Turn { placed, block, origin, from: origin.max(placed.start), to: (origin + block.len).min(end) }));
+            // the block can be shorter now than when it was placed
+            let first = placed.start - placed.offset % block.len;
+            let over = self.placed[i + 1..].iter().take_while(|n| n.start < placed.end()).map(|n| (n.start, n.end()));
+            for (from, to) in left(placed.start, placed.end(), over) {
+                let k = ((from - first) / block.len).floor().max(0.0) as usize;
+                let origins = (k..).map(|k| first + k as f32 * block.len).take_while(|o| *o < to - 0.001);
+                turns.extend(origins.map(|origin| Turn { placed, block, origin, from: origin.max(from), to: (origin + block.len).min(to) }));
+            }
         }
         turns.retain(|t| t.to - t.from > 0.001);
+        turns.sort_by(|a, b| a.from.total_cmp(&b.from));
         turns
     }
 
@@ -375,20 +396,13 @@ impl Project {
             let quiet = t.placed.mute.iter().any(|m| m == id);
             for c in t.block.tracks.get(id).into_iter().flat_map(|s| &s.clips).filter(|c| !c.mute) {
                 let start = t.origin + c.start;
-                let mut at = start.max(t.from);
-                let to = c.end().min(t.block.len) + t.origin;
-                let to = to.min(t.to);
-                let mut holes: Vec<(f32, f32)> = over.iter().copied().filter(|o| o.1 > at && o.0 < to).collect();
-                holes.push((to, to));
-                for (from, next) in holes {
-                    if from.min(to) - at > 0.02 {
-                        for mut piece in c.piece(at - start, from.min(to) - start, start, &time) {
-                            (piece.clip, piece.mute) = (free, quiet);
-                            free += 1;
-                            all.push((t.placed.place, piece));
-                        }
+                let to = (c.end().min(t.block.len) + t.origin).min(t.to);
+                for (from, to) in left(start.max(t.from), to, over.iter().copied()) {
+                    for mut piece in c.piece(from - start, to - start, start, &time) {
+                        (piece.clip, piece.mute) = (free, quiet);
+                        free += 1;
+                        all.push((t.placed.place, piece));
                     }
-                    at = at.max(next);
                 }
             }
         }
@@ -465,14 +479,7 @@ impl Project {
                 if c.mute || !(places.is_empty() || places.contains(&place)) {
                     continue;
                 }
-                let (notes, audio) = match c.content {
-                    Content::Notes(n) => (Some(n), None),
-                    Content::Audio(a) => (None, Some(a)),
-                };
-                ops.push(Op::Clip { id: id.clone(), clip: c.clip, start: Some(c.start), len: Some(c.len), cycle: c.cycle, notes, audio });
-                if c.name.is_some() || c.color.is_some() {
-                    ops.push(Op::Mark { id: id.clone(), clip: c.clip, name: c.name, color: c.color, mute: None });
-                }
+                ops.extend(c.ops_to_write(id));
             }
             if places.is_empty() {
                 ops.extend(self.curves_from_blocks(m).iter().map(|(key, points)| Op::automate(id, key, points, None)));
@@ -480,6 +487,41 @@ impl Project {
         }
         if places.is_empty() && !self.placed.is_empty() {
             ops.push(Op::Blocks { on: false });
+        }
+        ops
+    }
+
+    /// The modules with these names get others like them: in the blocks that are
+    /// not looked at, and in the song if it is not, they have the same too.
+    pub(crate) fn ops_to_duplicate_in_blocks(&self, names: &std::collections::HashMap<String, String>) -> Vec<Op> {
+        let view = self.aside.as_ref().map(|a| a.block);
+        let song = self.aside.iter().map(|a| (None, &a.tracks));
+        let mut ops = Vec::new();
+        for (block, tracks) in self.blocks.iter().filter(|b| Some(b.block) != view).map(|b| (Some(b.block), &b.tracks)).chain(song) {
+            let mut inside = Vec::new();
+            for (new, strip) in tracks.iter().filter_map(|(id, strip)| Some((names.get(id)?, strip))) {
+                inside.extend(strip.clips.iter().flat_map(|c| c.ops_to_write(new)));
+                inside.extend(strip.lanes.iter().map(|(key, points)| Op::automate(new, key, points, None)));
+            }
+            if !inside.is_empty() {
+                ops.push(Op::Look { block });
+                ops.extend(inside);
+            }
+        }
+        if !ops.is_empty() {
+            ops.push(Op::Look { block: view });
+            if view.is_some() {
+                ops.push(Op::Loop { on: self.looping.on, start: self.looping.start, end: self.looping.end });
+            }
+        }
+        for p in &self.placed {
+            let more: Vec<String> = p.mute.iter().filter_map(|m| {
+                let (id, rest) = m.split_at(m.find('.').unwrap_or(m.len()));
+                Some(format!("{}{rest}", names.get(id)?))
+            }).collect();
+            if !more.is_empty() {
+                ops.push(Op::Place { place: p.place, block: None, start: None, len: None, offset: None, mute: Some(p.mute.iter().cloned().chain(more).collect()) });
+            }
         }
         ops
     }
@@ -512,13 +554,15 @@ impl Project {
             }
             if before > 0.05 {
                 ops.push(Op::Place { place: p.place, block: None, start: None, len: Some(before), offset: None, mute: None });
-            } else if after <= 0.05 {
+            } else if after <= 0.05 || p.start == to {
                 ops.push(Op::Unplace { place: p.place });
             }
             if after > 0.05 {
                 let skipped = to.max(p.start) - p.start;
-                let place = if before > 0.05 { free } else { p.place };
-                free += (before > 0.05) as u32;
+                // one that starts right at the cut stays over the rest of another
+                let new = before > 0.05 || p.start == to;
+                let place = if new { free } else { p.place };
+                free += new as u32;
                 ops.push(Op::Place { place, block: Some(p.block), start: Some((p.end() - after + by).max(0.0)), len: Some(after), offset: Some(p.offset + skipped), mute: Some(p.mute.clone()) });
             }
         }

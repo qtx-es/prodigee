@@ -276,7 +276,7 @@ fn curve(slow: &Slow, kind: usize) -> f64 {
         11 => x * x * 2.0 - 1.0,
         12 => if x < 0.12 { 1.0 } else { -1.0 },
         13 => if x < 0.25 || (0.5..0.625).contains(&x) || (0.75..0.875).contains(&x) { 1.0 } else { -1.0 },
-        14 => if x < 0.5 { 1.0 } else if ((x * 16.0) as usize).is_multiple_of(2) { 1.0 } else { -1.0 },
+        14 => if x < 0.5 || ((x * 16.0) as usize).is_multiple_of(2) { 1.0 } else { -1.0 },
         _ => 1.0 - 2.0 * ((x * 4.0).fract() - x).abs(),
     }
 }

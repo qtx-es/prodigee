@@ -43,6 +43,21 @@ pub fn flat(c: &Clip) -> Vec<Note> {
     all.filter(|n| n.step < c.len - 0.001).map(|n| Note { len: n.len.min(c.len - n.step), ..n }).collect()
 }
 
+impl Clip {
+    /// Makes it in a track. Without the notes that no longer fit, which nobody hears.
+    pub fn ops_to_write(&self, id: &str) -> Vec<Op> {
+        let (notes, audio) = match &self.content {
+            Content::Notes(n) => (Some(n.iter().copied().filter(|n| n.step < self.inside()).collect()), None),
+            Content::Audio(a) => (None, Some(a.clone())),
+        };
+        let mut ops = vec![Op::Clip { id: id.into(), clip: self.clip, start: Some(self.start), len: Some(self.len), cycle: self.cycle, notes, audio }];
+        if self.name.is_some() || self.color.is_some() || self.mute {
+            ops.push(Op::Mark { id: id.into(), clip: self.clip, name: self.name.clone(), color: self.color, mute: Some(self.mute) });
+        }
+        ops
+    }
+}
+
 impl Project {
     /// `chosen`: which notes, in the order of the clip; all of them if there is none.
     pub fn ops_to_touch(&self, id: &str, clip: u32, chosen: &[usize], touch: Touch) -> Vec<Op> {
@@ -203,12 +218,7 @@ impl Project {
             }
             ops.push(Op::Track { id: new.clone(), name: m.name.clone(), color: m.color, groove: Some(m.groove) });
             for c in &m.clips {
-                let (notes, audio) = match c.content.clone() {
-                    Content::Notes(n) => (Some(n), None),
-                    Content::Audio(a) => (None, Some(a)),
-                };
-                ops.push(Op::Clip { id: new.clone(), clip: c.clip, start: Some(c.start), len: Some(c.len), cycle: c.cycle, notes, audio });
-                ops.push(Op::Mark { id: new.clone(), clip: c.clip, name: c.name.clone(), color: c.color, mute: Some(c.mute) });
+                ops.extend(c.ops_to_write(new));
             }
             ops.extend(m.lanes.iter().map(|(key, points)| Op::automate(new, key, points, None)));
         }
@@ -245,6 +255,7 @@ impl Project {
         // after the first ones
         let last = group.iter().filter_map(|m| self.modules.iter().position(|o| o.id == m.id)).max().unwrap_or(0);
         ops.extend(group.iter().enumerate().map(|(i, m)| Op::Move { id: names[&m.id].clone(), index: last + 1 + i }));
+        ops.extend(self.ops_to_duplicate_in_blocks(&names));
         ops
     }
 

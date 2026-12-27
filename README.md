@@ -34,6 +34,12 @@ What is not saved is kept aside every few seconds, and what is recorded, while i
 
 Next to the meter of the master, **load** says how much of its time the sound takes; over it with the mouse, which modules take the most. Those that are silent rest and take nothing, and a large song is shared among up to four cores.
 
+### Blocks
+
+A block is a part of the song that is written once and placed many times. **Blocks**, over the tracks, makes one, empty or from what is between the marks of the loop. While a block is open the tracks show what it has, and everything works as in the song: clips, automation, recording. Drag its end to change its length. **Song** goes back.
+
+In the song, a double click in that row places the chosen block. Dragged by its end it repeats, and by its start it begins later. Where two of them are, the last to start sounds, and the other one goes on after it. What the tracks have of their own goes over the blocks, and the tool **Mute** silences a track in one place only. With a right click a block is written in the tracks, to change it there.
+
 ### Recording notes
 
 Press Record (Ctrl/Cmd Enter) with no audio track armed and play: with the mouse, with the letters or with a MIDI keyboard. All the MIDI keyboards that are plugged in play in the chosen track, with their velocity and their pedal. Each note is written when its key goes up, over what the clip had or in a new one. With the loop on, it goes around and you can play over what you played before. It is a single step of undo.
@@ -66,7 +72,7 @@ In macOS the permission for the microphone is asked in the name of the terminal 
 
 ### Plugins
 
-**Add, Plugins** has those of the computer: CLAP, VST3, VST2, LV2 and LADSPA, instruments and effects. They are looked for when the program starts, in the usual folders (`~/.clap`, `~/.vst3`, `~/.vst`, `~/.lv2`, `~/.ladspa`, the same in `/usr/lib` and `/usr/local/lib`, and in `CLAP_PATH`, `VST3_PATH`, `VST_PATH`, `LV2_PATH` and `LADSPA_PATH`). Each file is opened in a process of its own, so one that breaks does not take the program with it; once in the song they run inside it, and there one that breaks can.
+**Add, Plugins** has those of the computer: CLAP, VST3, VST2, LV2 and LADSPA, instruments and effects. They are looked for when the program starts, in the usual folders (`~/.clap`, `~/.vst3`, `~/.vst`, `~/.lv2`, `~/.ladspa`, the same in `/usr/lib` and `/usr/local/lib`, and in `CLAP_PATH`, `VST3_PATH`, `VST_PATH`, `LV2_PATH` and `LADSPA_PATH`). Each file is opened in a process of its own, so one that breaks does not take the program with it.
 
 Those that give notes (arpeggiators, chords, sequencers) go before the chosen instrument. They are like any other module: with cables, automation, MIDI control and undo, and what they have inside is saved in the song. **Open window** shows their own window (it needs X11 or XWayland; without them, only CLAP plugins that can open a window in Wayland by themselves). Each plugin runs in a process of its own: if one breaks, its sound goes through as it came, the song goes on, and **Start again** in its module brings it back with what the song has of it. A song with a plugin that is not in the computer opens: the sound goes through it, and what it had is kept.
 
@@ -96,6 +102,12 @@ With a track chosen, an effect of **Add** goes into it already plugged in, and t
 | Echo | in time, clean or as an old tape |
 | Reverb | sixteen lines that feed each other through an orthogonal matrix with [diffusion inside](https://arxiv.org/abs/1912.08888), five spaces, a decay for the lows and another for the highs, freeze, shimmer and ducking |
 | Stereo | width, and the lows in the center |
+| Sweeper | a phaser of up to 40 stages, a flanger or a filter, moved by an LFO, by the level or by hits |
+| Quartet | four ways to make many out of one: chorus, old chips, partial by partial and grains |
+| Echo Machine | an echo to play with: diffusion, a filter inside the loop, and rolls |
+| Convolution Space | a place from its response: twelve that come with it, or any sample |
+| Amps and Cabinets | for guitar and bass, with their valves and a microphone that moves |
+| Vocoder, Pitch Corrector, Unison | the shape of a voice in another sound, a voice in tune, and up to sixteen copies |
 
 Those that work over a curve or a level have a screen where it is changed by hand, over the sound itself:
 
@@ -114,6 +126,21 @@ The big synthesizer. Its two oscillators choose between nine engines: wavetables
 **Preset**, in its head, has sounds to start from. **Sample** loads a WAV, which can also be dropped on the module; its pitch is found by itself, and Root corrects it. Presets do not touch the sample. It is saved inside the song.
 
 The **neural** engine is a small network (85 KB) that learned from recordings how the harmonics and the noise of an instrument change with the pitch, the velocity and the time. Shape and Spot move over a map of 12 instruments, and what is between them does not exist outside. It learned from sounds that end at 8 kHz: over that, it is a guess. `tools/neural/train.py` trains it again. The recordings are from [NSynth](https://magenta.tensorflow.org/datasets/nsynth) (Engel et al., 2017), by Google, under CC BY 4.0.
+
+### The other instruments
+
+| | |
+|---|---|
+| Analog Synth, Twin Filter Synth, Mono Bass | subtractive, from the simplest to one with 32 waves and two filters, and one voice made for basses |
+| Dual Layer Synth, Modular Synth | two synthesizers in one, that melt into each other, and one made of slots with its own matrix |
+| Graintable Synth, Operator Synth | tables of grains, and six operators that move each other as a matrix says |
+| Object Synth | things that are hit, plucked, rubbed or blown |
+| Modeled Piano, Electric Piano, Drawbar Organ | calculated, without samples |
+| Mallets, world and choir | the same, for what is hit, for instruments of many places and for voices |
+| Multi Sampler, Elastic Sampler, Loop Slicer | up to 128 samples over the keyboard, samples whose time and pitch are apart, and loops cut where their hits are |
+| Drum Computer, Drum Designer | a drum machine, and sixteen pads with sounds that are calculated or samples |
+
+Before an instrument go those that play it: Scales & Chords, Arpeggiator, Lanes, Note Echo, Chance, Note Tool, Step Sequencer, and for drums Drummer and Step Beat. **Write in the track**, in their panel, leaves in the clips the notes that they play. **Knobs** is a box of eight knobs and four buttons, each of which moves as many of other modules as needed.
 
 ### The desk
 
@@ -146,5 +173,7 @@ It has its panel, its cables, its place in the files and Claude knows how to use
 
     cargo test --workspace --no-default-features
     PRODIGEE_PLUGINS=folder cargo test -p prodigee-plugins --test real   # with real ones: folder/clap, vst3, vst, lv2, ladspa
+
+`PRODIGEE_CHANCE=20 cargo test --release -p prodigee-core --test chance` does things at random to songs, to files and to the engine for twenty times longer than usual, and says which seed fails.
 
 They play the engine, use the panel as a person would and hold a whole conversation with a pretend API: they need neither sound, nor screen, nor credentials. `PRODIGEE_SHOTS=dir` leaves pictures of the panel in `dir`.

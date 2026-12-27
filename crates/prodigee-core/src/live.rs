@@ -547,6 +547,7 @@ impl Controller {
     /// What was recorded until now, when the audio thread is not going to answer
     /// any more. It leaves the controller useless.
     pub fn cut(&mut self) -> Option<Recorded> {
+        self.hear_hits();
         let recording = self.recording.take()?;
         recording.stop.store(true, Relaxed);
         Some(self.made(recording))

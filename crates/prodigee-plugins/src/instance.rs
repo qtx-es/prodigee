@@ -242,7 +242,7 @@ impl Maker for Card {
             return Box::new(Nothing(effect));
         }
         match at_home(|| card.instance(module, sr, live)) {
-            Ok(instance) => Box::new(Handle { instance: Some(instance), params: card.params, effect, sidechain: card.found.inputs.len() > 1, on: card.params.iter().position(|p| p.key == "on").filter(|_| card.found.player), was: false, playing: false, down: [false; 128] }),
+            Ok(instance) => Box::new(Handle { instance: Some(instance), params: card.params, effect, sidechain: card.found.inputs.len() > 1, on: card.params.iter().position(|p| p.key == "on").filter(|_| card.found.player), was: false, playing: false, down: [false; 128], missed: false }),
             Err(e) => {
                 problem(format!("{} does not start: {e}", card.found.name));
                 if !live {
@@ -305,6 +305,8 @@ struct Handle {
     was: bool,
     playing: bool,
     down: [bool; 128],
+    /// Some of what it was sent did not arrive: it could be the end of a note.
+    missed: bool,
 }
 
 impl Drop for Handle {
@@ -322,10 +324,10 @@ impl Handle {
     fn block(&mut self, cx: &Context, p: &[f64], inputs: Option<&Inputs>, outs: &mut [Signal], out: Option<&mut Vec<NoteEvent>>) -> bool {
         let Some(instance) = &self.instance else { return false };
         // it is reading something: a moment of silence, never waiting
-        let Ok(mut side) = instance.gate.try_lock() else { return false };
-        if !side.running {
+        let Some(mut side) = instance.gate.try_lock().ok().filter(|s| s.running) else {
+            self.missed |= !cx.notes.is_empty();
             return false;
-        }
+        };
         let side = &mut *side;
         side.changes.clear();
         // in these two its window and its sound are different things, and the
@@ -350,6 +352,9 @@ impl Handle {
             }
         }
         side.events.clear();
+        if std::mem::take(&mut self.missed) {
+            side.events.extend((0..128).map(|p| (0, What::Off(p))));
+        }
         let wheels = [(cx.bend / 2.0).clamp(-1.0, 1.0), cx.wheel, cx.pressure];
         for (i, (now, old)) in wheels.into_iter().zip(&mut side.wheels).enumerate() {
             if now != *old {

@@ -225,7 +225,12 @@ mod port {
     pub fn refresh(open: &mut Vec<Open>, sink: &Sink, teller: &super::Teller, clock: &super::Clock) {
         let Ok(input) = MidiInput::new("prodigee") else { return };
         let ports: Vec<_> = input.ports().into_iter().filter_map(|p| Some((input.port_name(&p).ok()?, p))).collect();
+        let had = open.len();
         open.retain(|o| ports.iter().any(|(_, p)| p.id() == o.id));
+        if open.len() < had && let Ok(mut sink) = sink.lock() && let Some(sink) = sink.as_mut() {
+            // nobody will let go of the keys that it had down
+            let _ = sink.push([0xb0, 123, 0]);
+        }
         for (name, port) in ports {
             // the one of the system that only passes things through
             if name.contains("Midi Through") || open.iter().any(|o| o.id == port.id()) {

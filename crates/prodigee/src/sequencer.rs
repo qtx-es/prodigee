@@ -709,7 +709,7 @@ impl Sequencer {
             let this = self.place == Some(p.place);
             let color = if project.blocks_off { Color32::from_gray(62) } else { paint(b.paint()) };
             painter.rect_filled(rect, 3.0, shade(color, if this { 1.25 } else { 0.95 }));
-            let mut turn = p.start - p.offset + b.len;
+            let mut turn = p.start - p.offset % b.len + b.len;
             while turn < p.end() - 0.01 {
                 if turn > p.start {
                     painter.vline(x_of(turn), rect.y_range(), Stroke::new(1.0, Color32::from_black_alpha(130)));

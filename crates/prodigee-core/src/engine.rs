@@ -527,17 +527,20 @@ impl Node {
             for clip in clips.iter().filter(|c| c.start - EARLY < span.to && c.start + c.len + EARLY > span.from) {
                 let Sound::Notes(notes) = &clip.sound else { continue };
                 for (which, note) in notes.iter().enumerate() {
-                    let late = if note.step as u32 % 2 == 1 { swing } else { 0.0 };
-                    let first = clip.start + note.step as f64 + late + groove.late as f64;
+                    let first = clip.start + note.step as f64 + groove.late as f64;
                     let (turn, turns) = match clip.cycle {
                         Some(cycle) if note.step as f64 >= cycle => continue,
-                        Some(cycle) => (((span.from - first) / cycle - if groove.loose > 0.0 { 0.25 / cycle } else { 0.0 }).floor().max(0.0), if groove.loose > 0.0 { 3 } else { 2 }),
+                        Some(cycle) => (((span.from - first - swing - if groove.loose > 0.0 { 0.25 } else { 0.0 }) / cycle).floor().max(0.0), 3 + (swing / cycle) as usize),
                         None => (0.0, 1),
                     };
                     for k in 0..turns {
                         // always the same number for the same note, whatever the
                         // block: so it sounds exactly once
                         let sure = first + (turn + k as f64) * clip.cycle.unwrap_or(0.0);
+                        // the swing is of the song, wherever the clip starts
+                        let odd = (sure - groove.late as f64 + 1e-3).floor().rem_euclid(2.0) == 1.0;
+                        let late = if odd { swing } else { 0.0 };
+                        let sure = sure + late;
                         let mut time = sure;
                         let mut vel = note.vel as f64;
                         if groove.loose > 0.0 {
@@ -1149,6 +1152,10 @@ pub struct Engine {
     source: Option<Consumer<Heard>>,
     /// It has enough stored not to run out at once.
     primed: bool,
+    /// Samples since the sound card asked for more, and the most that it asked
+    /// for at once.
+    since: usize,
+    most: usize,
     input: Signal,
     click: Click,
     glide: f64,
@@ -1197,6 +1204,8 @@ impl Engine {
             ticks: Delay::new(1 << 14),
             source: None,
             primed: false,
+            since: 0,
+            most: 0,
             input: SILENCE,
             click: Click { level: 0.0, count: 1.0, freq: 0.0, t: 0.0, out: [0.0; BLOCK] },
             glide: pole(0.01, sr / BLOCK as f64),
@@ -1398,6 +1407,8 @@ impl Engine {
                     self.playing = true;
                     self.wait = wait;
                 }
+                // the panel only knows more or less where it was
+                self.turn = self.playing.then_some(self.step);
                 return Some(std::mem::replace(&mut self.sinks, sinks)).filter(|s| s.capacity() > 0).map(Garbage::Sinks);
             }
             Message::PunchOut => return self.end_recording(),
@@ -1424,7 +1435,7 @@ impl Engine {
             }
             Message::Preview { node, pitch } => {
                 if let Some(node) = self.plan.nodes.get_mut(node) {
-                    if let Some((old, ..)) = node.preview {
+                    if let Some((old, ..)) = node.preview.filter(|_| node.held.len() < node.held.capacity()) {
                         // let go of the last one in the next block
                         node.held.push(Held { pitch: old, until: f64::NEG_INFINITY });
                     }
@@ -1449,8 +1460,14 @@ impl Engine {
     }
 
     /// The sound card asks for more, at `now`; `late` is what it takes until it
-    /// is heard. Only to follow others.
+    /// is heard. To follow others, and to know how much of the input has to wait.
     pub fn wake(&mut self, now: f64, late: f64) {
+        if self.since > self.most {
+            self.most = self.since.min(8192);
+            // what waits is little for so many: better a hole now than later
+            self.primed &= self.recording;
+        }
+        self.since = 0;
         let made = self.made() - self.spare as f64 / self.sr;
         if let Some(f) = &mut self.follow {
             f.wake(now, made, late);
@@ -1488,12 +1505,13 @@ impl Engine {
         self.input = SILENCE;
         let Some(source) = &mut self.source else { return };
         let ready = source.slots();
-        self.primed = if self.primed { ready >= BLOCK } else { ready >= CUSHION };
+        let cushion = CUSHION.max(self.most + self.most / 2);
+        self.primed = if self.primed { ready >= BLOCK } else { ready >= cushion };
         if !self.primed {
             return;
         }
         // the input runs faster, or it was late and now it comes all together
-        for _ in 0..if ready > CUSHION * 6 { ready - CUSHION } else { 0 } {
+        for _ in 0..if ready > (cushion * 3).clamp(CUSHION * 6, 15_000) { ready - cushion } else { 0 } {
             let _ = source.pop();
         }
         for (l, r) in self.input.l.iter_mut().zip(&mut self.input.r) {
@@ -1634,6 +1652,7 @@ impl Engine {
             self.write_down(turned);
         }
         self.frame += BLOCK as u64;
+        self.since += BLOCK;
         self.busy += (start.elapsed().as_secs_f64() * self.sr / BLOCK as f64 - self.busy) * 0.003;
     }
 
