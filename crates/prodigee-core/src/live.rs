@@ -620,6 +620,13 @@ impl Controller {
         if l.on && step < l.start && self.step() >= l.start { step + l.end - l.start } else { step.max(0.0) }
     }
 
+    /// What each module takes of a core, from 0 to 1, the heaviest first.
+    pub fn costs(&self) -> Vec<(&str, f32)> {
+        let mut costs: Vec<_> = self.meters.iter().map(|(id, m)| (id.as_str(), m.cost())).collect();
+        costs.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(b.0)));
+        costs
+    }
+
     pub fn level(&self, module: &str) -> f32 {
         self.meters.get(module).map_or(0.0, |m| m.peak())
     }

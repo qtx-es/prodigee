@@ -4,6 +4,7 @@ use crate::desk::Desk;
 use crate::hand::Hand;
 use crate::keys::{self, Chooser, Do, Keys};
 use crate::midi::Midi;
+use prodigee_core::songs::SONGS;
 use crate::safe::{self, Left, Live, Safe};
 use crate::piano::{self, Piano};
 use crate::rack::{Action, Rack};
@@ -1057,6 +1058,15 @@ impl App {
                         }
                     }
                 });
+                ui.menu_button("Demo songs", |ui| {
+                    for song in SONGS {
+                        if ui.button(song.name).on_hover_text(song.about).clicked() && self.can_leave() {
+                            let (project, takes) = (song.make)();
+                            self.replace(project, takes, None);
+                            self.notice = Some(format!("{}: press space", song.name));
+                        }
+                    }
+                });
                 if ui.button("Open…").clicked() {
                     self.open();
                 }
@@ -1211,6 +1221,15 @@ impl App {
             ui.separator();
             let (rect, _) = ui.allocate_exact_size(vec2(120.0, 10.0), Sense::hover());
             meter(ui, rect, self.audio.controller.level(OUT));
+            let load = |x: f32| format!("{:.0} %", x * 100.0);
+            let costs = self.audio.controller.costs();
+            let all: f32 = costs.iter().map(|c| c.1).sum();
+            ui.label(RichText::new(format!("load {}", load(all))).color(if all > 0.7 { LIT } else { DIM })).on_hover_ui(|ui| {
+                ui.label("What the sound takes of the time that it has. Near 100 % it breaks up. The heaviest:");
+                for (id, cost) in costs.iter().take(8).filter(|c| c.1 >= 0.005) {
+                    ui.label(format!("{id}: {}", load(*cost)));
+                }
+            });
             let name = self.path.as_ref().and_then(|p| p.file_stem()).map_or("untitled".into(), |n| n.to_string_lossy());
             ui.label(RichText::new(format!("{name}{}", if self.document.dirty { " •" } else { "" })).color(DIM));
         });

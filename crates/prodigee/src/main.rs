@@ -1,18 +1,26 @@
 use prodigee::app::{App, load};
 use prodigee_core::take::Takes;
-use prodigee_core::{demo, project::Project};
+use prodigee_core::{demo, project::Project, songs::SONGS};
 use std::path::PathBuf;
 
 const HELP: &str = "prodigee                             opens the demo
 prodigee song.prodigee                opens a project
 prodigee --render song.prodigee out.wav [bars]
                                       writes a WAV of the song, without a window or a sound card
-prodigee --render-demo out.wav [bars]
+prodigee --demo name                 opens one of the demo songs: neon or lanterns
+prodigee --render-demo out.wav [bars] [name]
 prodigee --look format file           tells what is in a plugin: clap, vst3, vst2, lv2 or ladspa";
 
 fn render(project: &Project, takes: &Takes, out: &str, bars: Option<&String>) -> Result<(), String> {
     let bars = bars.map(|b| b.parse().ok().filter(|b| (0.25..=5000.0).contains(b)).ok_or(format!("`{b}` is not a number of bars from 0.25 to 5000"))).transpose()?;
     prodigee::app::export(project, takes, out.as_ref(), bars)
+}
+
+/// By any part of its name.
+fn demo_song(name: &str) -> Result<(Project, Takes), String> {
+    let song = SONGS.iter().find(|s| s.name.to_lowercase().contains(&name.to_lowercase()));
+    let names = || SONGS.iter().map(|s| s.name).collect::<Vec<_>>().join(", ");
+    song.map(|s| (s.make)()).ok_or_else(|| format!("There is no `{name}` among the demo songs: {}", names()))
 }
 
 fn main() -> Result<(), String> {
@@ -41,7 +49,17 @@ fn main() -> Result<(), String> {
             let (project, takes) = load(song.as_ref())?;
             return render(&project, &takes, out, args.get(3));
         },
-        ["--render-demo", out, ..] => return render(&demo::project(), &Takes::new(), out, args.get(2)),
+        ["--render-demo", out] => return render(&demo::project(), &Takes::new(), out, None),
+        ["--render-demo", out, name] if name.parse::<f32>().is_err() => {
+            let (project, takes) = demo_song(name)?;
+            return render(&project, &takes, out, None);
+        }
+        ["--render-demo", out, _] => return render(&demo::project(), &Takes::new(), out, args.get(2)),
+        ["--render-demo", out, _, name] => {
+            let (project, takes) = demo_song(name)?;
+            return render(&project, &takes, out, args.get(2));
+        }
+        ["--demo", name] => (demo_song(name)?, None),
         [] => ((demo::project(), Takes::new()), None),
         [song] if !song.starts_with('-') => (load(song.as_ref())?, Some(PathBuf::from(song))),
         _ => return Err(format!("I do not understand that.\n{HELP}")),

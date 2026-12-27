@@ -17,6 +17,7 @@ pub mod ops;
 pub mod perform;
 pub mod project;
 pub mod smf;
+pub mod songs;
 pub mod stretch;
 pub mod surround;
 pub mod take;

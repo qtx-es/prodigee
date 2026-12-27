@@ -6,6 +6,8 @@
 - [x] 64 bits in every signal, coefficient and knob
 - [x] Latency made up for in the whole rack
 - [x] Surround and immersive sound: beds up to 7.1.4, objects, binaural monitor, ADM BWF
+- [x] Modules that are silent rest, and each one says what it costs
+- [ ] More than one core for a song: today all of it goes in the thread of the audio
 
 ## Instruments
 - [x] Classic two-oscillator synth with FM, ring and linked filters (`twin`)
@@ -59,6 +61,7 @@
 ## Song
 - [x] What is not saved is kept aside, and offered if the program ended without warning
 - [x] The same for a recording that has not ended yet
+- [x] Two demo songs: Neon weather and Seven lanterns (`src/songs`)
 
 ## Rack
 - [x] Fold, name and copy modules; patches in files

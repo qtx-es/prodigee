@@ -1581,3 +1581,17 @@ fn a_recording_that_did_not_end_comes_back() {
     eframe::App::on_exit(h.state_mut());
     std::fs::remove_dir(&root).unwrap();
 }
+
+/// The songs that come with the program open from the menu and play.
+#[test]
+fn the_demo_songs_open() {
+    let mut h = open(demo::project(), MockHttpClient::new());
+    h.get_by_label("File").click();
+    h.run_steps(2);
+    h.get_by_label_contains("Demo songs").click();
+    h.run_steps(3);
+    h.get_by_label("Seven lanterns").click();
+    h.run_steps(3);
+    assert!(h.state().project().module("flute").is_some());
+    assert!(h.get_all_by_label_contains("load ").count() > 0);
+}

@@ -4,7 +4,7 @@
 //! thread; when it arrives, the modules that were already sounding move into it
 //! with their voices and echoes. Nothing here allocates while it plays.
 
-use crate::catalog::{Param, SignalKind, Track};
+use crate::catalog::{Param, SignalKind, Spec, Track};
 use crate::dsp::{Delay, pole};
 use crate::modules::channel::{self, OUTS, SENDS, SOURCE};
 use crate::modules::output;
@@ -15,6 +15,7 @@ use crate::follow::{Follow, Turn};
 use rtrb::{Consumer, Producer};
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, OnceLock};
+use std::time::Instant;
 
 pub const BLOCK: usize = 64;
 /// Notes that can start in a block; those that end have as much room again.
@@ -195,6 +196,7 @@ impl<'a> Inputs<'a> {
 pub struct Gauge {
     peak: AtomicU32,
     reduction: AtomicU32,
+    cost: AtomicU32,
     /// Its last sound, only if somebody asked for it.
     scope: OnceLock<Scope>,
     at: AtomicUsize,
@@ -231,6 +233,10 @@ impl Gauge {
     }
     pub fn reduction(&self) -> f32 {
         f32::from_bits(self.reduction.load(Relaxed))
+    }
+    /// How much of a core it takes, from 0 to 1, on average.
+    pub fn cost(&self) -> f32 {
+        f32::from_bits(self.cost.load(Relaxed))
     }
     /// The last `SEEN` samples, both sides together. The first time there is
     /// only silence.
@@ -336,6 +342,76 @@ impl Lane {
     }
 }
 
+/// A module that has nothing to do does not work: when neither what comes in
+/// nor what goes out has sounded for a while, it is left alone until something
+/// comes. It is how a large song fits in a small computer.
+struct Rest {
+    /// Blocks of silence after which nothing can be left inside; 0 is never.
+    after: u32,
+    still: u32,
+    /// While this knob is over this it goes on: it has an echo, or its own noise.
+    unless: Option<(usize, f64)>,
+    /// Which of its inputs are sound.
+    sound: u64,
+}
+
+impl Rest {
+    fn new(spec: &Spec, sr: f64) -> Rest {
+        let seconds = match spec.kind {
+            // its response can start with seconds of nothing
+            "space" => 8.0,
+            "amp" | "tape" | "heat" | "reverb" | "vocoder" | "unison" | "limiter" | "saturator" | "drive" | "filter" | "modulation" | "multiband" | "deesser" | "comp" | "gate" | "transient" | "channel" | "equalizer" | "eq" | "stereo" => 3.0,
+            "synth" | "twin" | "modular" | "graintable" | "bassline" | "layers" | "piano" | "mallets" | "world" | "choir" | "sampler" | "pads" | "prism" | "drums" => 2.0,
+            _ => 0.0,
+        };
+        let knob = match spec.kind {
+            "bassline" => Some(("delay", 0.0)),
+            "layers" | "mallets" | "world" | "choir" => Some(("echo", 0.0)),
+            "tape" => Some(("hiss", -89.5)),
+            _ => None,
+        };
+        let after = (seconds * sr / BLOCK as f64) as u32;
+        Rest {
+            after,
+            // a new one has nothing inside, but its knobs have to reach their place
+            still: after.saturating_sub((0.5 * sr / BLOCK as f64) as u32),
+            unless: knob.and_then(|(key, over)| Some((spec.params.iter().position(|p| p.key == key)?, over))),
+            sound: spec.inputs.iter().enumerate().filter(|(_, p)| p.signal == SignalKind::Audio).fold(0, |all, (i, _)| all | 1 << i),
+        }
+    }
+
+    fn sleeps(&mut self, p: &[f64], notes: &[NoteEvent], down: &[bool; 128], inputs: &Inputs) -> bool {
+        // it is only looked at when it has been silent
+        if self.after == 0 || self.still == 0 {
+            return false;
+        }
+        let busy = !notes.is_empty()
+            || self.unless.is_some_and(|(knob, over)| p[knob] > over)
+            || (0..inputs.ports()).any(|i| self.sound >> i & 1 == 1 && inputs.get(i).is_some_and(|s| !silent(s)))
+            || inputs.channels().any(|(outs, _)| !silent(outs[0]))
+            || down.contains(&true);
+        if busy {
+            self.still = 0;
+        }
+        self.still >= self.after
+    }
+
+    fn after(&mut self, outs: &mut [Signal]) {
+        if self.after == 0 {
+            return;
+        }
+        self.still = if outs.iter().all(silent) { self.still + 1 } else { 0 };
+        if self.still == self.after {
+            outs.fill_with(|| SILENCE);
+        }
+    }
+}
+
+/// 180 dB under the top.
+fn silent(s: &Signal) -> bool {
+    s.l.iter().chain(&s.r).all(|x| x.abs() < 1e-9)
+}
+
 struct Node {
     id: String,
     kind: &'static str,
@@ -381,6 +457,7 @@ struct Node {
     /// Keys that were pressed or let go since the last block.
     keys: Vec<(u8, f64)>,
     outs: Vec<Signal>,
+    rest: Rest,
     /// The output that represents it in meters and measurements.
     main: usize,
     meter: Meter,
@@ -604,6 +681,7 @@ impl Plan {
                     notes: Vec::with_capacity(if spec.track == Track::Notes || spec.player() { 5 * MAX_EVENTS } else { 0 }),
                     preview: None,
                     keys: Vec::with_capacity(MAX_HELD),
+                    rest: Rest::new(spec, sr),
                     outs: (0..spec.outputs.len() + spec.buses).map(|_| SILENCE).collect(),
                     main: if module.id == OUT { spec.outputs.len() } else { 0 },
                     meter: meter(&module.id),
@@ -1086,6 +1164,7 @@ impl Engine {
                     if let Some(old) = self.plan.nodes.iter_mut().find(|n| n.id == new.id && n.kind == new.kind) {
                         if !old.proc.gone() {
                             std::mem::swap(&mut new.proc, &mut old.proc);
+                            new.rest.still = old.rest.still;
                         }
                         std::mem::swap(&mut new.smooth, &mut old.smooth);
                         std::mem::swap(&mut new.outs, &mut old.outs);
@@ -1411,7 +1490,16 @@ impl Engine {
                 }
             }
             let inputs = Inputs { before, after, wires: &node.wires, channels: &node.channels, late: &node.late, me: i };
-            node.proc.process(&cx, &node.smooth, &inputs, &mut node.outs);
+            let mut cost = 0.0;
+            if !node.rest.sleeps(&node.smooth, &node.notes, &node.down, &inputs) {
+                let start = Instant::now();
+                node.proc.process(&cx, &node.smooth, &inputs, &mut node.outs);
+                cost = start.elapsed().as_secs_f64() * self.sr / BLOCK as f64;
+                node.rest.after(&mut node.outs);
+            }
+            // half a second, more or less
+            let known = node.meter.cost() as f64;
+            node.meter.cost.store(((known + (cost - known) * 0.003) as f32).to_bits(), Relaxed);
             if let Some(out) = &mut self.midi_out {
                 node.proc.send(&cx, &node.smooth, &mut |at, message| {
                     let _ = out.push((self.frame + at as u64, message));
@@ -1526,6 +1614,11 @@ impl Engine {
     /// What a module played in the last block.
     pub fn notes(&self, id: &str) -> &[NoteEvent] {
         self.plan.nodes.iter().find(|n| n.id == id).map_or(&[], |n| &n.notes)
+    }
+
+    /// What each module takes of a core, from 0 to 1.
+    pub fn costs(&self) -> impl Iterator<Item = (&str, f32)> {
+        self.plan.nodes.iter().map(|n| (n.id.as_str(), n.meter.cost()))
     }
 
     /// For rendering without a sound card: one block of every module, and the

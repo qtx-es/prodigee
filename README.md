@@ -3,6 +3,7 @@
 A rack of synthesizers, drums and effects in the spirit of Reason, with one sequencer for the whole song, a classic mixing desk, audio recording, surround up to 7.1.4 and the plugins of Linux. Claude sits at it: you ask for a sound, an arrangement or a better mix, and it moves the same knobs and plugs the same cables as you. Native, in Rust: its sounds are computed, and Prism can also play your samples.
 
     cargo run --release                          # opens the demo: press space
+    cargo run --release -- --demo neon           # or lanterns: whole songs, also in File > Demo songs
     cargo run --release -- song.prodigee
     cargo run --release -- --render song.prodigee out.wav   # the whole song, without a window or a sound card
 
@@ -30,6 +31,8 @@ For Claude: `ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platf
 All of these can be changed in **File > Keys of the commands**, and are kept in `~/.config/prodigee/keys.json`.
 
 What is not saved is kept aside every few seconds, and what is recorded, while it sounds. If the program or the computer stops without warning, the next time it offers to bring the song back. It is in `~/.local/state/prodigee/unsaved`, and it is removed when the song is saved.
+
+Next to the meter of the master, **load** says how much of its time the sound takes; over it with the mouse, which modules take the most. Those that are silent rest and take nothing.
 
 ### Recording notes
 

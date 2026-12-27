@@ -1,5 +1,5 @@
 use prodigee_core::analysis::{listen, measure, render};
-use prodigee_core::engine::{Engine, Plan};
+use prodigee_core::engine::{Engine, Message, Plan};
 use prodigee_core::catalog::{self, CATALOG, Param, SignalKind, Spec, Track};
 use prodigee_core::document::Document;
 use prodigee_core::ops::Op;
@@ -1031,4 +1031,34 @@ fn a_channel_is_recorded_while_it_plays() {
     let late = (all.delay * 48000.0).round() as usize;
     assert!((1000..88000).any(|i| mix.left[late + i].abs() > 0.01));
     assert!((0..88000).all(|i| (mix.left[late + i] as f64 - c[0][i]).abs() < top * 1e-3));
+}
+
+/// A module that has nothing to do does not work, and wakes up as if it had.
+#[test]
+fn what_is_silent_rests() {
+    let ops = serde_json::json!([
+        {"op": "add", "kind": "drums", "id": "s"}, {"op": "add", "kind": "amp", "id": "a"}, {"op": "add", "kind": "space", "id": "r"},
+        {"op": "add", "kind": "channel", "id": "c"},
+        {"op": "clip", "id": "s", "clip": 1, "start": 0, "len": 256, "notes": [{"step": 8, "pitch": 36, "len": 2}, {"step": 192, "pitch": 36, "len": 2}]},
+        {"op": "connect", "from": "s.out", "to": "a.in"}, {"op": "connect", "from": "a.out", "to": "r.in"}, {"op": "connect", "from": "r.out", "to": "c.in"}
+    ]);
+    let mut p = Project::default();
+    p.apply(&serde_json::from_value::<Vec<Op>>(ops).unwrap()).unwrap();
+    let mut engine = Engine::new(Box::new(Plan::new(&p, &Takes::new(), 48000.0, |_| Default::default())), 48000.0);
+    let _ = engine.handle(Message::Play);
+    // 192 steps are 24 s at 120
+    let run = |engine: &mut Engine, seconds: f64| -> f64 {
+        let mut top = 0f64;
+        for _ in 0..(seconds * 750.0) as usize {
+            engine.step_block(|id, s| if id == "out" { top = s.l.iter().fold(top, |m, x| m.max(x.abs())) });
+        }
+        top
+    };
+    let first = run(&mut engine, 2.0);
+    run(&mut engine, 20.0);
+    let resting: Vec<_> = engine.costs().filter(|c| c.1 < 1e-5).map(|c| c.0.to_string()).collect();
+    assert!(["s", "a", "r", "c"].iter().all(|id| resting.iter().any(|r| r == id)), "{resting:?}");
+    run(&mut engine, 1.9);
+    let second = run(&mut engine, 2.1);
+    assert!(first > 0.01 && (second / first - 1.0).abs() < 0.02, "{first} {second}");
 }
