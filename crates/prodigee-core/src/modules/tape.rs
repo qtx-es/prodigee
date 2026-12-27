@@ -35,7 +35,7 @@ pub static SPEC: Spec = Spec {
     buses: 0,
     presets: PRESETS,
     sampler: false,
-    latency: LATE,
+    latency: |_| LATE,
     build: |sr| {
         Langevin::get();
         Box::new(Tape {

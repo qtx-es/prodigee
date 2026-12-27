@@ -1,6 +1,6 @@
 use crate::catalog::{Place, Preset, Spec, Track, audio, choice, lin, log};
 use crate::dsp::{Biquad, BiquadState, Dry, db, pole, to_db};
-use crate::engine::{BLOCK, Context, Inputs, Processor, Signal};
+use crate::engine::{BLOCK, Context, Inputs, Processor, SAID, Signal};
 
 crate::params! {
     style: choice("Style", "Compressor", &["clean", "glue", "opto", "fet"], 0),
@@ -33,8 +33,8 @@ pub static SPEC: Spec = Spec {
     buses: 0,
     presets: PRESETS,
     sampler: false,
-    latency: AHEAD,
-    build: |_| Box::new(Comp { style: 9, dry: Dry::new(AHEAD), key: [[0.0; 2]; 128], at: 0, cut: Default::default(), power: [0.0; 2], held: [0.0; 2], slow: [0.0; 2], down: [0.0; 2] }),
+    latency: |_| AHEAD,
+    build: |_| Box::new(Comp { style: 9, dry: Dry::new(AHEAD), key: [[0.0; 2]; 128], at: 0, cut: Default::default(), power: [0.0; 2], held: [0.0; 2], slow: [0.0; 2], down: [0.0; 2], heard: -120.0, listening: false }),
 };
 
 const PRESETS: &[Preset] = &[
@@ -47,6 +47,17 @@ const PRESETS: &[Preset] = &[
     Preset { name: "Master, gentle", group: "Groups", params: "style=clean threshold=-14 ratio=1.5 knee=18 attack=0.03 release=0.3 auto=on key_cut=80 makeup=1" },
     Preset { name: "Catch peaks", group: "Groups", params: "threshold=-8 ratio=10 knee=2 attack=0.0003 release=0.06 ahead=1" },
 ];
+
+/// Decibels that come out of a level that stays, for drawing it.
+pub fn curve(values: &[f32], level: f32) -> f32 {
+    let g = |i: P| values[i as usize];
+    let (threshold, knee, ratio) = (g(P::threshold), g(P::knee).max(0.01), g(P::ratio));
+    let over = level - threshold;
+    let over = if over <= -knee / 2.0 { 0.0 } else if over < knee / 2.0 { (over + knee / 2.0).powi(2) / (2.0 * knee) } else { over };
+    let wet = level - (over * (1.0 - 1.0 / ratio)).min(g(P::range)) + g(P::makeup);
+    let mix = g(P::mix);
+    to_db(10f32.powf(level / 20.0) * (1.0 - mix) + 10f32.powf(wet / 20.0) * mix)
+}
 
 struct Comp {
     style: usize,
@@ -61,6 +72,9 @@ struct Comp {
     held: [f32; 2],
     slow: [f32; 2],
     down: [f32; 2],
+    /// How loud what it listens to is, in dB.
+    heard: f32,
+    listening: bool,
 }
 
 impl Processor for Comp {
@@ -85,6 +99,7 @@ impl Processor for Comp {
         let (l, r) = inputs.audio(0);
         let key = inputs.audio(if inputs.get(1).is_some() { 1 } else { 0 });
         let out = &mut out[0];
+        self.heard -= 60.0 * BLOCK as f32 / cx.sr;
         for i in 0..BLOCK {
             let mut k = [key.0[i], key.1[i]];
             if cutting {
@@ -99,6 +114,7 @@ impl Processor for Comp {
                 level[c] = if style == 1 || style == 2 { to_db((2.0 * self.power[c]).max(0.0).sqrt()) } else { to_db(k[c].abs()) };
             }
             let both = level[0].max(level[1]);
+            self.heard = self.heard.max(both);
             let x = self.dry.tick(l[i], r[i]);
             let mut y = x;
             for c in 0..2 {
@@ -124,12 +140,20 @@ impl Processor for Comp {
                 }
                 y[c] = x[c] + (wet * makeup - x[c]) * mix;
             }
-            (out.l[i], out.r[i]) = (y[0], y[1]);
+            [out.l[i], out.r[i]] = if self.listening { k } else { y };
         }
     }
 
     fn reduction(&self) -> f32 {
         self.down[0].max(self.down[1])
+    }
+
+    fn tell(&self, said: &mut [f32; SAID]) {
+        said[0] = self.heard;
+    }
+
+    fn listen(&mut self, part: usize) {
+        self.listening = part > 0;
     }
 }
 

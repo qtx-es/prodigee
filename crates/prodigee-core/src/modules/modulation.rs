@@ -28,7 +28,7 @@ pub static SPEC: Spec = Spec {
     buses: 0,
     presets: PRESETS,
     sampler: false,
-    latency: 0,
+    latency: |_| 0,
     build: |sr| Box::new(Modulation { lines: [(); 2].map(|_| Delay::new((sr * 0.05) as usize)), turn: 0.0, fast: 0.0, pass: [[0.0; 12]; 2], back: [0.0; 2], cut: Default::default() }),
 };
 

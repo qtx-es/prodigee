@@ -427,7 +427,7 @@ fn the_description_for_the_ai_is_complete() {
     let text = catalog::describe();
     for s in CATALOG {
         assert!(text.contains(&format!("## {}\n", s.kind)));
-        assert!(s.params.iter().all(|p| text.contains(p.key)));
+        assert!(s.params.iter().filter(|p| s.kind != "equalizer" || !p.group.starts_with("Band")).all(|p| text.contains(p.key)));
     }
 }
 

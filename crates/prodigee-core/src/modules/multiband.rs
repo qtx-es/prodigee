@@ -1,6 +1,6 @@
 use crate::catalog::{Place, Preset, Spec, Track, audio, lin, log};
-use crate::dsp::{Svf, SvfCoef, db, pole, to_db};
-use crate::engine::{BLOCK, Context, Inputs, Processor, Signal};
+use crate::dsp::{Split, db, pole, to_db};
+use crate::engine::{BLOCK, Context, Inputs, Processor, SAID, Signal};
 
 crate::params! {
     low_freq: log("Low to mid", "Bands", 40.0, 800.0, 160.0, "Hz"),
@@ -36,7 +36,7 @@ pub static SPEC: Spec = Spec {
     buses: 0,
     presets: PRESETS,
     sampler: false,
-    latency: 0,
+    latency: |_| 0,
     build: |_| Box::new(Multi::default()),
 };
 
@@ -49,20 +49,20 @@ const PRESETS: &[Preset] = &[
 
 #[derive(Default)]
 struct Multi {
-    /// For each side: two for the lows, two for the rest, one that turns the
-    /// lows as the other crossover does, and the same for mids and highs.
-    split: [[Svf; 9]; 2],
+    split: Split,
     level: [f32; 3],
     /// In dB, for each band: over 0 it lifts.
     gain: [f32; 3],
     down: f32,
+    /// Decibels that go in, for the screen.
+    heard: [f32; 3],
+    listening: usize,
 }
 
 impl Processor for Multi {
     fn process(&mut self, cx: &Context, p: &[f32], inputs: &Inputs, out: &mut [Signal]) {
-        const FLAT: f32 = std::f32::consts::FRAC_1_SQRT_2;
         let g = |i: P| p[i as usize];
-        let [a, b] = [P::low_freq, P::high_freq].map(|f| SvfCoef::new(g(f), FLAT, cx.sr));
+        let at = Split::at(g(P::low_freq), g(P::high_freq), cx.sr);
         let bands = [P::low_threshold, P::mid_threshold, P::high_threshold].map(|first| {
             let at = first as usize;
             (p[at], 1.0 - 1.0 / p[at + 1], p[at + 2], p[at + 3])
@@ -74,21 +74,7 @@ impl Processor for Multi {
         let (l, r) = inputs.audio(0);
         let out = &mut out[0];
         for i in 0..BLOCK {
-            let mut parts = [[0.0; 2]; 3];
-            for (c, x) in [l[i], r[i]].into_iter().enumerate() {
-                let s = &mut self.split[c];
-                // two in a row on each side: added, they only turn the phase
-                let first = s[0].tick(x, &a).0;
-                let low = s[1].tick(first, &a).0;
-                let first = s[2].tick(x, &a).2;
-                let rest = s[3].tick(first, &a).2;
-                let first = s[4].tick(rest, &b).0;
-                parts[1][c] = s[5].tick(first, &b).0;
-                let first = s[6].tick(rest, &b).2;
-                parts[2][c] = s[7].tick(first, &b).2;
-                let (lo, band, hi) = s[8].tick(low, &b);
-                parts[0][c] = lo - band / FLAT + hi;
-            }
+            let parts = self.split.tick([l[i], r[i]], &at);
             let mut y = [0.0; 2];
             for (k, (threshold, slope, lift, gain)) in bands.into_iter().enumerate() {
                 let peak = parts[k][0].abs().max(parts[k][1].abs());
@@ -106,6 +92,10 @@ impl Processor for Multi {
                 };
                 self.gain[k] += (want - self.gain[k]) * if want < self.gain[k] { attack } else { release };
                 let gain = ((self.gain[k] + gain) * depth * 0.115_129_25).exp();
+                self.heard[k] = level;
+                if self.listening > 0 && self.listening != k + 1 {
+                    continue;
+                }
                 y[0] += parts[k][0] * gain;
                 y[1] += parts[k][1] * gain;
             }
@@ -116,5 +106,14 @@ impl Processor for Multi {
 
     fn reduction(&self) -> f32 {
         self.down
+    }
+
+    fn tell(&self, said: &mut [f32; SAID]) {
+        said[..3].copy_from_slice(&self.gain);
+        said[3..6].copy_from_slice(&self.heard);
+    }
+
+    fn listen(&mut self, part: usize) {
+        self.listening = part;
     }
 }

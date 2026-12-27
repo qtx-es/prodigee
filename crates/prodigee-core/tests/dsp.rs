@@ -89,3 +89,21 @@ fn a_hard_curve_does_not_alias() {
         assert!(level(at) < -75.0, "{at}: {}", level(at));
     }
 }
+
+/// The loudness of a second of sound at a time is the one that is measured whole.
+#[test]
+fn loudness_follows_the_standard() {
+    use prodigee_core::dsp::Loudness;
+    // EBU Tech 3341: a sine of 1 kHz at -23 dBFS in both sides is -23 LUFS, and
+    // what is much softer does not count
+    let mut meter = Loudness::new(SR);
+    for i in 0..(20.0 * SR) as usize {
+        let level = if i < (10.0 * SR) as usize { -23.0 } else { -45.0 };
+        let x = 10f32.powf(level / 20.0) * ((TAU as f64 * 1000.0 * i as f64 / SR as f64) as f32).sin();
+        meter.tick([x, x], SR);
+        if i == (9.0 * SR) as usize {
+            assert!((meter.momentary + 23.0).abs() < 0.2 && (meter.short + 23.0).abs() < 0.2, "{} {}", meter.momentary, meter.short);
+        }
+    }
+    assert!((meter.whole + 23.0).abs() < 0.3, "{}", meter.whole);
+}

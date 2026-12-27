@@ -27,7 +27,7 @@ pub static SPEC: Spec = Spec {
     buses: 0,
     presets: PRESETS,
     sampler: false,
-    latency: Quad::LATE,
+    latency: |_| Quad::LATE,
     build: |_| Box::new(Drive { quad: Quad::default(), dry: Dry::new(Quad::LATE), smooth: Default::default(), still: Default::default(), before: Default::default(), after: Default::default(), gain: Ramp::default() }),
 };
 

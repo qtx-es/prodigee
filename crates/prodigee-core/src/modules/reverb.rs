@@ -37,7 +37,7 @@ pub static SPEC: Spec = Spec {
     buses: 0,
     presets: PRESETS,
     sampler: false,
-    latency: 0,
+    latency: |_| 0,
     build: |sr| Box::new(Reverb::new(sr)),
 };
 
@@ -54,6 +54,24 @@ const PRESETS: &[Preset] = &[
     Preset { name: "Undertow", group: "Unreal", params: "space=cathedral size=1.5 decay=9 damp=2500 shimmer=0.55 interval=octave_down moving=0.7 low_cut=40 high_cut=6000 mix=1" },
     Preset { name: "Behind the voice", group: "Unreal", params: "space=hall predelay=0.02 decay=4.5 duck=16 low_cut=200 high_cut=8000 mix=1" },
 ];
+
+/// Seconds that each frequency takes to fade 60 dB, for drawing it.
+pub fn fade(values: &[f32], freq: f32) -> f32 {
+    let g = |i: P| values[i as usize];
+    // a line as long as most: the lows, the mids and the highs lose different
+    // parts, with two filters of a pole between them
+    const SECONDS: f32 = 0.05;
+    let loss = |part: f32| 10f32.powf(-3.0 * SECONDS / (g(P::decay) * part).max(0.05));
+    let (low, mid, high) = (loss(g(P::low_decay)), loss(1.0), loss(g(P::high_decay)));
+    let pole = |at: f32| {
+        let w = freq / at;
+        (1.0 / (1.0 + w * w), -w / (1.0 + w * w))
+    };
+    let (a, b) = (pole(240.0), pole(g(P::damp)));
+    let re = a.0 * low + (b.0 - a.0) * mid + (1.0 - b.0) * high;
+    let im = a.1 * low + (b.1 - a.1) * mid - b.1 * high;
+    -3.0 * SECONDS / re.hypot(im).min(0.99999).log10()
+}
 
 const LINES: usize = 16;
 /// Milliseconds of each echo, without common divisors that would make it ring.

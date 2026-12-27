@@ -86,6 +86,23 @@ fn the_audio_thread_does_not_touch_the_memory() {
             play(2);
         }
     }
+    // the filter of linear phase is made while it sounds
+    let set = |id: &str, params: serde_json::Value| vec![serde_json::from_value::<Op>(json!({"op": "set", "id": id, "params": params})).unwrap()];
+    let equalizer = p.modules.iter().find(|m| m.kind == "equalizer").unwrap().id.clone();
+    for params in [json!({"phase": "linear", "auto": "on", "b1_on": "on", "b1_gain": 5}), json!({"b2_on": "on", "b2_gain": -9, "b2_range": 4}), json!({"b2_side": "sides"}), json!({"phase": "live"})] {
+        p.apply(&set(&equalizer, params)).unwrap();
+        control.sync(&p, &takes);
+        play(12);
+    }
+    // each part alone, with its screen open
+    for module in p.modules.clone() {
+        control.sound(&module.id);
+        for part in [1, 2, 0] {
+            control.listen(&module.id, part);
+            play(1);
+        }
+        assert_eq!(control.past(&module.id).1.len(), prodigee_core::engine::MOMENTS - 1);
+    }
     // another shape of the rack arrives while it sounds
     let gone = p.modules.iter().find(|m| m.kind == "tape").unwrap().id.clone();
     p.apply(&p.ops_to_remove(&gone)).unwrap();

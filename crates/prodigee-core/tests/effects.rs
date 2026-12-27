@@ -74,10 +74,12 @@ fn the_engine_makes_up_for_what_each_effect_takes() {
         ("tape", json!({"mix": 0})),
         ("reverb", json!({"mix": 0})),
         ("delay", json!({"mix": 0})),
+        ("filter", json!({"mix": 0})),
         ("transient", json!({"mix": 0})),
         ("stereo", json!({})),
         ("eq", json!({})),
         ("equalizer", json!({})),
+        ("equalizer", json!({"phase": "linear"})),
     ] {
         let [l, r] = through(kind, params, &x, &y, 0.0);
         let far = |a: &[f32], b: &[f32]| a.iter().zip(b).skip(2000).map(|(a, b)| (a - b).abs()).fold(0f32, f32::max);
@@ -92,6 +94,10 @@ fn the_engine_makes_up_for_what_each_effect_takes() {
         ("tape", json!({"drive": 0, "speed": "30 ips", "wow": 0, "flutter": 0, "bump": 0, "wear": 0})),
         ("limiter", json!({})),
         ("multiband", json!({})),
+        ("deesser", json!({"range": 0})),
+        ("gate", json!({"threshold": -80})),
+        ("heat", json!({"low_drive": 0, "mid_drive": 0, "high_drive": 0})),
+        ("filter", json!({"a_type": "off"})),
     ] {
         let [l, _] = through(kind, params, &x, &x, 0.0);
         let alike = |lag: isize| (4000..40000).map(|i| (l[(i as isize + lag) as usize] * x[i]) as f64).sum::<f64>();
@@ -211,7 +217,7 @@ fn distortions_do_not_alias() {
 
 #[test]
 fn the_equalizer_does_what_it_draws() {
-    let params = json!({"b1_type": "low cut 24", "b1_freq": 80, "b2_freq": 300, "b2_gain": -6, "b2_q": 2, "b4_freq": 3000, "b4_gain": 5, "b6_freq": 9000, "b6_gain": 4, "level": -3});
+    let params = json!({"b1_on": "on", "b2_on": "on", "b4_on": "on", "b6_on": "on", "b1_type": "low cut 24", "b1_freq": 80, "b2_freq": 300, "b2_gain": -6, "b2_q": 2, "b4_freq": 3000, "b4_gain": 5, "b6_freq": 9000, "b6_gain": 4, "level": -3});
     let spec = CATALOG.iter().find(|s| s.kind == "equalizer").unwrap();
     let mut p = Project::default();
     p.apply(&serde_json::from_value::<Vec<Op>>(json!([{"op": "add", "kind": "equalizer", "id": "fx", "params": params}])).unwrap()).unwrap();
@@ -223,9 +229,31 @@ fn the_equalizer_does_what_it_draws() {
         let want = equalizer::response(&values, None, &[freq as f32])[0];
         assert!((have - want).abs() < 0.3, "{freq}: {have} and not {want}");
     }
+    // with linear phase the curve is the same, and nothing moves in time
+    let mut linear = params.clone();
+    linear["phase"] = json!("linear");
+    for freq in [80.0, 300.0, 1000.0, 3000.0, 9000.0, 16000.0] {
+        let x = sine(freq, 0.1, 1.0);
+        let [l, _] = through("equalizer", linear.clone(), &x, &x, 0.0);
+        let want = equalizer::response(&values, None, &[freq as f32])[0];
+        let have = tone(&l[10000..46000], freq) + 20.0;
+        assert!((have - want).abs() < 0.4, "linear, {freq}: {have} and not {want}");
+        let gain = 10f32.powf(have / 20.0);
+        let far = (10000..46000).map(|i| (l[i] - x[i] * gain).abs()).fold(0f32, f32::max);
+        assert!(far < 0.1 * gain * 0.01, "linear, {freq}: the phase turns, {far}");
+    }
+    // the new types
+    for (kind, more, freq, want) in [("tilt", 6.0, 60.0, -2.8), ("tilt", 6.0, 16000.0, 2.8), ("low cut 96", 0.0, 500.0, -96.0), ("high cut 96", 0.0, 1000.0, -3.0), ("band pass", 0.0, 1000.0, 0.0)] {
+        let x = sine(freq, 0.5, 1.0);
+        let [l, _] = through("equalizer", json!({"b7_on": "on", "b7_type": kind, "b7_gain": more, "b7_freq": 1000}), &x, &x, 0.0);
+        let have = tone(&l[10000..46000], freq) - to_db(0.5);
+        assert!((have - want).abs() < 1.0, "{kind} at {freq}: {have} and not {want}");
+    }
     // a dynamic band only acts on what is loud, and only in the middle
-    let dynamic = json!({"b4_freq": 2000, "b4_q": 1, "b4_range": -10, "b4_threshold": -30, "b4_side": "middle"});
-    for (into, want) in [(0.003, 0.0), (0.5, -10.0)] {
+    let dynamic = json!({"b4_on": "on", "b4_freq": 2000, "b4_q": 1, "b4_range": -10, "b4_threshold": -30, "b4_side": "middle"});
+    for (into, want, phase) in [(0.003, 0.0, "live"), (0.5, -10.0, "live"), (0.5, -10.0, "linear")] {
+        let mut dynamic = dynamic.clone();
+        dynamic["phase"] = json!(phase);
         let x = sine(2000.0, into, 1.0);
         let [l, _] = through("equalizer", dynamic.clone(), &x, &x, 0.0);
         let have = tone(&l[10000..46000], 2000.0) - to_db(into as f32);
@@ -324,10 +352,17 @@ fn hits_get_harder_and_tails_shorter() {
 #[test]
 fn effects_are_affordable() {
     let x = noise(0.3, 4.0, 1);
+    // all of its bands, moving, over a filter of linear phase
+    let mut full = json!({"phase": "linear"});
+    for n in 1..=12 {
+        for (key, value) in [("on", json!("on")), ("type", json!("bell")), ("freq", json!(60 * n * n)), ("gain", json!(3)), ("range", json!(-6))] {
+            full[format!("b{n}_{key}")] = value;
+        }
+    }
     for s in CATALOG.iter().filter(|s| s.track == Track::None && s.inputs.first().is_some_and(|p| p.key == "in" && p.signal == SignalKind::Audio) && !s.outputs.is_empty()) {
         let time = |kind: &str| {
             let start = std::time::Instant::now();
-            through(kind, json!({}), &x, &x, 0.0);
+            through(kind, if kind == "equalizer" { full.clone() } else { json!({}) }, &x, &x, 0.0);
             start.elapsed().as_secs_f32() / 4.0
         };
         let spent = (time(s.kind) - time("eq")).max(0.0);
@@ -361,4 +396,98 @@ fn presets_keep_the_level() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:?}");
+}
+
+#[test]
+fn the_deesser_only_acts_on_the_esses() {
+    // a voice: a vowel, an ess and a vowel, and the same whispered
+    let hiss = noise(1.0, 2.0, 41);
+    for loud in [1.0, 0.05] {
+        let ess = |i: usize| (40000..46000).contains(&i);
+        let mut soft = 0.0f32;
+        let x: Vec<f32> = (0..90000).map(|i| {
+            let t = i as f64 / SR as f64 * TAU;
+            let vowel = (0.3 * (180.0 * t).sin() + 0.15 * (540.0 * t).sin() + 0.05 * (2520.0 * t).sin()) as f32;
+            // noise around 7 kHz
+            soft += (hiss[i] - soft) * 0.25;
+            let high = soft * (7000.0 * t).sin() as f32 * 4.0;
+            loud * if ess(i) { high * 0.12 } else { vowel }
+        }).collect();
+        for mode in ["split", "wide"] {
+            let [l, _] = through("deesser", json!({"mode": mode, "range": 10, "threshold": -20}), &x, &x, 0.0);
+            let change = |from: usize, to: usize| level(&l[from..to]) - level(&x[from..to]);
+            assert!(change(20000, 39000).abs() < 0.2, "{mode}, {loud}: the vowel moves {}", change(20000, 39000));
+            assert!((-11.0..-6.0).contains(&change(41000, 45500)), "{mode}, {loud}: the ess moves {}", change(41000, 45500));
+        }
+    }
+}
+
+#[test]
+fn the_gate_keeps_the_hits_and_not_what_is_between() {
+    // a hit every half second over a soft noise
+    let room = noise(0.004, 3.0, 8);
+    let x: Vec<f32> = (0..144000).map(|i| {
+        let t = (i % 24000) as f32 / SR;
+        room[i] + 0.7 * (-t * 45.0).exp() * (t * 1200.0).cos()
+    }).collect();
+    let [l, _] = through("gate", json!({"threshold": -26, "range": 50, "release": 0.04, "hold": 0.02}), &x, &x, 0.0);
+    for hit in 1..5 {
+        let at = hit * 24000;
+        // whole from its first sample
+        assert!((level(&l[at..at + 480]) - level(&x[at..at + 480])).abs() < 0.2, "{}", level(&l[at..at + 480]) - level(&x[at..at + 480]));
+        assert!(level(&l[at + 16000..at + 23000]) < level(&x[at + 16000..at + 23000]) - 35.0);
+    }
+    let [l, _] = through("gate", json!({"threshold": -30, "ratio": 2, "range": 90}), &sine(1000.0, 0.01, 2.0), &sine(1000.0, 0.01, 2.0), 0.0);
+    let have = tone(&l[40000..90000], 1000.0);
+    assert!((have + 50.0).abs() < 1.5, "10 dB under, twice as far: {have}");
+}
+
+#[test]
+fn each_band_has_its_own_dirt() {
+    // the lows with drive and the rest clean: a tone of the highs stays as it was
+    let x: Vec<f32> = sine(60.0, 0.4, 1.5).iter().zip(sine(8000.0, 0.1, 1.5)).map(|(a, b)| a + b).collect();
+    let [l, _] = through("heat", json!({"low_drive": 24, "mid_drive": 0, "mid_mix": 0, "high_drive": 0, "high_mix": 0}), &x, &x, 0.0);
+    let part = &l[20000..68000];
+    assert!(tone(part, 180.0) - tone(part, 60.0) > -14.0, "{}", tone(part, 180.0) - tone(part, 60.0));
+    assert!((tone(part, 8000.0) + 20.0).abs() < 0.3 && tone(part, 8120.0) < -75.0, "{} {}", tone(part, 8000.0), tone(part, 8120.0));
+    // and no style folds back
+    for style in ["warm", "tube", "clip", "diode", "fold", "fuzz"] {
+        let x = sine(6750.0, 0.5, 1.5);
+        let [l, _] = through("heat", json!({"high_style": style, "high_drive": 12}), &x, &x, 0.0);
+        let part = &l[20000..68000];
+        let first = tone(part, 6750.0);
+        for wrong in [750.0, 5250.0, 12000.0] {
+            let have = tone(part, wrong) - first;
+            assert!(have < -58.0, "{style}: {wrong} Hz at {have} dB");
+        }
+    }
+}
+
+#[test]
+fn the_filter_moves() {
+    use prodigee_core::modules::filter;
+    // still, it does what it draws
+    for (at, kind) in ["off", "low 12", "low 24", "band", "high 12", "high 24", "notch"].iter().enumerate() {
+        for freq in [250.0, 1000.0, 1300.0, 5000.0] {
+            let x = sine(freq, 0.1, 1.0);
+            let [l, _] = through("filter", json!({"a_type": kind, "a_cutoff": 1000, "a_reso": 0.4}), &x, &x, 0.0);
+            let have = tone(&l[10000..46000], freq) + 20.0;
+            let want = filter::response(at, 1000.0, 0.4, freq as f32);
+            assert!((have - want).abs() < 0.4 || want < -40.0 && have < -40.0, "{kind} at {freq}: {have} and not {want}");
+        }
+    }
+    // the envelope opens it when it is loud
+    for (into, open) in [(0.01, false), (0.7, true)] {
+        let x = sine(3000.0, into, 1.0);
+        let [l, _] = through("filter", json!({"a_cutoff": 400, "a_env": 4}), &x, &x, 0.0);
+        let change = level(&l[20000..46000]) - level(&x[20000..46000]);
+        assert!(if open { change > -6.0 } else { change < -25.0 }, "{into}: {change}");
+    }
+    // in time: at 120, a cycle of 1/4 is half a second
+    let x = noise(0.2, 3.0, 3);
+    let [l, _] = through("filter", json!({"a_cutoff": 800, "a_lfo": 3, "shape": "square", "sync": "1/4"}), &x, &x, 0.0);
+    for beat in 0..5 {
+        let at = beat * 24000;
+        assert!(level(&l[at + 2000..at + 11000]) > level(&l[at + 14000..at + 23000]) + 10.0);
+    }
 }

@@ -3,11 +3,15 @@
 pub mod audio;
 pub mod channel;
 pub mod comp;
+pub mod deesser;
 pub mod delay;
 pub mod drive;
 pub mod drums;
 pub mod eq;
 pub mod equalizer;
+pub mod filter;
+pub mod gate;
+pub mod heat;
 pub mod lfo;
 pub mod limiter;
 pub mod mixer;

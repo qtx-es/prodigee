@@ -1,9 +1,9 @@
 //! The bridge between the panel and the audio thread, without locks.
 
-use crate::engine::{BLOCK, Engine, Frame, Garbage, Hit, Message, Meter, OVER, Plan};
+use crate::engine::{BLOCK, Engine, Frame, Garbage, Hit, Message, Meter, OVER, Plan, SAID};
 use crate::perform::{Performer, Played};
 use crate::modules::audio::choose;
-use crate::project::Project;
+use crate::project::{Module, Project};
 use crate::take::{Take, Takes};
 use rtrb::{Consumer, Producer, RingBuffer};
 use std::collections::HashMap;
@@ -124,6 +124,13 @@ fn plan(project: &Project, takes: &Takes, sr: f32, meters: &mut HashMap<String, 
     Box::new(Plan::new(project, takes, sr, |id| meters.entry(id.into()).or_default().clone()))
 }
 
+/// Samples that a module takes, which change the plan.
+fn latency(module: &Module) -> usize {
+    let spec = module.spec();
+    let values: Vec<f32> = spec.params.iter().map(|p| module.get(p)).collect();
+    (spec.latency)(&values)
+}
+
 fn places(project: &Project, plan: &Plan) -> HashMap<String, usize> {
     project.modules.iter().filter_map(|m| Some((m.id.clone(), plan.find(&m.id)?))).collect()
 }
@@ -160,7 +167,7 @@ impl Controller {
         }
         let same_shape = project.cables == self.sent.cables
             && project.modules.len() == self.sent.modules.len()
-            && project.modules.iter().zip(&self.sent.modules).all(|(a, b)| a.id == b.id && a.kind == b.kind && a.clips == b.clips && a.sample == b.sample);
+            && project.modules.iter().zip(&self.sent.modules).all(|(a, b)| a.id == b.id && a.kind == b.kind && a.clips == b.clips && a.sample == b.sample && latency(a) == latency(b));
         if same_shape {
             let mut changes = Vec::new();
             if (project.tempo, project.swing) != (self.sent.tempo, self.sent.swing) {
@@ -382,6 +389,28 @@ impl Controller {
     /// What it gave in the last moments, to draw its spectrum.
     pub fn sound(&self, module: &str) -> Vec<f32> {
         self.meters.get(module).map_or(Vec::new(), |m| m.sound())
+    }
+
+    /// The same of what came in.
+    pub fn sound_before(&self, module: &str) -> Vec<f32> {
+        self.meters.get(module).map_or(Vec::new(), |m| m.sound_before())
+    }
+
+    /// Its peaks of the last seconds, before and after, and what it took away.
+    pub fn past(&self, module: &str) -> (usize, Vec<[f32; 3]>) {
+        self.meters.get(module).map_or((0, Vec::new()), |m| m.past())
+    }
+
+    /// The numbers that it tells its screen.
+    pub fn said(&self, module: &str) -> [f32; SAID] {
+        self.meters.get(module).map_or([0.0; SAID], |m| m.said())
+    }
+
+    /// Hear only a part of a module, from 1; 0 goes back to all of it.
+    pub fn listen(&mut self, module: &str, part: usize) {
+        if let Some(&node) = self.places.get(module) {
+            self.send(Message::Listen { node, part });
+        }
     }
 
     /// Decibels that its compressor and its gate are taking away.

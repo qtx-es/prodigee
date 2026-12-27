@@ -277,6 +277,16 @@ impl Biquad {
         }
     }
 
+    pub fn times(self, k: f32) -> Self {
+        Biquad { b: self.b.map(|b| b * k as f64), a: self.a }
+    }
+
+    /// Square of the gain, from the cosine of the frequency and that of its double.
+    pub fn power(&self, cos: f64, cos2: f64) -> f64 {
+        let part = |[a, b, c]: [f64; 3]| a * a + b * b + c * c + 2.0 * (a * b + b * c) * cos + 2.0 * a * c * cos2;
+        (part(self.b) / part([1.0, self.a[0], self.a[1]])).max(0.0)
+    }
+
     pub fn tick(&self, s: &mut BiquadState, x: f32) -> f32 {
         let x = x as f64;
         let y = self.b[0] * x + s.0[0];
@@ -792,5 +802,233 @@ impl Limiter {
         }
         self.now_gain = x;
         self.line.tick(l, r).map(|y| (y * x).clamp(-ceiling, ceiling))
+    }
+}
+
+/// Passes two signals through two long filters, of linear phase. It does it in
+/// parts of a block, so that it adds no delay to that of the filters.
+pub struct Convolver {
+    /// The last blocks that came in, already transformed, the two together.
+    past: Vec<[f32; 4 * BLOCK]>,
+    at: usize,
+    last: [[f32; BLOCK]; 2],
+    now: Vec<Part>,
+    next: Vec<Part>,
+    pub ready: bool,
+    /// The next one is whole, and in the following block it takes over.
+    turn: bool,
+}
+
+/// A piece of the two filters, transformed: real and imaginary parts of each.
+type Part = [[f32; BLOCK + 1]; 4];
+
+impl Convolver {
+    pub const TAPS: usize = 4096;
+    /// The middle of the filters.
+    pub const LATE: usize = Self::TAPS / 2;
+    pub const PARTS: usize = Self::TAPS / BLOCK;
+
+    pub fn new() -> Self {
+        let parts = || vec![[[0.0; BLOCK + 1]; 4]; Self::PARTS];
+        Convolver { past: vec![[0.0; 4 * BLOCK]; Self::PARTS], at: 0, last: [[0.0; BLOCK]; 2], now: parts(), next: parts(), ready: false, turn: false }
+    }
+
+    /// Leaves a part of the next filters.
+    pub fn load(&mut self, part: usize, a: &[f32], b: &[f32]) {
+        const N: usize = 2 * BLOCK;
+        let (mut re, mut im) = ([0.0; N], [0.0; N]);
+        re[..BLOCK].copy_from_slice(a);
+        im[..BLOCK].copy_from_slice(b);
+        fft(&mut re, &mut im);
+        for k in 0..=BLOCK {
+            // two real signals in one transform come apart by their symmetry
+            let m = (N - k) % N;
+            let row = [(re[k] + re[m]) * 0.5, (im[k] - im[m]) * 0.5, (im[k] + im[m]) * 0.5, (re[m] - re[k]) * 0.5];
+            for (to, x) in self.next[part].iter_mut().zip(row) {
+                to[k] = x;
+            }
+        }
+    }
+
+    /// The parts that were loaded are all of them.
+    pub fn change(&mut self) {
+        if self.ready {
+            self.turn = true;
+        } else {
+            std::mem::swap(&mut self.now, &mut self.next);
+            self.ready = true;
+        }
+    }
+
+    fn run(&self, filter: &[Part]) -> [[f32; BLOCK]; 2] {
+        const N: usize = 2 * BLOCK;
+        let mut sum = [[0.0; BLOCK + 1]; 4];
+        for (i, h) in filter.iter().enumerate() {
+            let x = &self.past[(self.at + Self::PARTS - i) % Self::PARTS];
+            for c in 0..2 {
+                let (xr, xi) = (&x[c * N..][..BLOCK], &x[c * N + BLOCK..][..BLOCK]);
+                let (hr, hi) = (&h[c * 2], &h[c * 2 + 1]);
+                // the imaginary part of the last one is always 0
+                for k in 0..BLOCK {
+                    sum[c * 2][k] += xr[k] * hr[k] - xi[k] * hi[k];
+                    sum[c * 2 + 1][k] += xr[k] * hi[k] + xi[k] * hr[k];
+                }
+            }
+        }
+        for (i, h) in filter.iter().enumerate() {
+            let x = &self.past[(self.at + Self::PARTS - i) % Self::PARTS];
+            for c in 0..2 {
+                // it is kept in the place of the imaginary part of the first one
+                sum[c * 2][BLOCK] += x[c * N + BLOCK] * h[c * 2][BLOCK];
+                sum[c * 2 + 1][0] = 0.0;
+            }
+        }
+        // back, conjugated, the two together again
+        let (mut re, mut im) = ([0.0; N], [0.0; N]);
+        for k in 0..=BLOCK {
+            let [ar, ai, br, bi] = [sum[0][k], sum[1][k], sum[2][k], sum[3][k]];
+            (re[k], im[k]) = (ar - bi, -(ai + br));
+            if k > 0 && k < BLOCK {
+                (re[N - k], im[N - k]) = (ar + bi, ai - br);
+            }
+        }
+        fft(&mut re, &mut im);
+        let k = 1.0 / N as f32;
+        [std::array::from_fn(|i| re[BLOCK + i] * k), std::array::from_fn(|i| -im[BLOCK + i] * k)]
+    }
+
+    pub fn tick(&mut self, x: &mut [[f32; BLOCK]; 2]) {
+        const N: usize = 2 * BLOCK;
+        let (mut re, mut im) = ([0.0; N], [0.0; N]);
+        for (whole, (last, x)) in [&mut re, &mut im].into_iter().zip(self.last.iter_mut().zip(x.iter())) {
+            whole[..BLOCK].copy_from_slice(last);
+            whole[BLOCK..].copy_from_slice(x);
+            *last = *x;
+        }
+        fft(&mut re, &mut im);
+        self.at = (self.at + 1) % Self::PARTS;
+        let to = &mut self.past[self.at];
+        for k in 0..BLOCK {
+            let m = (N - k) % N;
+            to[k] = (re[k] + re[m]) * 0.5;
+            to[BLOCK + k] = (im[k] - im[m]) * 0.5;
+            to[N + k] = (im[k] + im[m]) * 0.5;
+            to[N + BLOCK + k] = (re[m] - re[k]) * 0.5;
+        }
+        (to[BLOCK], to[N + BLOCK]) = (re[BLOCK], im[BLOCK]);
+        let old = self.run(&self.now);
+        if std::mem::take(&mut self.turn) {
+            let new = self.run(&self.next);
+            for c in 0..2 {
+                for i in 0..BLOCK {
+                    x[c][i] = old[c][i] + (new[c][i] - old[c][i]) * (i + 1) as f32 / BLOCK as f32;
+                }
+            }
+            std::mem::swap(&mut self.now, &mut self.next);
+        } else {
+            *x = old;
+        }
+    }
+}
+
+impl Default for Convolver {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// The loudness of ITU BS.1770 and EBU R128 while it sounds, in LUFS.
+pub struct Loudness {
+    weight: [Biquad; 2],
+    states: [[BiquadState; 2]; 2],
+    sum: f64,
+    count: usize,
+    /// Power of the last 3 seconds, in parts of a tenth.
+    parts: [f64; 30],
+    at: usize,
+    full: usize,
+    /// How many windows had each loudness, in tenths from -70, and their power.
+    seen: Vec<(u32, f64)>,
+    pub momentary: f32,
+    pub short: f32,
+    pub whole: f32,
+}
+
+impl Loudness {
+    pub fn new(sr: f32) -> Self {
+        let weight = [Biquad::shelf(-1.0, 1500.0, 4.0, sr), Biquad::highpass(38.0, 0.5, sr)];
+        Loudness { weight, states: Default::default(), sum: 0.0, count: 0, parts: [0.0; 30], at: 0, full: 0, seen: vec![(0, 0.0); 900], momentary: -70.0, short: -70.0, whole: -70.0 }
+    }
+
+    /// What it measured from the start is forgotten.
+    pub fn reset(&mut self) {
+        self.seen.fill((0, 0.0));
+        (self.whole, self.full) = (-70.0, 0);
+    }
+
+    pub fn tick(&mut self, frame: Frame, sr: f32) {
+        for (x, s) in frame.into_iter().zip(&mut self.states) {
+            let bright = self.weight[0].tick(&mut s[0], x);
+            let y = self.weight[1].tick(&mut s[1], bright) as f64;
+            self.sum += y * y;
+        }
+        self.count += 1;
+        if self.count < (0.1 * sr) as usize {
+            return;
+        }
+        let lufs = |power: f64| (-0.691 + 10.0 * power.max(1e-12).log10()).max(-70.0) as f32;
+        self.parts[self.at] = self.sum / self.count as f64;
+        (self.sum, self.count) = (0.0, 0);
+        let mean = |n: usize| (0..n).map(|i| self.parts[(self.at + 30 - i) % 30]).sum::<f64>() / n as f64;
+        let power = mean(4);
+        (self.momentary, self.short) = (lufs(power), lufs(mean(30)));
+        self.at = (self.at + 1) % 30;
+        self.full += 1;
+        if self.full >= 4 && self.momentary > -70.0 {
+            let slot = &mut self.seen[(((self.momentary + 70.0) * 10.0) as usize).min(899)];
+            *slot = (slot.0 + 1, slot.1 + power);
+        }
+        let over = |from: usize| {
+            let (n, power) = self.seen[from..].iter().fold((0, 0.0), |(n, p), s| (n + s.0, p + s.1));
+            if n == 0 { 0.0 } else { power / n as f64 }
+        };
+        // the gate is 10 LU under the mean of what is not silence
+        let gate = (lufs(over(0)) - 10.0 + 70.0).max(0.0) * 10.0;
+        self.whole = lufs(over(gate as usize));
+    }
+}
+
+/// Three bands that, added, give the same with only its phase turned.
+#[derive(Default)]
+pub struct Split {
+    /// For each side: two for the lows, two for the rest, two and two for the mids
+    /// and the highs, and one that turns the lows as the other crossover does.
+    states: [[Svf; 9]; 2],
+}
+
+impl Split {
+    /// Where it is cut, for `tick`.
+    pub fn at(low: f32, high: f32, sr: f32) -> [SvfCoef; 2] {
+        [low, high].map(|f| SvfCoef::new(f, std::f32::consts::FRAC_1_SQRT_2, sr))
+    }
+
+    /// For each band, its two sides.
+    pub fn tick(&mut self, x: Frame, [a, b]: &[SvfCoef; 2]) -> [Frame; 3] {
+        let mut parts = [[0.0; 2]; 3];
+        for (c, x) in x.into_iter().enumerate() {
+            let s = &mut self.states[c];
+            // two in a row on each side: added, they only turn the phase
+            let first = s[0].tick(x, a).0;
+            let low = s[1].tick(first, a).0;
+            let first = s[2].tick(x, a).2;
+            let rest = s[3].tick(first, a).2;
+            let first = s[4].tick(rest, b).0;
+            parts[1][c] = s[5].tick(first, b).0;
+            let first = s[6].tick(rest, b).2;
+            parts[2][c] = s[7].tick(first, b).2;
+            let (lo, band, hi) = s[8].tick(low, b);
+            parts[0][c] = lo - band * std::f32::consts::SQRT_2 + hi;
+        }
+        parts
     }
 }

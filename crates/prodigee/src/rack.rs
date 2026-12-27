@@ -1,7 +1,7 @@
 //! The rack: knobs on the front, cables on the back. Everything is drawn from
 //! the catalog, so a new module needs nothing here.
 
-use crate::curve;
+use crate::screen;
 use crate::widgets::*;
 use eframe::egui::epaint::CubicBezierShape;
 use eframe::egui::*;
@@ -25,6 +25,8 @@ pub enum Action {
     /// Joins the previous one until the mouse is released.
     Drag(String, Vec<Op>),
     Preview(String, u8),
+    /// Hear only a part of a module, or all of it with 0.
+    Listen(String, usize),
     /// Turn what a module plays into audio.
     Bounce(String),
     /// Choose a WAV for a sampler, or this one that was dropped on it.
@@ -46,6 +48,10 @@ struct Group {
 /// Places the groups in rows. Those of many equal groups go as the strips of a
 /// mixer, one next to the other.
 fn layout(spec: &Spec) -> (Vec<Group>, f32) {
+    let above = screen::height(spec);
+    if screen::whole(spec) {
+        return (Vec::new(), above);
+    }
     let mut ranges: Vec<std::ops::Range<usize>> = Vec::new();
     for (i, p) in spec.params.iter().enumerate() {
         match ranges.last_mut() {
@@ -58,10 +64,9 @@ fn layout(spec: &Spec) -> (Vec<Group>, f32) {
     if ranges.len() >= 6 && wide >= CELL.x {
         let tall = ranges.iter().map(|r| r.len()).max().unwrap_or(0) as f32 * CELL.y + GROUP_HEAD;
         let groups = ranges.into_iter().enumerate().map(|(i, params)| Group { params, rect: Rect::from_min_size(pos2(i as f32 * wide, 0.0), vec2(wide - 4.0, tall)) });
-        let above = curve::height(spec);
         return (groups.map(|g| Group { rect: g.rect.translate(vec2(0.0, above)), ..g }).collect(), tall + above);
     }
-    let (mut x, mut y) = (0.0, 0.0);
+    let (mut x, mut y) = (0.0, above);
     let tall = CELL.y + GROUP_HEAD;
     let mut groups = Vec::new();
     for params in ranges {
@@ -118,7 +123,7 @@ impl Rack {
                 if self.back {
                     jacks_of(ui, face, module, &mut jacks);
                 } else {
-                    self.front(ui, face, module, controller, &mut actions);
+                    self.front(ui, face, module, project, controller, &mut actions);
                 }
             }
             if self.back {
@@ -186,14 +191,14 @@ impl Rack {
         face.shrink(GAP)
     }
 
-    fn front(&self, ui: &mut Ui, face: Rect, module: &Module, controller: &Controller, actions: &mut Vec<Action>) {
+    fn front(&self, ui: &mut Ui, face: Rect, module: &Module, project: &Project, controller: &Controller, actions: &mut Vec<Action>) {
         let spec = module.spec();
         if spec.place == Place::Desk {
             return;
         }
-        let above = curve::height(spec);
+        let above = screen::height(spec);
         if above > 0.0 {
-            curve::show(ui, face.with_max_y(face.top() + above - GAP), module, controller, actions);
+            screen::show(ui, face.with_max_y(face.top() + above - GAP), module, project, controller, actions);
         }
         let (groups, _) = layout(spec);
         for group in groups {
@@ -209,17 +214,7 @@ impl Rack {
                 } else {
                     Rect::from_min_size(corner + vec2(4.0 + i as f32 * CELL.x, 0.0), CELL)
                 };
-                let id = Id::unique(("param", &module.id, p.key));
-                let name = format!("{} {}", module.id, p.key);
-                let value = module.get(p);
-                let op = |v| vec![Op::set(&module.id, p.key, v)];
-                if matches!(p.scale, Scale::Choice(_)) {
-                    if let Some(v) = selector(ui, cell, id, &name, p, value) {
-                        actions.push(Action::Edit(format!("{} of {}", p.label, module.id), op(v)));
-                    }
-                } else if let Some(v) = knob(ui, cell, id, &name, p, value, CAP) {
-                    actions.push(Action::Drag(format!("{} of {}", p.label, module.id), op(v)));
-                }
+                control(ui, cell, module, p, actions);
             }
         }
     }
@@ -270,6 +265,21 @@ impl Rack {
                 }
             }
         }
+    }
+}
+
+/// The knob or the list of a parameter.
+pub fn control(ui: &mut Ui, cell: Rect, module: &Module, p: &Param, actions: &mut Vec<Action>) {
+    let id = Id::unique(("param", &module.id, p.key));
+    let name = format!("{} {}", module.id, p.key);
+    let value = module.get(p);
+    let op = |v| vec![Op::set(&module.id, p.key, v)];
+    if matches!(p.scale, Scale::Choice(_)) {
+        if let Some(v) = selector(ui, cell, id, &name, p, value) {
+            actions.push(Action::Edit(format!("{} of {}", p.label, module.id), op(v)));
+        }
+    } else if let Some(v) = knob(ui, cell, id, &name, p, value, CAP) {
+        actions.push(Action::Drag(format!("{} of {}", p.label, module.id), op(v)));
     }
 }
 

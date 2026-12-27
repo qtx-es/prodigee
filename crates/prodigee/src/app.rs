@@ -714,6 +714,7 @@ impl eframe::App for App {
                     }
                 }
                 Action::Sample(id, path) => self.sample(&id, path),
+                Action::Listen(id, part) => self.audio.controller.listen(&id, part),
                 Action::Bounce(id) => self.bounce(ui.ctx(), &id),
                 Action::Preview(id, pitch) => self.audio.controller.preview(&id, pitch),
             }

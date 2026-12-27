@@ -1,6 +1,6 @@
 use crate::catalog::{Place, Preset, Spec, Track, audio, lin, log};
-use crate::dsp::{Limiter, Quad, Ramp, Smooth, db, pole, to_db};
-use crate::engine::{BLOCK, Context, Inputs, Processor, Signal};
+use crate::dsp::{Limiter, Loudness, Quad, Ramp, Smooth, TruePeak, db, pole, to_db};
+use crate::engine::{BLOCK, Context, Inputs, Processor, SAID, Signal};
 
 crate::params! {
     gain: lin("Gain", "Limiter", 0.0, 24.0, 0.0, "dB"),
@@ -22,8 +22,8 @@ pub static SPEC: Spec = Spec {
     buses: 0,
     presets: PRESETS,
     sampler: false,
-    latency: Quad::LATE + Limiter::LATE,
-    build: |_| Box::new(Loud { quad: Quad::default(), smooth: Default::default(), limiter: Limiter::default(), gain: Ramp::default(), down: 0.0 }),
+    latency: |_| Quad::LATE + Limiter::LATE,
+    build: |sr| Box::new(Loud { quad: Quad::default(), smooth: Default::default(), limiter: Limiter::default(), gain: Ramp::default(), down: 0.0, loudness: Loudness::new(sr), peaks: Default::default(), most: 0.0, playing: false }),
 };
 
 const PRESETS: &[Preset] = &[
@@ -38,6 +38,11 @@ struct Loud {
     limiter: Limiter,
     gain: Ramp,
     down: f32,
+    /// Since the song started to play.
+    loudness: Loudness,
+    peaks: [TruePeak; 2],
+    most: f32,
+    playing: bool,
 }
 
 impl Processor for Loud {
@@ -76,9 +81,16 @@ impl Processor for Loud {
         let y = self.quad.down(&fine);
         let out = &mut out[0];
         let mut lowest = 1f32;
+        if cx.playing && !self.playing {
+            self.loudness.reset();
+            self.most = 0.0;
+        }
+        self.playing = cx.playing;
         for i in 0..BLOCK {
             let [l, r] = self.limiter.tick([y[0][i], y[1][i]], ceiling, fast, slow);
             lowest = lowest.min(self.limiter.now_gain);
+            self.loudness.tick([l, r], cx.sr);
+            self.most = self.most.max(self.peaks[0].tick(l)).max(self.peaks[1].tick(r));
             (out.l[i], out.r[i]) = (l, r);
         }
         self.down = -to_db(lowest);
@@ -86,5 +98,10 @@ impl Processor for Loud {
 
     fn reduction(&self) -> f32 {
         self.down
+    }
+
+    fn tell(&self, said: &mut [f32; SAID]) {
+        let l = &self.loudness;
+        said[..4].copy_from_slice(&[l.momentary, l.short, l.whole, to_db(self.most)]);
     }
 }

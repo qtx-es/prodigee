@@ -31,7 +31,7 @@ pub static SPEC: Spec = Spec {
     buses: 0,
     presets: &[],
     sampler: false,
-    latency: 0,
+    latency: |_| 0,
     build: |_| Box::new(Mixer::default()),
 };
 

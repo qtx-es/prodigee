@@ -59,7 +59,7 @@ pub static SPEC: Spec = Spec {
     buses: 1,
     presets: &[],
     sampler: false,
-    latency: Limiter::LATE,
+    latency: |_| Limiter::LATE,
     build: |sr| Box::new(Output { returns: Default::default(), comp: Squash::default(), gain: Ramp::default(), limiter: Limiter::default(), lowest: 1.0, release: [pole(0.06, sr), pole(0.6, sr)] }),
 };
 

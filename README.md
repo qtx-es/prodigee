@@ -51,18 +51,30 @@ With a track chosen, an effect of **Add** goes into it already plugged in, and t
 
 | | |
 |---|---|
-| Equalizer | six bands that follow the analog curves up to 20 kHz (matched filters, after [Vicanek](https://www.vicanek.de/articles/BiquadFits.pdf)), dynamic, in mid/side, over the spectrum of what sounds. Drag its points; the wheel changes the Q |
+| Equalizer | twelve bands that follow the analog curves up to 20 kHz (matched filters, after [Vicanek](https://www.vicanek.de/articles/BiquadFits.pdf)), of up to 96 dB per octave, dynamic, in mid/side, without delay or of linear phase, with automatic gain |
 | Compressor | clean, glue, opto and fet, with side chain, look-ahead and parallel mix |
 | Multiband | three bands that turn down and lift |
-| Limiter | sees what comes and measures the peaks between samples; the master has one too |
+| De-esser | compares the esses with the voice, not with a fixed level: it does the same in a whisper and in a shout |
+| Gate | gate and expander, with hysteresis and side chain; it sees the hits before they come |
+| Limiter | sees what comes and measures the peaks between samples and the loudness of the song in LUFS; the master has one too |
 | Transients | the hit and the tail, apart |
 | Saturator | a 12AX7 stage from Koren's equations, a transformer with the memory of its iron, or a desk |
 | Tape Machine | the hysteresis of Jiles and Atherton as in [Chowdhury, 2019](https://dafx.de/paper-archive/details/Z5Ow_E5YHVxvndTAyeEuzA), the losses of the head, its bump, wow and flutter |
 | Distortion | seven shapes |
+| Multiband Drive | lows, mids and highs, each with its own dirt |
+| Moving Filter | two filters that an LFO in time and the level of the sound move |
 | Modulation | chorus, ensemble, flanger, phaser, vibrato, tremolo |
 | Echo | in time, clean or as an old tape |
 | Reverb | sixteen lines that feed each other through an orthogonal matrix with [diffusion inside](https://arxiv.org/abs/1912.08888), five spaces, a decay for the lows and another for the highs, freeze, shimmer and ducking |
 | Stereo | width, and the lows in the center |
+
+Those that work over a curve or a level have a screen where it is changed by hand, over the sound itself:
+
+- **Equalizer.** Double click makes a band, and near the ends it is already a shelf or a cut. Drag it; the wheel changes its Q, Alt and drag make it dynamic, and a right click has the rest. In grey what comes in, in blue what goes out. **Listen** plays only what that band touches while it is held. **Compare with…** draws another channel over it, and in red where they cover each other.
+- **Compressor, gate, limiter and de-esser.** The last seconds, what was taken away from them and the threshold, which is dragged.
+- **Multiband and Multiband Drive.** The crossovers and what each band does, over the spectrum; each band can be heard alone.
+- **Reverb.** How long each frequency lasts, with three points to change it.
+- **Moving Filter.** Its curve as it moves.
 
 Those that distort work at four times the sample rate. What each one delays is compensated in the whole rack, sends included. `cargo test -p prodigee-core --test effects -- --nocapture` measures them: curves, harmonics, aliasing, true peak, decay and what they cost.
 
@@ -91,7 +103,7 @@ Four ideas hold it up:
 - **There is only one way to change a project**: a list of `Op` (`ops.rs`), applied whole or not at all. The panel and Claude use the same ones, so undo, validation and saving work the same for both.
 - **Modules describe themselves** (`catalog.rs`): parameters, ports and what they are for. The front, the back and what Claude knows come from there.
 - **The audio thread never waits nor allocates.** The panel builds a `Plan` and sends it without locks; the modules that were sounding move into the new one with their voices and echoes.
-- **Everything sounds at its time.** Each kind says how many samples it takes (`latency`), and the `Plan` delays the others to match.
+- **Everything sounds at its time.** Each kind says how many samples it takes with its parameters (`latency`), and the `Plan` delays the others to match.
 
 ### Adding a module
 

@@ -3,7 +3,7 @@
 
 use anthropic::transport::mock::MockHttpClient;
 use anthropic::types::beta::messages::{BetaMessage, BetaToolUseBlockParam};
-use eframe::egui::{Event, Key, Modifiers, OutputCommand, Pos2, Rect, vec2};
+use eframe::egui::{Event, Key, Modifiers, OutputCommand, Pos2, Rect, pos2, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use prodigee::app::App;
@@ -460,7 +460,7 @@ fn the_equalizer_is_drawn_and_its_points_move() {
     let ops = json!([
         {"op": "add", "kind": "prism", "id": "lead"},
         {"op": "add", "kind": "channel", "id": "lead_ch"},
-        {"op": "add", "kind": "equalizer", "id": "tone", "params": {"b1_type": "low cut 24", "b1_freq": 70, "b2_freq": 300, "b2_gain": -5, "b4_freq": 2500, "b4_gain": 3, "b4_range": -9, "b6_gain": 4}},
+        {"op": "add", "kind": "equalizer", "id": "tone", "params": {"b1_on": "on", "b2_on": "on", "b3_on": "on", "b4_on": "on", "b6_on": "on", "b1_type": "low cut 24", "b1_freq": 70, "b2_freq": 300, "b2_gain": -5, "b4_freq": 2500, "b4_gain": 3, "b4_range": -9, "b6_gain": 4}},
         {"op": "clip", "id": "lead", "clip": 1, "start": 0, "len": 64, "notes": [{"step": 0, "pitch": 45, "len": 64}]},
         {"op": "connect", "from": "lead.out", "to": "tone.in"},
         {"op": "connect", "from": "tone.out", "to": "lead_ch.in"},
@@ -469,6 +469,23 @@ fn the_equalizer_is_drawn_and_its_points_move() {
     p.apply(&serde_json::from_value::<Vec<_>>(ops).unwrap()).unwrap();
     let mut h = open(p, MockHttpClient::new());
     let get = |h: &Harness<App>, key: &str| h.state().project().module("tone").unwrap().params[key];
+    // a new one, where it is asked, and heard alone while the button is held
+    let screen = rect(&h, "tone screen");
+    let at = pos2(screen.left() + screen.width() * 0.8, screen.center().y - 60.0);
+    click(&mut h, at);
+    click(&mut h, at);
+    assert!(get(&h, "b5_on") == 1.0 && (get(&h, "b5_freq") - 5024.0).abs() < 60.0 && get(&h, "b5_gain") > 8.0, "{} {}", get(&h, "b5_freq"), get(&h, "b5_gain"));
+    h.hover_at(rect(&h, "tone listen 5").center());
+    h.drag_at(rect(&h, "tone listen 5").center());
+    h.run_steps(2);
+    h.drop_at(rect(&h, "tone listen 5").center());
+    h.run_steps(2);
+    let knob = rect(&h, "tone b5_q").center();
+    drag(&mut h, knob, knob - vec2(0.0, 30.0));
+    assert!(get(&h, "b5_q") > 1.0);
+    h.get_by_label("tone remove band").click();
+    h.run_steps(2);
+    assert_eq!(get(&h, "b5_on"), 0.0);
     let at = rect(&h, "tone band 3").center();
     drag(&mut h, at, at + vec2(80.0, -40.0));
     assert!(get(&h, "b3_gain") > 4.0 && get(&h, "b3_freq") > 700.0, "{} {}", get(&h, "b3_gain"), get(&h, "b3_freq"));
@@ -510,4 +527,60 @@ fn effects_are_plugged_in_where_they_are_asked() {
     h.get_by_label("Remove tape1").click();
     h.run_steps(3);
     assert_eq!(into(&h, "bass_ch", "in"), "echo.out");
+}
+
+/// Each effect with a screen, with the song going through it.
+#[test]
+fn the_effects_show_what_they_do() {
+    let mut p = demo::project();
+    let first = p.modules.len();
+    let kinds = ["comp", "multiband", "limiter", "gate", "deesser", "heat", "filter", "reverb"];
+    for kind in kinds {
+        p.apply(&p.ops_to_insert(kind, "drums")).unwrap();
+    }
+    let ops = json!([
+        {"op": "preset", "id": "comp1", "name": "Drums, snap"}, {"op": "preset", "id": "multiband1", "name": "Over the top"},
+        {"op": "preset", "id": "limiter1", "name": "Louder drums"}, {"op": "preset", "id": "gate1", "name": "Drums, tight"},
+        {"op": "preset", "id": "deesser1", "name": "Cymbals"}, {"op": "preset", "id": "heat1", "name": "Drums, thick"},
+        {"op": "preset", "id": "filter1", "name": "Slow sweep"}, {"op": "set", "id": "reverb1", "params": {"mix": 0.2}}
+    ]);
+    p.apply(&serde_json::from_value::<Vec<_>>(ops).unwrap()).unwrap();
+    for i in 0..kinds.len() {
+        let id = p.modules.iter().filter(|m| m.id.ends_with('1') && kinds.contains(&m.kind.as_str())).nth(i).unwrap().id.clone();
+        p.apply(&[prodigee_core::ops::Op::Move { id, index: i }]).unwrap();
+    }
+    assert_eq!(p.modules.len(), first + kinds.len());
+    let mut h = sized(p, MockHttpClient::new(), 2500.0);
+    let get = |h: &Harness<App>, id: &str, key: &str| {
+        let project = h.state().project();
+        let m = project.module(id).unwrap();
+        m.get(m.spec().param(key).unwrap())
+    };
+    for (handle, id, key, by) in [
+        ("comp1 threshold", "comp1", "threshold", vec2(0.0, 20.0)),
+        ("limiter1 ceiling", "limiter1", "ceiling", vec2(0.0, 20.0)),
+        ("gate1 threshold", "gate1", "threshold", vec2(0.0, -12.0)),
+        ("deesser1 low", "deesser1", "low", vec2(-20.0, 0.0)),
+        ("multiband1 high_freq", "multiband1", "high_freq", vec2(30.0, 0.0)),
+        ("multiband1 mid_gain", "multiband1", "mid_gain", vec2(0.0, -20.0)),
+        ("heat1 mid_drive", "heat1", "mid_drive", vec2(0.0, -20.0)),
+        ("filter1 a", "filter1", "a_cutoff", vec2(60.0, 0.0)),
+        ("reverb1 tail", "reverb1", "decay", vec2(0.0, -20.0)),
+    ] {
+        // the label of the knob is the same: the handle is drawn first
+        let at = h.get_all_by_label(handle).next().unwrap().rect().center();
+        let before = get(&h, id, key);
+        drag(&mut h, at, at + by);
+        let after = get(&h, id, key);
+        assert_ne!(before, after, "{handle}");
+        h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+        h.run_steps(2);
+        assert_eq!(get(&h, id, key), before, "{handle}: one step of undo");
+    }
+    h.key_press(Key::Space);
+    for _ in 0..30 {
+        std::thread::sleep(Duration::from_millis(40));
+        h.step();
+    }
+    shot(&mut h, "effects");
 }

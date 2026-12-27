@@ -156,7 +156,7 @@ Modulation: 8 slots, each adds from * amount to its target. At 1 it moves a pitc
     buses: 0,
     presets: presets::PRESETS,
     sampler: true,
-    latency: 0,
+    latency: |_| 0,
     build: |sr| {
         // made here, and not in the thread of the audio
         let (tables, model) = (&*TABLES, &*MODEL);

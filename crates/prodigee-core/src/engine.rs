@@ -83,6 +83,10 @@ pub trait Processor: Send {
     /// `p` are the parameters in the order of the catalog. It has to fill all
     /// of its outputs.
     fn process(&mut self, cx: &Context, p: &[f32], inputs: &Inputs, out: &mut [Signal]);
+    /// What it wants to show in its screen, whatever it is.
+    fn tell(&self, _: &mut [f32; SAID]) {}
+    /// The person wants to hear only a part of it, from 1; 0 is all.
+    fn listen(&mut self, _: usize) {}
     /// Decibels that it is turning down, for the panel.
     fn reduction(&self) -> f32 {
         0.0
@@ -142,9 +146,28 @@ pub struct Gauge {
     peak: AtomicU32,
     reduction: AtomicU32,
     /// Its last sound, only if somebody asked for it.
-    scope: OnceLock<Box<[AtomicU32]>>,
+    scope: OnceLock<Scope>,
     at: AtomicUsize,
+    said: [AtomicU32; SAID],
 }
+
+/// Numbers that a module can tell to its screen.
+pub const SAID: usize = 16;
+
+/// What the screens of the modules draw.
+struct Scope {
+    before: Box<[AtomicU32]>,
+    after: Box<[AtomicU32]>,
+    /// For each moment: the peak that came in, the one that went out and what was
+    /// taken away, in dB.
+    past: Box<[[AtomicU32; 3]]>,
+    /// Moments that went by.
+    now: AtomicUsize,
+}
+
+/// Samples of each moment, and how many are kept.
+pub const MOMENT: usize = 4 * BLOCK;
+pub const MOMENTS: usize = 1024;
 
 /// Samples that the panel can see.
 pub const SEEN: usize = 4096;
@@ -162,9 +185,54 @@ impl Gauge {
     /// The last `SEEN` samples, both sides together. The first time there is
     /// only silence.
     pub fn sound(&self) -> Vec<f32> {
-        let scope = self.scope.get_or_init(|| (0..SEEN).map(|_| AtomicU32::new(0)).collect());
+        self.line(&self.scope().after)
+    }
+    /// The same of what came in.
+    pub fn sound_before(&self) -> Vec<f32> {
+        self.line(&self.scope().before)
+    }
+    fn scope(&self) -> &Scope {
+        let line = || (0..SEEN).map(|_| AtomicU32::new(0)).collect();
+        self.scope.get_or_init(|| Scope { before: line(), after: line(), past: (0..MOMENTS).map(|_| Default::default()).collect(), now: AtomicUsize::new(0) })
+    }
+    fn line(&self, line: &[AtomicU32]) -> Vec<f32> {
         let at = self.at.load(Relaxed);
-        (0..SEEN).map(|i| f32::from_bits(scope[(at + i) % SEEN].load(Relaxed))).collect()
+        (0..SEEN).map(|i| f32::from_bits(line[(at + i) % SEEN].load(Relaxed))).collect()
+    }
+    /// How many moments went by, and the last ones: peak before, peak after and
+    /// decibels taken away.
+    pub fn past(&self) -> (usize, Vec<[f32; 3]>) {
+        let scope = self.scope();
+        let now = scope.now.load(Relaxed);
+        // the one that is being written is not whole
+        (now, (1..MOMENTS).map(|i| scope.past[(now + i) % MOMENTS].each_ref().map(|x| f32::from_bits(x.load(Relaxed)))).collect())
+    }
+    pub fn said(&self) -> [f32; SAID] {
+        self.said.each_ref().map(|x| f32::from_bits(x.load(Relaxed)))
+    }
+
+    /// From the audio thread, after each block.
+    fn look(&self, before: Option<&Signal>, after: &Signal, reduction: f32) {
+        let Some(scope) = self.scope.get() else { return };
+        let at = self.at.load(Relaxed);
+        let mut peaks = [0f32, 0.0, reduction];
+        for (k, (line, signal)) in [(&scope.before, before), (&scope.after, Some(after))].into_iter().enumerate() {
+            for i in 0..BLOCK {
+                let (l, r) = signal.map_or((0.0, 0.0), |s| (s.l[i], s.r[i]));
+                peaks[k] = peaks[k].max(l.abs()).max(r.abs());
+                line[(at + i) % SEEN].store(((l + r) * 0.5).to_bits(), Relaxed);
+            }
+        }
+        self.at.store((at + BLOCK) % SEEN, Relaxed);
+        let now = scope.now.load(Relaxed);
+        let first = at.is_multiple_of(MOMENT);
+        for (slot, x) in scope.past[now % MOMENTS].iter().zip(peaks) {
+            let old = if first { 0.0 } else { f32::from_bits(slot.load(Relaxed)) };
+            slot.store(old.max(x).to_bits(), Relaxed);
+        }
+        if (at + BLOCK).is_multiple_of(MOMENT) {
+            scope.now.store(now + 1, Relaxed);
+        }
     }
 }
 
@@ -381,7 +449,7 @@ impl Plan {
 /// Delays what arrives early, so that everything that is added was played at the
 /// same time. Returns how late the song comes out.
 fn align(nodes: &mut [Node], out: usize) -> usize {
-    let latency = |n: &Node| crate::catalog::spec(n.kind).map_or(0, |s| s.latency);
+    let latency = |n: &Node| crate::catalog::spec(n.kind).map_or(0, |s| (s.latency)(&n.params));
     // what comes from the sends of the master went through the desk already, and
     // what comes from its insert, also through the returns
     let mut round = vec![0; nodes.len()];
@@ -478,6 +546,8 @@ pub enum Message {
     /// Where the sound card leaves what it hears.
     Input(Option<Consumer<Frame>>),
     Preview { node: usize, pitch: u8 },
+    /// Hear only a part of a module.
+    Listen { node: usize, part: usize },
     /// A key that somebody presses, or lets go with a velocity of 0.
     Key { node: usize, tag: u16, pitch: u8, vel: f32 },
     /// A MIDI keyboard, and which module it plays.
@@ -742,6 +812,11 @@ impl Engine {
                 self.primed = false;
                 return std::mem::replace(&mut self.source, source).map(Garbage::Input);
             }
+            Message::Listen { node, part } => {
+                if let Some(node) = self.plan.nodes.get_mut(node) {
+                    node.proc.listen(part);
+                }
+            }
             Message::Key { node, tag, pitch, vel } => self.key(node, tag, pitch, vel),
             Message::Keyboard(keyboard) => {
                 self.lift_all();
@@ -869,13 +944,11 @@ impl Engine {
             } else {
                 node.meter.peak.store(peak.max(node.meter.peak() * self.fall).to_bits(), Relaxed);
                 node.meter.reduction.store(node.proc.reduction().to_bits(), Relaxed);
-                if let Some(scope) = node.meter.scope.get() {
-                    let at = node.meter.at.load(Relaxed);
-                    for (i, (l, r)) in main.l.iter().zip(&main.r).enumerate() {
-                        scope[(at + i) % SEEN].store(((l + r) * 0.5).to_bits(), Relaxed);
-                    }
-                    node.meter.at.store((at + BLOCK) % SEEN, Relaxed);
-                }
+                let before = if node.wires.is_empty() { None } else { inputs.get(0) };
+                node.meter.look(before, main, node.proc.reduction());
+                let mut said = [0.0; SAID];
+                node.proc.tell(&mut said);
+                node.meter.said.iter().zip(said).for_each(|(slot, x)| slot.store(x.to_bits(), Relaxed));
             }
         }
     }

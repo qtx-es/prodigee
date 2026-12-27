@@ -65,7 +65,7 @@ pub static SPEC: Spec = Spec {
     buses: 1 + SENDS,
     presets: &[],
     sampler: false,
-    latency: 0,
+    latency: |_| 0,
     build: |_| Box::new(Channel::default()),
 };
 

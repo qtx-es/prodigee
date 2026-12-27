@@ -27,7 +27,7 @@ pub static SPEC: Spec = Spec {
     buses: 0,
     presets: PRESETS,
     sampler: false,
-    latency: Quad::LATE,
+    latency: |_| Quad::LATE,
     build: |_| {
         tube();
         Langevin::get();

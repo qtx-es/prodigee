@@ -153,8 +153,9 @@ pub struct Spec {
     pub presets: &'static [Preset],
     /// It can be given a sample to play.
     pub sampler: bool,
-    /// Samples that its sound comes out late. The engine delays the others to match.
-    pub latency: usize,
+    /// Samples that its sound comes out late, with these parameters. The engine
+    /// delays the others to match.
+    pub latency: fn(&[f32]) -> usize,
     pub build: fn(sample_rate: f32) -> Box<dyn Processor>,
 }
 
@@ -197,11 +198,15 @@ pub static CATALOG: &[&Spec] = &[
     &modules::equalizer::SPEC,
     &modules::comp::SPEC,
     &modules::multiband::SPEC,
+    &modules::deesser::SPEC,
+    &modules::gate::SPEC,
     &modules::limiter::SPEC,
     &modules::transient::SPEC,
     &modules::saturator::SPEC,
     &modules::tape::SPEC,
     &modules::drive::SPEC,
+    &modules::heat::SPEC,
+    &modules::filter::SPEC,
     &modules::modulation::SPEC,
     &modules::delay::SPEC,
     &modules::reverb::SPEC,
@@ -223,6 +228,13 @@ pub fn describe() -> String {
     for s in CATALOG {
         let _ = writeln!(out, "## {}\n{}\ntrack: {}\ninputs: {}\noutputs: {}", s.kind, s.about, format!("{:?}", s.track).to_lowercase(), ports(s.inputs), ports(s.outputs));
         for p in s.params {
+            // equal bands are told once
+            if p.key.starts_with("b2_on") {
+                let _ = writeln!(out, "- b2_…, b3_… up to b12_…: the same for the other bands; give them their type and freq");
+            }
+            if p.key.starts_with('b') && p.key[1..].starts_with(|c: char| c.is_ascii_digit()) && !p.key.starts_with("b1_") {
+                continue;
+            }
             let _ = match p.scale {
                 Scale::Choice(names) => writeln!(out, "- {}: one of {} (default {})", p.key, names.join(" | "), p.show(p.default)),
                 _ => writeln!(out, "- {}: {} to {} {} (default {})", p.key, p.min, p.max, p.unit, p.default),
