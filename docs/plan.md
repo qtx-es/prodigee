@@ -58,7 +58,7 @@
 
 ## Song
 - [x] What is not saved is kept aside, and offered if the program ended without warning
-- [ ] The same for a recording that has not ended yet
+- [x] The same for a recording that has not ended yet
 
 ## Rack
 - [x] Fold, name and copy modules; patches in files

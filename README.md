@@ -29,7 +29,7 @@ For Claude: `ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platf
 
 All of these can be changed in **File > Keys of the commands**, and are kept in `~/.config/prodigee/keys.json`.
 
-What is not saved is kept aside every few seconds, and what was recorded, as soon as it ends. If the program or the computer stops without warning, the next time it offers to bring the song back. It is in `~/.local/state/prodigee/unsaved`, and it is removed when the song is saved.
+What is not saved is kept aside every few seconds, and what is recorded, while it sounds. If the program or the computer stops without warning, the next time it offers to bring the song back. It is in `~/.local/state/prodigee/unsaved`, and it is removed when the song is saved.
 
 ### Recording notes
 

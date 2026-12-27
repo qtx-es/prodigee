@@ -1517,3 +1517,67 @@ fn what_was_not_saved_comes_back() {
     assert_eq!(std::fs::read_dir(&bad).unwrap().count(), 1);
     std::fs::remove_dir_all(&root).unwrap();
 }
+
+/// The program ends in the middle of a recording: what there was until then is
+/// in its track.
+#[test]
+fn a_recording_that_did_not_end_comes_back() {
+    let root = std::env::temp_dir().join(format!("prodigee-live-{}", std::process::id()));
+    let files = |root: &std::path::Path| -> Vec<String> {
+        let inside = std::fs::read_dir(root).into_iter().flatten().flatten().flat_map(|e| std::fs::read_dir(e.path()).unwrap().flatten());
+        inside.map(|e| e.file_name().to_string_lossy().into_owned()).collect()
+    };
+    let record = |h: &mut Harness<App>, ms: u64| {
+        h.get_by_label("Record").click();
+        for _ in 0..ms / 20 {
+            std::thread::sleep(Duration::from_millis(20));
+            h.step();
+        }
+    };
+    let wait = |h: &mut Harness<App>, what: &str, until: &dyn Fn(&Harness<App>) -> bool| {
+        let limit = Instant::now() + Duration::from_secs(5);
+        while !until(h) {
+            assert!(Instant::now() < limit, "{what}: {:?}", files(&root));
+            std::thread::sleep(Duration::from_millis(10));
+            h.step();
+        }
+    };
+    let clips = |h: &Harness<App>| h.state().project().module("voice").unwrap().clips.len();
+    let mut h = open(demo::project(), MockHttpClient::new());
+    h.state_mut().keep_aside(root.clone());
+    h.get_by_label("track voice rec").click();
+    h.get_by_label("Count-in").click();
+    h.run_steps(3);
+    // one that ends: its files leave when the song has it
+    record(&mut h, 600);
+    assert!(files(&root).iter().any(|f| f == "live1-0.raw"), "{:?}", files(&root));
+    h.get_by_label("Stop").click();
+    wait(&mut h, "it does not end", &|h| clips(h) == 1 && files(&root).iter().any(|f| f == "take1.wav") && !files(&root).iter().any(|f| f.starts_with("live")));
+    // and one that does not
+    h.key_press(Key::Home);
+    h.run_steps(2);
+    record(&mut h, 1200);
+    assert!(files(&root).iter().any(|f| f == "live2.json"), "{:?}", files(&root));
+    drop(h);
+
+    let mut h = open(demo::project(), MockHttpClient::new());
+    h.state_mut().keep_aside(root.clone());
+    h.run_steps(3);
+    h.get_by_label("Bring it back").click();
+    h.run_steps(3);
+    let m = h.state().project().module("voice").unwrap().clone();
+    let last = m.clips.iter().max_by(|a, b| a.len.total_cmp(&b.len)).unwrap();
+    let seconds = last.len * 15.0 / 124.0;
+    assert!(last.start == 0.0 && (0.7..2.0).contains(&seconds), "{seconds} {:?}", m.clips);
+    wait(&mut h, "it is not kept", &|_| !files(&root).iter().any(|f| f.starts_with("live")));
+    // it is not put twice
+    drop(h);
+    let mut h = open(demo::project(), MockHttpClient::new());
+    h.state_mut().keep_aside(root.clone());
+    h.run_steps(3);
+    h.get_by_label("Bring it back").click();
+    h.run_steps(3);
+    assert_eq!(h.state().project().module("voice").unwrap().clips, m.clips);
+    eframe::App::on_exit(h.state_mut());
+    std::fs::remove_dir(&root).unwrap();
+}

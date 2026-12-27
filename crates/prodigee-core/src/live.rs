@@ -7,8 +7,12 @@ use crate::modules::audio::choose;
 use crate::project::{Module, Project};
 use crate::take::{Take, Takes};
 use rtrb::{Consumer, Producer, RingBuffer};
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::io::Write;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
+use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -55,6 +59,7 @@ struct Writer {
     peaks: Arc<Mutex<Shape>>,
     /// Samples that what comes by a cable is late.
     late: Arc<AtomicU32>,
+    file: Option<PathBuf>,
 }
 
 /// What an audio track records: what comes from the sound card, or the cable of
@@ -69,6 +74,66 @@ struct Recording {
     delay: f32,
     /// To end without waiting for the engine.
     stop: Arc<AtomicBool>,
+}
+
+/// A recording that is also being written to files, so that it is not lost if
+/// the program ends before it does.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Aside {
+    pub start: f32,
+    pub sr: f32,
+    /// What each one records, how late it arrives, and its file.
+    pub sounds: Vec<(Source, f32, PathBuf)>,
+}
+
+impl Aside {
+    /// What there is in its files, as if it had ended there.
+    pub fn read(self) -> Result<Recorded, String> {
+        let mut start = self.start;
+        let sounds = self.sounds.into_iter().map(|(from, delay, file)| {
+            let data = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+            let mut written = Written::default();
+            // it could have ended in the middle of one
+            data.as_chunks::<8>().0.iter().for_each(|b| add(&mut written, [f32::from_le_bytes([b[0], b[1], b[2], b[3]]), f32::from_le_bytes([b[4], b[5], b[6], b[7]])]));
+            Ok(part(from, delay, self.sr, written, &mut start))
+        }).collect::<Result<_, String>>()?;
+        Ok(Recorded { start, sounds })
+    }
+}
+
+/// Writes to a file what it is given, in a thread of its own: a disc that is
+/// slow must not disturb the recording.
+fn copy(file: PathBuf) -> Sender<Vec<Heard>> {
+    let (give, take) = channel::<Vec<Heard>>();
+    std::thread::spawn(move || {
+        let Ok(mut out) = std::fs::File::create(file) else { return };
+        let mut safe = Instant::now();
+        while let Ok(frames) = take.recv() {
+            let bytes: Vec<u8> = frames.iter().flatten().flat_map(|x| x.to_le_bytes()).collect();
+            if out.write_all(&bytes).is_err() {
+                return;
+            }
+            if safe.elapsed() > Duration::from_secs(2) {
+                let _ = out.sync_data();
+                safe = Instant::now();
+            }
+        }
+    });
+    give
+}
+
+fn add(to: &mut Written, frame: Heard) {
+    if frame[0] == TURN { to.1.push((to.0.len(), frame[1])) } else { to.0.push(frame) }
+}
+
+fn part(from: Source, delay: f32, sr: f32, (frames, mut turns): Written, start: &mut f32) -> Part {
+    if let Some((0, step)) = turns.first() {
+        // where the other machine started
+        *start = *step;
+        turns.remove(0);
+    }
+    let turns = turns.into_iter().map(|(at, step)| (at as f32 / sr, step)).collect();
+    Part { from, delay, sr, frames, turns }
 }
 
 /// What was played between record and stop.
@@ -133,6 +198,8 @@ pub struct Controller {
     pub click_level: f32,
     /// Another machine rules when it plays.
     following: bool,
+    /// How the files start where the next recording is also written.
+    pub aside: Option<PathBuf>,
 }
 
 pub struct Player {
@@ -167,6 +234,7 @@ pub fn pair(project: &Project, takes: &Takes, sr: f32) -> (Controller, Player) {
         click: false,
         click_level: 1.0,
         following: false,
+        aside: None,
         stale: false,
     };
     let mut engine = Engine::new(plan, sr as f64);
@@ -192,22 +260,30 @@ fn places(project: &Project, plan: &Plan) -> HashMap<String, usize> {
 
 /// Keeps in memory what the engine records, in its own thread: the panel can be
 /// stopped by a dialog or by being covered, and nothing must be lost.
-fn write_down(mut source: Consumer<Heard>, shape: Arc<Mutex<Shape>>, stop: Arc<AtomicBool>) -> JoinHandle<Written> {
+fn write_down(mut source: Consumer<Heard>, shape: Arc<Mutex<Shape>>, stop: Arc<AtomicBool>, file: Option<PathBuf>) -> JoinHandle<Written> {
     std::thread::spawn(move || {
-        let mut frames: Vec<Heard> = Vec::new();
-        let mut turns = Vec::new();
+        let mut all = Written::default();
+        let copy = file.map(copy);
         loop {
             let over = source.is_abandoned() || stop.load(Relaxed);
+            let mut new = Vec::new();
             while let Ok(frame) = source.pop() {
-                if frame[0] == TURN { turns.push((frames.len(), frame[1])) } else { frames.push(frame) }
+                add(&mut all, frame);
+                if copy.is_some() {
+                    new.push(frame);
+                }
             }
+            if let Some(copy) = copy.as_ref().filter(|_| !new.is_empty()) {
+                let _ = copy.send(new);
+            }
+            let (frames, turns) = &all;
             if let Ok(mut shape) = shape.lock() {
                 let done = shape.peaks.len() * crate::take::PEAK;
                 shape.turn = turns.last().map(|(at, step)| (*step, at.div_ceil(crate::take::PEAK)));
                 shape.peaks.extend(frames[done..].as_chunks::<{ crate::take::PEAK }>().0.iter().map(|c| c.iter().flatten().fold(0f32, |m, x| m.max(x.abs()))));
             }
             if over {
-                return (frames, turns);
+                return all;
             }
             std::thread::sleep(Duration::from_millis(30));
         }
@@ -317,9 +393,11 @@ impl Controller {
         if self.send(Message::Record { sinks, wait }) {
             self.playing |= !self.following;
             let stop = Arc::new(AtomicBool::new(false));
-            let writers = writers.into_iter().map(|(from, source, late)| {
+            let aside = self.aside.take();
+            let writers = writers.into_iter().enumerate().map(|(i, (from, source, late))| {
+                let file = aside.as_ref().map(|a| PathBuf::from(format!("{}-{i}.raw", a.display())));
                 let peaks = Arc::new(Mutex::new(Shape::default()));
-                Writer { from, thread: write_down(source, peaks.clone(), stop.clone()), peaks, late }
+                Writer { from, thread: write_down(source, peaks.clone(), stop.clone(), file.clone()), peaks, late, file }
             }).collect();
             self.recording = Some(Recording { start, writers, keys: Performer::default(), delay: 0.0, stop });
         }
@@ -464,20 +542,24 @@ impl Controller {
         Some(self.made(recording))
     }
 
-    fn made(&self, r: Recording) -> Recorded {
+    /// How to read again what is being recorded, if it goes to files.
+    pub fn recording_aside(&self) -> Option<Aside> {
+        let r = self.recording.as_ref()?;
+        let sounds = r.writers.iter().map(|w| Some((w.from.clone(), self.late(r, w), w.file.clone()?))).collect::<Option<_>>()?;
+        Some(Aside { start: r.start, sr: self.sr, sounds })
+    }
+
+    /// What comes by a cable is late what the effects take, and nobody had to
+    /// hear it.
+    fn late(&self, r: &Recording, w: &Writer) -> f32 {
+        if w.from.is_some() { w.late.load(Relaxed) as f32 / self.sr } else { r.delay.clamp(0.0, 1.0) }
+    }
+
+    fn made(&self, mut r: Recording) -> Recorded {
         let mut start = r.start;
-        let sounds = r.writers.into_iter().map(|w| {
-            let (frames, mut turns) = w.thread.join().unwrap_or_default();
-            if let Some((0, step)) = turns.first() {
-                // where the other machine started
-                start = *step;
-                turns.remove(0);
-            }
-            let turns = turns.into_iter().map(|(at, step)| (at as f32 / self.sr, step)).collect();
-            // what comes by a cable is late what the effects take, and nobody
-            // had to hear it
-            let delay = if w.from.is_some() { w.late.load(Relaxed) as f32 / self.sr } else { r.delay.clamp(0.0, 1.0) };
-            Part { from: w.from, delay, sr: self.sr, frames, turns }
+        let sounds = std::mem::take(&mut r.writers).into_iter().map(|w| {
+            let delay = self.late(&r, &w);
+            part(w.from, delay, self.sr, w.thread.join().unwrap_or_default(), &mut start)
         }).collect();
         Recorded { start, sounds }
     }

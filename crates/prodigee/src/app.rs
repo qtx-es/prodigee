@@ -4,7 +4,7 @@ use crate::desk::Desk;
 use crate::hand::Hand;
 use crate::keys::{self, Chooser, Do, Keys};
 use crate::midi::Midi;
-use crate::safe::{self, Left, Safe};
+use crate::safe::{self, Left, Live, Safe};
 use crate::piano::{self, Piano};
 use crate::rack::{Action, Rack};
 use crate::screen;
@@ -614,9 +614,9 @@ impl App {
         self.project().modules.iter().filter(|m| m.kind == "audio" && on(self.project(), &m.id, "rec")).map(|m| m.id.clone()).collect()
     }
 
-    fn keep(&mut self, recorded: &Recorded) {
+    fn keep(&mut self, recorded: &Recorded, tracks: Vec<String>) {
         let mut ops = Vec::new();
-        for id in self.armed() {
+        for id in tracks {
             let input = self.project().module(&id).and_then(|m| m.params.get("input").copied()).unwrap_or(0.0);
             let Some(part) = recorded.of(&id).filter(|p| p.seconds() > 0.0) else { continue };
             match self.document.ops_to_record(&id, part.take(input), recorded.start, part.delay, &part.turns) {
@@ -669,6 +669,13 @@ impl App {
             }
             self.document.seal();
             self.made.clear();
+            // it is also written to files while it sounds
+            if audio && let Some(safe) = &mut self.safe {
+                match safe.begin(&self.document, self.path.as_deref()) {
+                    Ok(files) => self.audio.controller.aside = Some(files),
+                    Err(e) => self.notice = Some(e),
+                }
+            }
             let bar = self.project().bars().meter(self.audio.controller.step() as f64).bar() as f32;
             self.audio.controller.record(if self.count_in { bar * self.count as f32 } else { 0.0 }, &sounds);
         }
@@ -817,10 +824,13 @@ impl App {
                 let left = self.left.remove(i);
                 let Some(safe) = &mut self.safe else { return };
                 match safe.take_back(left) {
-                    Ok((project, takes, path)) => {
-                        self.replace(project, takes, path);
+                    Ok(back) => {
+                        self.replace(back.project, back.takes, back.path);
                         self.document.dirty = true;
                         self.notice = Some("It is as it was. Save it to keep it".into());
+                        if let Some((recorded, tracks)) = back.recorded {
+                            self.keep(&recorded, tracks);
+                        }
                     }
                     Err((left, e)) => {
                         self.left.insert(i, left);
@@ -1245,7 +1255,7 @@ impl eframe::App for App {
             }
             self.notice = self.audio.problem.clone();
             if let Some(recorded) = cut {
-                self.keep(&recorded);
+                self.keep(&recorded, self.armed());
             }
         }
         if self.hand.learning.is_some() && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
@@ -1288,7 +1298,7 @@ impl eframe::App for App {
             }
         }
         if let Some(recorded) = self.audio.controller.recorded() {
-            self.keep(&recorded);
+            self.keep(&recorded, self.armed());
         }
         // what comes by a cable does not need the microphone
         let wanted = self.project().modules.iter().any(|m| m.kind == "audio" && self.project().cable_to(&m.id, "in").is_none() && (on(self.project(), &m.id, "rec") || on(self.project(), &m.id, "monitor")));
@@ -1333,7 +1343,8 @@ impl eframe::App for App {
         self.tone(ui.ctx(), &mut actions);
         self.chooser.show(ui.ctx(), &mut self.keys, self.keep);
         self.left_behind(ui.ctx());
-        if let Some(Err(e)) = self.safe.as_mut().map(|s| s.look(&self.document, self.path.as_deref())) {
+        let live = self.audio.controller.recording_aside().map(|sound| Live { sound, tracks: self.armed() });
+        if let Some(Err(e)) = self.safe.as_mut().map(|s| s.look(&self.document, self.path.as_deref(), live)) {
             self.notice = Some(e);
         }
         for action in actions {
