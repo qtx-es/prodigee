@@ -4,6 +4,7 @@ use crate::desk::Desk;
 use crate::hand::Hand;
 use crate::keys::{self, Chooser, Do, Keys};
 use crate::midi::Midi;
+use crate::safe::{self, Left, Safe};
 use crate::piano::{self, Piano};
 use crate::rack::{Action, Rack};
 use crate::screen;
@@ -59,6 +60,9 @@ pub struct App {
     /// The keys and what is chosen stay for other days: not in the tests.
     keep: bool,
     chooser: Chooser,
+    /// Where what is not saved is kept aside, and what others left there.
+    safe: Option<Safe>,
+    left: Vec<Left>,
     /// The channel whose equalizer is seen over the desk.
     toned: Option<String>,
     /// The outputs and the inputs that there are, since the menu was opened.
@@ -161,7 +165,17 @@ impl App {
         let mut app = Self::with(ctx, project, takes, path, Chat::new(ctx));
         (app.keys, app.keep) = (Keys::kept(), true);
         app.keys.share(ctx);
+        if let Some(root) = safe::root() {
+            app.keep_aside(root);
+        }
         app
+    }
+
+    /// What is not saved is kept in that folder, and what is there is offered.
+    pub fn keep_aside(&mut self, root: PathBuf) {
+        let safe = Safe::new(root);
+        self.left = safe.left();
+        self.safe = Some(safe);
     }
 
     pub fn with_assistant(ctx: &Context, project: Project, assistant: Assistant) -> Self {
@@ -192,6 +206,8 @@ impl App {
             keys: Keys::default(),
             keep: false,
             chooser: Chooser::default(),
+            safe: None,
+            left: Vec::new(),
             toned: None,
             devices: Default::default(),
             played: Vec::new(),
@@ -773,6 +789,52 @@ impl App {
         }
     }
 
+    /// What was not saved when the program ended the last time.
+    fn left_behind(&mut self, ctx: &Context) {
+        if self.left.is_empty() {
+            return;
+        }
+        let (mut open, mut chosen) = (true, None);
+        Window::new("Not saved the last time").default_pos(ctx.content_rect().center_top() + vec2(-240.0, 80.0)).open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
+            ui.label(RichText::new("The program ended before these were saved. If you close this, they will be offered again the next time").color(DIM).size(11.0));
+            for (i, left) in self.left.iter().enumerate() {
+                ui.horizontal(|ui| {
+                    let r = ui.label(left.says());
+                    if let Some(path) = &left.path {
+                        r.on_hover_text(path.display().to_string());
+                    }
+                    for (label, back) in [("Bring it back", true), ("Throw it away", false)] {
+                        if ui.button(label).clicked() {
+                            chosen = Some((i, back));
+                        }
+                    }
+                });
+            }
+        });
+        match chosen {
+            Some((i, false)) => self.left.remove(i).throw_away(),
+            Some((i, true)) if self.can_leave() => {
+                let left = self.left.remove(i);
+                let Some(safe) = &mut self.safe else { return };
+                match safe.take_back(left) {
+                    Ok((project, takes, path)) => {
+                        self.replace(project, takes, path);
+                        self.document.dirty = true;
+                        self.notice = Some("It is as it was. Save it to keep it".into());
+                    }
+                    Err((left, e)) => {
+                        self.left.insert(i, left);
+                        self.notice = Some(format!("It cannot be read: {e}"));
+                    }
+                }
+            }
+            _ => {}
+        }
+        if !open {
+            self.left.clear();
+        }
+    }
+
     fn plugins_menu(&mut self, ui: &mut Ui) {
         ui.set_min_width(320.0);
         let mut all = catalog::plugins();
@@ -1146,6 +1208,13 @@ impl App {
 }
 
 impl eframe::App for App {
+    /// It ends as the person wants, with everything saved or thrown away.
+    fn on_exit(&mut self) {
+        if let Some(safe) = &mut self.safe {
+            safe.forget();
+        }
+    }
+
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
         self.shortcuts(ui);
         self.chat.attend(&mut self.document);
@@ -1263,6 +1332,10 @@ impl eframe::App for App {
         actions.extend(middle.inner);
         self.tone(ui.ctx(), &mut actions);
         self.chooser.show(ui.ctx(), &mut self.keys, self.keep);
+        self.left_behind(ui.ctx());
+        if let Some(Err(e)) = self.safe.as_mut().map(|s| s.look(&self.document, self.path.as_deref())) {
+            self.notice = Some(e);
+        }
         for action in actions {
             if let Action::Edit(label, ops) | Action::Drag(label, ops) = &action {
                 self.hand.follow(label, ops, false, self.document.project(), &self.audio.controller);

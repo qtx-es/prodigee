@@ -233,7 +233,7 @@ impl Chooser {
 
     pub fn show(&mut self, ctx: &Context, keys: &mut Keys, keep: bool) {
         let mut open = self.open;
-        Window::new("Keys of the commands").open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
+        Window::new("Keys of the commands").default_pos(ctx.content_rect().center_top() + vec2(-240.0, 80.0)).open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
             ui.set_width(470.0);
             ui.label(RichText::new("Click on a key and press another, with Ctrl, Alt or Shift if you want. Esc leaves it as it was. While the keyboard to play is open, its letters are notes").color(DIM).size(11.0));
             let mut changed = false;

@@ -1442,3 +1442,78 @@ fn the_equalizer_opens_over_the_desk() {
     shot(&mut h, "desk_equalizer");
     assert!(h.query_by_label_contains("Equalizer of the master").is_some());
 }
+
+/// The program ends without warning, and nothing is lost: neither what was
+/// recorded nor what was done.
+#[test]
+fn what_was_not_saved_comes_back() {
+    let root = std::env::temp_dir().join(format!("prodigee-unsaved-{}", std::process::id()));
+    let songs = |root: &std::path::Path| std::fs::read_dir(root).into_iter().flatten().flatten().filter(|e| e.path().join("song.json").exists()).count();
+    let mut h = open(demo::project(), MockHttpClient::new());
+    h.state_mut().keep_aside(root.clone());
+    h.run_steps(5);
+    assert!(!root.exists(), "there is nothing to keep yet");
+    h.get_by_label("track voice rec").click();
+    h.get_by_label("Count-in").click();
+    h.run_steps(3);
+    h.get_by_label("Record").click();
+    h.run_steps(2);
+    std::thread::sleep(Duration::from_millis(500));
+    h.run_steps(2);
+    h.get_by_label("Stop").click();
+    let limit = Instant::now() + Duration::from_secs(5);
+    // a recording does not wait for its turn
+    let takes = |root: &std::path::Path| std::fs::read_dir(root).into_iter().flatten().flatten().any(|e| std::fs::read_to_string(e.path().join("song.json")).is_ok_and(|t| t.contains("take1.wav")));
+    while !takes(&root) {
+        assert!(Instant::now() < limit, "it is not kept");
+        std::thread::sleep(Duration::from_millis(10));
+        h.step();
+    }
+    let before = h.state().project().clone();
+    assert_eq!(before.module("voice").unwrap().clips.len(), 1);
+    // while it is open, nobody else offers it
+    let mut other = open(demo::project(), MockHttpClient::new());
+    other.state_mut().keep_aside(root.clone());
+    other.run_steps(3);
+    assert!(other.query_by_label("Bring it back").is_none());
+    drop((other, h));
+
+    let mut h = open(demo::project(), MockHttpClient::new());
+    h.state_mut().keep_aside(root.clone());
+    h.run_steps(3);
+    assert!(h.query_by_label_contains("A song without a name, less than a minute ago").is_some());
+    shot(&mut h, "left_behind");
+    h.get_by_label("Bring it back").click();
+    h.run_steps(3);
+    let mut after = h.state().project().clone();
+    // it never opens with a microphone on
+    let mut before = before;
+    for p in [&mut before, &mut after] {
+        p.apply(&[Op::set("voice", "rec", 0.0)]).unwrap();
+    }
+    assert_eq!(after, before);
+    assert_eq!(songs(&root), 1);
+    // it is there until the song is saved, or it ends well
+    eframe::App::on_exit(h.state_mut());
+    assert_eq!(std::fs::read_dir(&root).unwrap().count(), 0);
+    drop(h);
+
+    // one that is broken does not stop anything, and can be thrown away
+    let bad = root.join("1-1");
+    std::fs::create_dir_all(&bad).unwrap();
+    for (name, what) in [("lock", ""), ("song.json", "{"), ("mine.txt", "of the person")] {
+        std::fs::write(bad.join(name), what).unwrap();
+    }
+    let mut h = open(demo::project(), MockHttpClient::new());
+    h.state_mut().keep_aside(root.clone());
+    h.run_steps(3);
+    h.get_by_label("Bring it back").click();
+    h.run_steps(3);
+    assert!(h.query_by_label_contains("It cannot be read").is_some());
+    h.get_by_label("Throw it away").click();
+    h.run_steps(3);
+    assert!(h.query_by_label("Throw it away").is_none());
+    // only what is ours
+    assert_eq!(std::fs::read_dir(&bad).unwrap().count(), 1);
+    std::fs::remove_dir_all(&root).unwrap();
+}

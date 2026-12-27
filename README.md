@@ -29,6 +29,8 @@ For Claude: `ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platf
 
 All of these can be changed in **File > Keys of the commands**, and are kept in `~/.config/prodigee/keys.json`.
 
+What is not saved is kept aside every few seconds, and what was recorded, as soon as it ends. If the program or the computer stops without warning, the next time it offers to bring the song back. It is in `~/.local/state/prodigee/unsaved`, and it is removed when the song is saved.
+
 ### Recording notes
 
 Press Record (Ctrl/Cmd Enter) with no audio track armed and play: with the mouse, with the letters or with a MIDI keyboard. All the MIDI keyboards that are plugged in play in the chosen track, with their velocity and their pedal. Each note is written when its key goes up, over what the clip had or in a new one. With the loop on, it goes around and you can play over what you played before. It is a single step of undo.

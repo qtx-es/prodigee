@@ -10,5 +10,6 @@ mod piano;
 mod rack;
 mod room;
 mod screen;
+mod safe;
 pub mod sequencer;
 mod widgets;
