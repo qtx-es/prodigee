@@ -10,7 +10,7 @@ use prodigee::app::App;
 use prodigee_ai::Assistant;
 use prodigee_core::demo;
 use prodigee_core::ops::Op;
-use prodigee_core::project::{Clip, Content, PortRef, Project};
+use prodigee_core::project::{Clip, Content, PortRef, Project, Zone};
 use prodigee_core::take::Take;
 use serde_json::json;
 use std::time::{Duration, Instant};
@@ -907,6 +907,17 @@ fn wave(freq: f32, level: f32, seconds: f32) -> Take {
     Take::new(48000.0, x.clone(), x)
 }
 
+/// Eight of them in a second.
+fn hits() -> Take {
+    let mut hits = vec![0f32; 48000];
+    for hit in 0..8 {
+        for i in 0..3000 {
+            hits[hit * 6000 + i] = (i as f32 * 0.2).sin() * (-(i as f32) / 600.0).exp();
+        }
+    }
+    Take::new(48000.0, hits.clone(), hits)
+}
+
 /// The samplers, the pads and the curves, by their screens.
 #[test]
 fn samples_are_put_in_their_keys() {
@@ -920,13 +931,6 @@ fn samples_are_put_in_their_keys() {
     h.state_mut().load_samples("sampler1", takes.map(|(n, f, l)| (n.to_string(), wave(f, l, 0.5))).into(), 0);
     let zones = h.state().project().module("sampler1").unwrap().zones.clone();
     assert_eq!(zones.iter().map(|z| (z.low, z.high, z.hard)).collect::<Vec<_>>(), [(0, 51, 1.0), (52, 63, 0.5), (52, 63, 1.0), (64, 127, 1.0)]);
-    let mut hits = vec![0f32; 48000];
-    for hit in 0..8 {
-        for i in 0..3000 {
-            hits[hit * 6000 + i] = (i as f32 * 0.2).sin() * (-(i as f32) / 600.0).exp();
-        }
-    }
-    let hits = || Take::new(48000.0, hits.clone(), hits.clone());
     h.state_mut().load_samples("slicer1", vec![("loop".into(), hits())], 0);
     assert_eq!(h.state().project().module("slicer1").unwrap().zones[0].slices.len(), 8);
     h.run_steps(3);
@@ -1730,4 +1734,225 @@ fn the_demo_songs_open() {
     h.run_steps(3);
     assert!(h.state().project().module("flute").is_some());
     assert!(h.get_all_by_label_contains("load ").count() > 0);
+}
+
+/// Clips go to other tracks, leave copies, start later, and several are cut at once.
+#[test]
+fn clips_change_track_and_go_together() {
+    let project = || {
+        let mut p = Project::default();
+        p.apply(&p.ops_to_add("synth")).unwrap();
+        p.apply(&p.ops_to_add("synth")).unwrap();
+        let ops: Vec<Op> = serde_json::from_value(json!([
+            {"op": "clip", "id": "synth1", "clip": 1, "start": 16, "len": 32, "notes": [{"step": 0, "pitch": 48}, {"step": 20, "pitch": 52}]},
+            {"op": "mark", "id": "synth1", "clip": 1, "name": "Riff"},
+            {"op": "clip", "id": "synth2", "clip": 1, "start": 64, "len": 32, "notes": [{"step": 4, "pitch": 60}]}
+        ])).unwrap();
+        p.apply(&ops).unwrap();
+        p
+    };
+    let bar = 16.0 * 2.6;
+    let clips = |h: &Harness<App>, id: &str| h.state().project().module(id).unwrap().clips.clone();
+    let undo = |h: &mut Harness<App>| {
+        h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+        h.run_steps(2);
+    };
+    let mut h = open(project(), MockHttpClient::new());
+    let before = h.state().project().clone();
+    let a = rect(&h, "synth1 clip 1").center();
+    let below = rect(&h, "synth2 track").center().y;
+
+    // to the track below, a bar later, in one step of undo
+    drag(&mut h, a, pos2(a.x + bar, below));
+    assert!(clips(&h, "synth1").is_empty());
+    let new = &clips(&h, "synth2")[..];
+    let new = new.iter().find(|c| c.name.as_deref() == Some("Riff")).expect("with its name");
+    assert_eq!((new.start, new.len), (32.0, 32.0));
+    undo(&mut h);
+    assert_eq!(*h.state().project(), before);
+
+    // with Ctrl it leaves a copy
+    h.event(Event::ModifiersChanged(Modifiers::COMMAND));
+    drag(&mut h, a, pos2(a.x + 6.0 * bar, a.y));
+    h.event(Event::ModifiersChanged(Modifiers::NONE));
+    h.run_steps(2);
+    assert_eq!(clips(&h, "synth1").iter().map(|c| c.start).collect::<Vec<_>>(), [16.0, 112.0]);
+    undo(&mut h);
+    assert_eq!(*h.state().project(), before);
+
+    // from its start: what is left sounds where it did
+    let r = rect(&h, "synth1 clip 1");
+    drag(&mut h, r.left_center() + vec2(2.0, 0.0), r.left_center() + vec2(2.0 + bar, 0.0));
+    let c = clips(&h, "synth1").remove(0);
+    let Content::Notes(notes) = &c.content else { panic!() };
+    assert_eq!((c.start, c.len, notes.iter().map(|n| (n.step, n.pitch)).collect::<Vec<_>>()), (32.0, 16.0, vec![(4.0, 52)]));
+    undo(&mut h);
+    assert_eq!(*h.state().project(), before);
+
+    // a box that grows over both and shrinks again has only the last
+    let b = rect(&h, "synth2 clip 1").center();
+    let from = pos2(a.x + 9.0 * bar, b.y + 12.0);
+    h.hover_at(from);
+    h.step();
+    h.drag_at(from);
+    h.step();
+    for to in [pos2(a.x, a.y), b] {
+        for i in 1..=4 {
+            h.hover_at(from + (to - from) * i as f32 / 4.0);
+            h.step();
+        }
+    }
+    h.drop_at(b);
+    h.run_steps(2);
+    h.key_press(Key::Delete);
+    h.run_steps(2);
+    assert_eq!((clips(&h, "synth1").len(), clips(&h, "synth2").len()), (1, 0));
+    undo(&mut h);
+
+    // both are cut, and both come back
+    drag(&mut h, from, a);
+    h.input_mut().events.push(Event::Cut);
+    h.step();
+    let text = h.output().platform_output.commands.iter().find_map(|c| if let OutputCommand::CopyText(t) = c { Some(t.clone()) } else { None }).expect("in the clipboard");
+    h.run_steps(2);
+    assert!(clips(&h, "synth1").is_empty() && clips(&h, "synth2").is_empty());
+    h.input_mut().events.push(Event::Paste(text));
+    h.run_steps(2);
+    let (one, two) = (clips(&h, "synth1"), clips(&h, "synth2"));
+    assert_eq!((one.len(), two.len()), (1, 1));
+    assert_eq!((one[0].start, two[0].start, one[0].name.as_deref()), (0.0, 48.0, Some("Riff")));
+    shot(&mut h, "clips");
+}
+
+/// Ctrl+D puts the notes that are chosen again, right after them.
+#[test]
+fn notes_are_duplicated() {
+    let mut p = Project::default();
+    p.apply(&p.ops_to_add("synth")).unwrap();
+    let ops: Vec<Op> = serde_json::from_value(json!([
+        {"op": "clip", "id": "synth1", "clip": 1, "start": 0, "len": 32, "notes": [{"step": 0, "pitch": 48}, {"step": 2, "pitch": 52, "len": 1.5}, {"step": 20, "pitch": 50}]},
+        {"op": "clip", "id": "synth1", "clip": 1, "len": 16}
+    ])).unwrap();
+    p.apply(&ops).unwrap();
+    let mut h = open(p, MockHttpClient::new());
+    let at = rect(&h, "synth1 clip 1").center();
+    double_click(&mut h, at);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    h.run_steps(2);
+    for _ in 0..4 {
+        h.key_press_modifiers(Modifiers::COMMAND, Key::D);
+        h.run_steps(2);
+    }
+    let c = clip(&h, "synth1", 1);
+    let Content::Notes(notes) = &c.content else { panic!() };
+    let heard: Vec<_> = notes.iter().filter(|n| n.step < 16.0).map(|n| (n.step, n.pitch)).collect();
+    assert_eq!(heard, [0.0, 4.0, 8.0, 12.0].iter().flat_map(|s| [(*s, 48), (s + 2.0, 52)]).collect::<Vec<_>>());
+    assert_eq!(h.state().project().module("synth1").unwrap().clips.len(), 1, "the clip is not");
+}
+
+/// A cut that is between two that almost touch still can be dragged.
+#[test]
+fn cuts_that_almost_touch_are_dragged() {
+    let mut p = Project::default();
+    p.apply(&p.ops_to_add("slicer")).unwrap();
+    let id = p.modules.iter().find(|m| m.kind == "slicer").unwrap().id.clone();
+    p.apply(&[Op::Zones { id, zones: vec![Zone { take: "loop".into(), slices: vec![0.0, 0.5, 0.5002, 0.5004], ..Zone::default() }] }]).unwrap();
+    let file = prodigee_core::file::save(&p, &[("loop".to_string(), std::sync::Arc::new(hits()))].into()).unwrap();
+    let mut h = open(Project::default(), MockHttpClient::new());
+    h.state_mut().bring_file(&file).unwrap();
+    h.run_steps(3);
+    let cuts = |h: &Harness<App>| h.state().project().modules.iter().find(|m| m.kind == "slicer").unwrap().zones[0].slices.clone();
+    let at = rect(&h, "slicer1 cut 2").center();
+    drag(&mut h, at, at + vec2(-60.0, 0.0));
+    let cuts = cuts(&h);
+    assert!(cuts.len() == 4 && cuts.is_sorted(), "{cuts:?}");
+}
+
+/// Somebody who does not look at what they touch. With PRODIGEE_CHANCE=n it goes
+/// on for n times longer, and PRODIGEE_SEED starts it from another place.
+#[test]
+fn whatever_is_touched_the_panel_goes_on() {
+    let number = |name: &str| std::env::var(name).ok().and_then(|x| x.parse::<u64>().ok());
+    let times = 250 * number("PRODIGEE_CHANCE").unwrap_or(1);
+    let mut songs = vec![demo::project()];
+    let mut big = demo::project();
+    for (i, kind) in ["equalizer", "comp", "multiband", "sampler", "slicer", "elastic", "pads", "curve", "operators", "lanes", "arp", "chords", "beat", "prism", "filter"].into_iter().enumerate() {
+        big.apply(&[Op::Add { id: format!("m{i}"), kind: kind.into(), params: Default::default() }]).unwrap();
+    }
+    songs.push(big);
+    for (n, song) in songs.into_iter().enumerate() {
+        let mut state = number("PRODIGEE_SEED").unwrap_or(1).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ n as u64;
+        let mut dice = move |n: usize| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 16) as usize % n.max(1)
+        };
+        let tall = [1100.0, 3600.0][n];
+        let mut h = sized(song, MockHttpClient::new(), tall);
+        if n == 1 {
+            for i in [3, 4, 5, 6, 7] {
+                h.state_mut().load_samples(&format!("m{i}"), vec![("tone".into(), wave(300.0, 0.4, 1.0)), ("loop".into(), hits())], 0);
+            }
+            h.run_steps(2);
+        }
+        let mut done: Vec<String> = Vec::new();
+        let (mut was, mut changes) = (h.state().project().clone(), 0);
+        let all = [Key::Delete, Key::Space, Key::Escape, Key::Enter, Key::Tab, Key::A, Key::C, Key::D, Key::V, Key::X, Key::Z, Key::Y, Key::S, Key::F4, Key::ArrowLeft, Key::ArrowRight, Key::ArrowUp, Key::ArrowDown, Key::Num1, Key::Home, Key::Q, Key::W];
+        for step in 0..times {
+            // where something can be touched, or anywhere
+            let places: Vec<(String, Rect)> = h.query_all(egui_kittest::kittest::By::new().predicate(|n| n.raw_bounds().is_some())).map(|n| (egui_kittest::kittest::NodeT::accesskit_node(&n).label().unwrap_or_default().to_string(), n.rect())).filter(|(name, r)| !name.is_empty() && !name.starts_with("piano ") && r.is_finite() && r.area() < 400_000.0 && h.ctx.content_rect().intersects(*r)).collect();
+            let place = |dice: &mut dyn FnMut(usize) -> usize| {
+                let any = Rect::from_min_size(pos2(0.0, 0.0), vec2(1440.0, tall));
+                let (name, r) = if places.is_empty() || dice(12) == 0 { ("nothing".to_string(), any) } else { places[dice(places.len())].clone() };
+                (name, r.min + vec2(r.width() * dice(100) as f32 / 99.0, r.height() * dice(100) as f32 / 99.0))
+            };
+            let (name, at) = place(&mut dice);
+            let what = dice(12);
+            let to = if dice(2) == 0 { place(&mut dice).1 } else { at + vec2(dice(121) as f32 - 60.0, dice(121) as f32 - 60.0) };
+            let held = [Modifiers::NONE, Modifiers::NONE, Modifiers::SHIFT, Modifiers::COMMAND, Modifiers::ALT][dice(5)];
+            let key = all[dice(all.len())];
+            done.push(format!("{step}: {what} on {name:?} {at} to {to}, {held:?} {key:?}"));
+            let last = done[done.len().saturating_sub(12)..].join("\n");
+            let go = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                match what {
+                    0..=2 => click(&mut h, at),
+                    3 => double_click(&mut h, at),
+                    4 => right_click(&mut h, at),
+                    5 | 6 => drag(&mut h, at, to),
+                    7 => {
+                        h.event(Event::ModifiersChanged(held));
+                        drag(&mut h, at, to);
+                        h.event(Event::ModifiersChanged(Modifiers::NONE));
+                    }
+                    8 => {
+                        h.hover_at(at);
+                        h.event(Event::MouseWheel { unit: eframe::egui::MouseWheelUnit::Point, source: eframe::egui::MouseWheelSource::Unknown, delta: vec2(dice(81) as f32 - 40.0, dice(161) as f32 - 80.0), phase: eframe::egui::TouchPhase::Move, modifiers: held });
+                        h.run_steps(2);
+                    }
+                    9 => {
+                        h.event(Event::Text(["7", "-", "x", "1e9", ".", "\u{f1}"][dice(6)].into()));
+                        h.run_steps(2);
+                    }
+                    _ => {
+                        h.key_press_modifiers(held, key);
+                        h.run_steps(2);
+                    }
+                }
+            }));
+            assert!(go.is_ok(), "song {n}, after:\n{last}");
+            if was != *h.state().project() {
+                (was, changes) = (h.state().project().clone(), changes + 1);
+            }
+            if step % 25 == 0 {
+                let project = h.state().project();
+                let again = Project::from_json(&project.to_json()).unwrap_or_else(|e| panic!("song {n}: it could not be opened again: {e}, after:\n{last}"));
+                assert!(again == *project, "song {n}: it is another one when it is opened again, after:\n{last}");
+            }
+        }
+        shot(&mut h, &format!("touched_{n}"));
+        // or it would prove nothing
+        assert!(changes > times / 20, "song {n}: it changed only {changes} times of {times}");
+        println!("song {n}: {changes} changes in {times}");
+    }
 }

@@ -417,3 +417,46 @@ fn parts_choose_their_version() {
     let (q, takes) = file::load(&file::save(d.project(), d.takes()).unwrap()).unwrap();
     assert_eq!((&q, takes.len()), (d.project(), 3));
 }
+
+/// A clip that starts later or sooner plays the same notes at the same moments.
+#[test]
+fn a_clip_starts_somewhere_else() {
+    let note = |step: f32, pitch: u8| Note { step, pitch, len: 1.0, vel: 0.8 };
+    let clip = |cycle: Option<f32>, len: f32| Clip { clip: 1, start: 16.0, len, cycle, name: None, color: None, mute: false, content: Content::Notes(vec![note(0.0, 40), note(3.0, 41), note(5.5, 42), note(14.0, 43)]) };
+    let heard = |c: &Clip, from: f32| {
+        let mut all: Vec<_> = prodigee_core::arrange::flat(c).iter().map(|n| (((n.step + c.start) * 100.0).round() as i32, n.pitch)).filter(|n| n.0 >= (from * 100.0) as i32).collect();
+        all.sort();
+        all
+    };
+    for old in [clip(None, 16.0), clip(Some(16.0), 64.0), clip(Some(6.0), 40.0), clip(None, 8.0)] {
+        for start in [17.0, 19.0, 21.5, 23.0] {
+            let new = old.starting(start);
+            assert_eq!((new.start, new.end()), (start, old.end()));
+            assert_eq!(heard(&new, start), heard(&old, start), "{:?} from {start}", old.cycle);
+            if let Content::Notes(notes) = &new.content {
+                assert!(notes.iter().all(|n| n.step >= 0.0 && n.step < new.inside()));
+            }
+        }
+        let sooner = old.starting(10.0);
+        assert_eq!(heard(&sooner, 16.0), heard(&old, 16.0));
+        assert_eq!(heard(&sooner, 0.0).len() > heard(&old, 0.0).len(), old.cycle.is_some(), "what repeats fills the new space");
+    }
+}
+
+/// The notes that a shorter clip does not play are not heard after a change.
+#[test]
+fn what_does_not_fit_stays_quiet() {
+    let mut p = Project::default();
+    p.apply(&p.ops_to_add("synth")).unwrap();
+    let ops: Vec<Op> = serde_json::from_value(serde_json::json!([
+        {"op": "clip", "id": "synth1", "clip": 1, "start": 0, "len": 16, "notes": [{"step": 2, "pitch": 50}, {"step": 9, "pitch": 70}, {"step": 12, "pitch": 71}]},
+        {"op": "clip", "id": "synth1", "clip": 1, "len": 8}
+    ])).unwrap();
+    p.apply(&ops).unwrap();
+    for touch in [Touch::Reverse, Touch::Loosen { time: 0.1, vel: 0.1 }, Touch::Quantize { grid: 7.0, strength: 1.0, ends: false }, Touch::Scale(0.5), Touch::Scale(2.0), Touch::Transpose(3), Touch::Invert, Touch::Legato { gap: 0.0 }] {
+        let mut q = p.clone();
+        q.apply(&q.ops_to_touch("synth1", 1, &[], touch)).unwrap_or_else(|e| panic!("{touch:?}: {e}"));
+        let c = q.module("synth1").unwrap().clip(1).unwrap();
+        assert_eq!(prodigee_core::arrange::flat(c).len(), 1, "{touch:?}");
+    }
+}

@@ -666,11 +666,21 @@ impl Kind for Lv2 {
         // SAFETY: those of the plugin that has just sounded
         unsafe {
             if let Some(w) = self.work.worker.get().as_ref() {
-                self.work.done.each(|_, data| {
-                    if let Some(f) = w.answer {
-                        f(handle, data.len() as u32, data.as_ptr().cast());
+                let answer = |data: &[u8]| if let Some(f) = w.answer {
+                    f(handle, data.len() as u32, data.as_ptr().cast());
+                };
+                if self.work.offline.get() {
+                    // an answer can ask for more work, which is done there and answers too
+                    for _ in 0..64 {
+                        let all = self.work.done.take();
+                        if all.is_empty() {
+                            break;
+                        }
+                        all.iter().for_each(|(_, data)| answer(data));
                     }
-                });
+                } else {
+                    self.work.done.each(|_, data| answer(data));
+                }
                 if let Some(f) = w.done {
                     f(handle);
                 }

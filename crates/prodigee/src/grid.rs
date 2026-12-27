@@ -160,7 +160,7 @@ impl Grids {
             return;
         }
         if keys::hit(ui.ctx(), Do::All) {
-            self.chosen = notes.to_vec();
+            self.chosen = notes.iter().copied().filter(|n| n.step < clip.inside()).collect();
             self.select = true;
         }
         let chosen = places(notes, &self.chosen);
@@ -193,7 +193,19 @@ impl Grids {
         }
         let gone = cut || keys::hit(ui.ctx(), Do::Remove);
         let mut new: Vec<Note> = notes.to_vec();
-        if gone {
+        if !gone && keys::hit(ui.ctx(), Do::Duplicate) {
+            // right after them, where the grid says that they end
+            let (first, end) = chosen.iter().map(|i| notes[*i]).fold((f32::INFINITY, 0f32), |(a, b), n| (a.min(n.step), b.max(n.step + n.len)));
+            let grid = self.step();
+            let long = if grid > 0.0 { ((end - first) / grid - 0.01).ceil().max(1.0) * grid } else { end - first };
+            let copies: Vec<Note> = chosen.iter().map(|i| notes[*i]).map(|n| Note { step: n.step + long, ..n }).filter(|n| n.step < clip.inside()).collect();
+            if copies.is_empty() {
+                return;
+            }
+            new.retain(|n| !copies.iter().any(|c| (c.step - n.step).abs() < 0.01 && c.pitch == n.pitch));
+            new.extend(&copies);
+            self.chosen = copies;
+        } else if gone {
             new.retain(|n| !self.chosen.contains(n));
             self.chosen.clear();
         } else {
@@ -329,7 +341,7 @@ impl Grids {
             Rect::from_min_max(pos2(left + 0.5, bottom - high + 0.5), pos2((left + len * wide).min(field.right()), bottom - 0.5))
         };
         let (mut above, mut below) = (0, 0);
-        for n in notes {
+        for n in notes.iter().filter(|n| n.step < clip.inside()) {
             match row(n.pitch) {
                 Some(i) => {
                     let rect = place(n, i);
@@ -362,7 +374,7 @@ impl Grids {
         let time = ((pos.x - field.left()) / wide).clamp(0.0, steps as f32 - 0.01);
         let grid = self.step();
         let i = (((field.bottom() - pos.y) / high).max(0.0) as usize).min(rows.len() - 1);
-        let under = notes.iter().position(|n| n.pitch == rows[i].0 && place(n, i).expand2(vec2(1.0, 0.5)).contains(pos));
+        let under = notes.iter().position(|n| n.step < clip.inside() && n.pitch == rows[i].0 && place(n, i).expand2(vec2(1.0, 0.5)).contains(pos));
         let label = format!("Notes of {id}");
         let pitch = if drums { rows[i].0 as i32 } else { base as i32 + ((field.bottom() - pos.y) / high).floor() as i32 };
         if self.select {
@@ -394,7 +406,7 @@ impl Grids {
                     let y = |p: i32| row(p.clamp(0, 127) as u8).map_or(pos.y, |i| field.bottom() - (i as f32 + 0.5) * high);
                     let area = Rect::from_two_pos(pos2(x(held.step), y(held.pitch)), pos);
                     ui.painter().rect(area, 0.0, Color32::from_white_alpha(12), Stroke::new(1.0, INK), StrokeKind::Inside);
-                    let inside = notes.iter().filter(|n| row(n.pitch).is_some_and(|i| place(n, i).intersects(area)));
+                    let inside = notes.iter().filter(|n| n.step < clip.inside() && row(n.pitch).is_some_and(|i| place(n, i).intersects(area)));
                     self.chosen = held.chosen.iter().chain(inside.filter(|n| !held.chosen.contains(n))).copied().collect();
                 } else {
                     let first = held.chosen.iter().map(|n| n.step).fold(f32::INFINITY, f32::min);

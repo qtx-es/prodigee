@@ -93,7 +93,7 @@ enum Tool {
 }
 
 const TOOLS: [(Tool, &str, &str); 4] = [
-    (Tool::Select, "Select", "Moves clips. Dragging where there is nothing chooses several, and Ctrl adds one more"),
+    (Tool::Select, "Select", "Moves clips, also to another track; with Ctrl it leaves a copy. Dragging where there is nothing chooses several, and Ctrl adds one more"),
     (Tool::Cut, "Cut", "A click cuts a clip there"),
     (Tool::Mute, "Mute", "A click silences a clip, or lets it sound again"),
     (Tool::Erase, "Erase", "A click removes a clip"),
@@ -143,6 +143,8 @@ struct Grab {
     from: f32,
     /// The others that go with it, and where each one was.
     others: Vec<(String, u32, f32)>,
+    /// The other track where it is now, which can have it.
+    over: Option<String>,
 }
 
 pub struct Sequencer {
@@ -155,8 +157,8 @@ pub struct Sequencer {
     /// More clips that are chosen with it.
     also: Vec<(String, u32)>,
     tool: Tool,
-    /// Where a box to choose clips started.
-    frame: Option<Pos2>,
+    /// Where a box to choose clips started, and those that were chosen already.
+    frame: Option<(Pos2, Vec<(String, u32)>)>,
     /// The track that was touched last: there the keyboard plays and what is copied goes.
     pub chosen: Option<String>,
     copied: Option<Copied>,
@@ -182,11 +184,33 @@ impl Default for Sequencer {
     }
 }
 
-/// A clip in the clipboard, as text: so it can go to another window.
+/// Clips in the clipboard, as text: so they can go to another window.
 #[derive(Clone, Serialize, Deserialize)]
 struct Copied {
     prodigee_track: String,
     clip: Clip,
+    /// The others that were chosen, with their tracks.
+    #[serde(default)]
+    more: Vec<(String, Clip)>,
+}
+
+/// Which tracks can have it.
+fn track_of(content: &Content) -> Track {
+    if matches!(content, Content::Notes(_)) { Track::Notes } else { Track::Audio }
+}
+
+/// Puts clips in their tracks with numbers that are free. Returns which ones.
+fn put(project: &Project, clips: Vec<(String, Clip)>, ops: &mut Vec<Op>) -> Vec<(String, u32)> {
+    let mut free: std::collections::HashMap<String, u32> = Default::default();
+    let mut new = Vec::new();
+    for (id, clip) in clips {
+        let Some(module) = project.module(&id) else { continue };
+        let n = free.entry(id.clone()).or_insert(module.free_clip());
+        ops.extend(Clip { clip: *n, ..clip }.ops_to_write(&id));
+        new.push((id, *n));
+        *n += 1;
+    }
+    new
 }
 
 /// What the sequencer asks of the transport.
@@ -234,16 +258,19 @@ impl Sequencer {
         }
     }
 
-    fn copy(&mut self, ui: &Ui, id: &str, clip: &Clip) {
-        let copied = Copied { prodigee_track: id.into(), clip: clip.clone() };
+    /// With the others that are chosen, if it is one of them.
+    fn copy(&mut self, ui: &Ui, project: &Project, id: &str, clip: &Clip) {
+        let others = self.all(project).into_iter().filter(|(m, c)| self.has(id, clip.clip) && (m.id != id || c.clip != clip.clip));
+        let more = others.map(|(m, c)| (m.id.clone(), c.clone())).collect();
+        let copied = Copied { prodigee_track: id.into(), clip: clip.clone(), more };
         ui.ctx().copy_text(serde_json::to_string(&copied).expect("a clip is always valid JSON"));
         self.copied = Some(copied);
     }
 
-    /// In the chosen track if it can have it, or else in the one it came from.
-    /// With a clip open, its notes are added to those that there are.
+    /// In the chosen track if it can have it, or else in the one it came from;
+    /// those of several tracks, each one in its own. With a clip open, its notes are added to those that there are.
     fn paste(&mut self, copied: &Copied, start: f32, project: &Project, actions: &mut Vec<Action>) -> Option<Ask> {
-        let Clip { len, cycle, content, .. } = &copied.clip;
+        let content = &copied.clip.content;
         let open = self.editing.as_ref().and_then(|(id, n)| Some((id, project.module(id)?.clip(*n)?)));
         if let (Some((id, clip)), Content::Notes(new)) = (open, content) {
             let Content::Notes(old) = &clip.content else { return None };
@@ -256,21 +283,41 @@ impl Sequencer {
             actions.push(Action::Edit(format!("Paste notes in {id}"), vec![op]));
             return None;
         }
-        let wanted = if matches!(content, Content::Notes(_)) { Track::Notes } else { Track::Audio };
-        let places = [self.chosen.as_ref(), Some(&copied.prodigee_track)];
-        let module = places.into_iter().flatten().filter_map(|id| project.module(id)).find(|m| m.spec().track == wanted);
-        let module = module.or_else(|| project.modules.iter().find(|m| m.spec().track == wanted))?;
-        let (notes, audio) = match content.clone() {
-            Content::Notes(notes) => (Some(notes), None),
-            Content::Audio(sound) => (None, Some(sound)),
-        };
-        let (id, n) = (module.id.clone(), module.free_clip());
-        let op = Op::Clip { id: id.clone(), clip: n, start: Some(start), len: Some(*len), cycle: *cycle, notes, audio };
-        actions.push(Action::Edit(format!("Paste in {id}"), vec![op]));
-        self.chosen = Some(id.clone());
-        self.selected = Some((id, n));
+        let can = |id: &String, c: &Clip| project.module(id).is_some_and(|m| m.spec().track == track_of(&c.content));
+        let all: Vec<(&String, &Clip)> = std::iter::once((&copied.prodigee_track, &copied.clip)).chain(copied.more.iter().map(|(id, c)| (id, c))).collect();
+        let several = all.iter().any(|a| *a.0 != copied.prodigee_track);
+        let one = [self.chosen.as_ref(), Some(&copied.prodigee_track)].into_iter().flatten().find(|id| can(id, &copied.clip));
+        let one = one.or_else(|| project.modules.iter().map(|m| &m.id).find(|id| can(id, &copied.clip)));
+        let first = all.iter().map(|(_, c)| c.start).fold(f32::INFINITY, f32::min);
+        let end = all.iter().map(|(_, c)| c.end()).fold(0.0, f32::max);
+        let place = |(id, c): &(&String, &Clip)| Some(if several { *id } else { one? }).filter(|id| can(id, c)).map(|id| (id.clone(), Clip { start: start + c.start - first, ..(*c).clone() }));
+        let mut ops = Vec::new();
+        let mut new = put(project, all.iter().filter_map(place).collect(), &mut ops);
+        let last = new.pop()?;
+        actions.push(Action::Edit(if several { "Paste clips".into() } else { format!("Paste in {}", last.0) }, ops));
+        self.chosen = Some(last.0.clone());
+        (self.selected, self.also) = (Some(last), new);
         // so that the next one goes after it
-        Some(Ask::Seek(start + len))
+        Some(Ask::Seek(start + end - first))
+    }
+
+    /// Those that were dragged go to another track, or leave a copy where they
+    /// are now and come back.
+    fn dropped(&mut self, project: &Project, grab: &Grab, over: Option<String>, copy: bool) -> Vec<Op> {
+        let all = std::iter::once((&grab.id, grab.clip.clip, grab.clip.start)).chain(grab.others.iter().map(|o| (&o.0, o.1, o.2)));
+        let (mut ops, mut clips) = (Vec::new(), Vec::new());
+        for (id, n, start) in all {
+            let Some(clip) = project.module(id).and_then(|m| m.clip(n)) else { continue };
+            ops.push(if copy { moved(id, n, Some(start), None, None) } else { Op::RemoveClip { id: id.clone(), clip: n } });
+            clips.push((over.as_ref().unwrap_or(id).clone(), clip.clone()));
+        }
+        let mut new = put(project, clips, &mut ops);
+        if !new.is_empty() {
+            self.selected = Some(new.remove(0));
+        }
+        self.also = new;
+        self.chosen = over.or(self.chosen.take());
+        ops
     }
 
     /// The keys of the clip that is chosen.
@@ -319,7 +366,7 @@ impl Sequencer {
         let all = self.all(project);
         let gone = |all: &[(&Module, &Clip)]| all.iter().map(|(m, c)| Op::RemoveClip { id: m.id.clone(), clip: c.clip }).collect::<Vec<_>>();
         if copy || cut {
-            self.copy(ui, &id, clip);
+            self.copy(ui, project, &id, clip);
         }
         if cut {
             actions.push(Action::Edit(format!("Cut a clip of {id}"), gone(&all)));
@@ -400,7 +447,7 @@ impl Sequencer {
                     self.editing = None;
                 }
                 ui.label(RichText::new(format!("{}, clip {}", module.id, clip.clip)).color(INK));
-                ui.label(RichText::new("draw: click adds or removes, drag gives length, right click velocity · select: arrows, Ctrl+A, copy and paste").color(DIM).size(11.0));
+                ui.label(RichText::new("draw: click adds or removes, drag gives length, right click velocity · select: arrows, Ctrl+A, Ctrl+D, copy and paste").color(DIM).size(11.0));
             } else {
                 for (tool, name, about) in TOOLS {
                     if ui.selectable_label(self.tool == tool, name).on_hover_text(about).clicked() {
@@ -592,10 +639,24 @@ impl Sequencer {
                     }
                     let mut inner = ui.new_child(UiBuilder::new().max_rect(lane).id_salt(("lane", &module.id)));
                     inner.set_clip_rect(lane.intersect(ui.clip_rect()));
+                    if let (Some(grab), Some(p)) = (&mut self.grab, ui.input(|i| i.pointer.latest_pos()))
+                        && row.y_range().contains(p.y)
+                    {
+                        // all of them have to be of the same track to go to another
+                        let can = grab.part == Part::Whole && module.id != grab.id && module.spec().track == track_of(&grab.clip.content) && grab.others.iter().all(|o| o.0 == grab.id);
+                        grab.over = can.then(|| module.id.clone());
+                    }
                     self.lane(&mut inner, lane, project, module, takes, controller, &x_of, &step_at, actions);
+                    if let Some(grab) = self.grab.as_ref().filter(|g| g.over.as_ref() == Some(&module.id)) {
+                        let all = std::iter::once(grab.clip.clip).chain(grab.others.iter().map(|o| o.1));
+                        for c in all.filter_map(|n| project.module(&grab.id)?.clip(n)) {
+                            let rect = Rect::from_x_y_ranges(x_of(c.start)..=x_of(c.end()), lane.y_range()).shrink2(vec2(0.5, 1.0));
+                            inner.painter().rect(rect, 3.0, Color32::from_white_alpha(30), Stroke::new(1.5, LIT), StrokeKind::Inside);
+                        }
+                    }
                 }
                 // a box over the clips
-                if let Some(from) = self.frame {
+                if let Some(from) = self.frame.as_ref().map(|f| f.0) {
                     let to = ui.input(|i| i.pointer.latest_pos()).unwrap_or(from);
                     ui.painter().with_clip_rect(body).rect(Rect::from_two_pos(from, to), 0.0, Color32::from_white_alpha(12), Stroke::new(1.0, INK), StrokeKind::Inside);
                     if ui.input(|i| !i.pointer.any_down()) {
@@ -951,11 +1012,12 @@ impl Sequencer {
             self.chosen = Some(id.clone());
         }
         if back.drag_started() && self.tool == Tool::Select {
-            self.frame = ui.input(|i| i.pointer.press_origin());
             if !ui.input(|i| i.modifiers.command || i.modifiers.shift) {
                 self.selected = None;
                 self.also.clear();
             }
+            let before = self.selected.iter().chain(&self.also).cloned().collect();
+            self.frame = ui.input(|i| i.pointer.press_origin()).map(|p| (p, before));
         }
         // what the blocks play, under the clips of the song
         let ghosts = if ui.is_rect_visible(lane) { project.from_blocks(id) } else { Vec::new() };
@@ -1021,11 +1083,17 @@ impl Sequencer {
             }
             let r = ui.interact(rect.intersect(lane), Id::unique(("clip", id, clip.clip)), Sense::click_and_drag());
             r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{id} clip {}", clip.clip)));
-            if let (Some(from), Some(to)) = (self.frame, ui.input(|i| i.pointer.latest_pos()))
-                && Rect::from_two_pos(from, to).intersects(rect)
-                && !self.has(id, clip.clip)
-            {
-                if self.selected.is_none() { self.selected = Some((id.clone(), clip.clip)) } else { self.also.push((id.clone(), clip.clip)) }
+            if let (Some((from, before)), Some(to)) = (&self.frame, ui.input(|i| i.pointer.latest_pos())) {
+                let this = (id.clone(), clip.clip);
+                let inside = Rect::from_two_pos(*from, to).intersects(rect) || before.contains(&this);
+                match (inside, self.has(id, clip.clip)) {
+                    (true, false) if self.selected.is_none() => self.selected = Some(this),
+                    (true, false) => self.also.push(this),
+                    // the box became smaller
+                    (false, true) if self.selected.as_ref() == Some(&this) => self.selected = self.also.pop(),
+                    (false, true) => self.also.retain(|s| *s != this),
+                    _ => {}
+                }
             }
             let chosen = self.has(id, clip.clip);
             let color = clip.color.map_or(color_of(module), paint);
@@ -1064,7 +1132,7 @@ impl Sequencer {
             let part_at = |x: f32| {
                 if x > rect.right() - edge {
                     Part::End
-                } else if audio && clip.cycle.is_none() && x < rect.left() + edge {
+                } else if !(audio && clip.cycle.is_some()) && x < rect.left() + edge {
                     Part::Start
                 } else {
                     Part::Whole
@@ -1108,7 +1176,7 @@ impl Sequencer {
                 && let Some(p) = ui.input(|i| i.pointer.press_origin())
             {
                 let others = self.all(project).into_iter().filter(|(m, c)| m.id != *id || c.clip != clip.clip).map(|(m, c)| (m.id.clone(), c.clip, c.start)).collect();
-                self.grab = Some(Grab { id: id.clone(), clip: clip.clone(), part: part_at(p.x), from: step_at(p.x), others });
+                self.grab = Some(Grab { id: id.clone(), clip: clip.clone(), part: part_at(p.x), from: step_at(p.x), others, over: None });
             }
             if r.dragged()
                 && let (Some(grab), Some(p)) = (&self.grab, r.interact_pointer_pos())
@@ -1142,13 +1210,21 @@ impl Sequencer {
                         let start = self.snapped(old.start + by, project).max(first).min(old.end() - least);
                         moved(id, clip.clip, Some(start), Some(old.end() - start), Some(s.later(seconds(old.start, start))))
                     }
-                    (Part::Start, _) => continue,
+                    (Part::Start, Content::Notes(_)) => {
+                        let new = old.starting(self.snapped(old.start + by, project).min(old.end() - least));
+                        let Content::Notes(notes) = new.content else { continue };
+                        Op::Clip { id: id.clone(), clip: clip.clip, start: Some(new.start), len: Some(new.len), cycle: None, notes: Some(notes), audio: None }
+                    }
                 };
                 with.push(op);
                 actions.push(Action::Drag(format!("Move a clip of {id}"), with));
             }
-            if r.drag_stopped() {
-                self.grab = None;
+            if r.drag_stopped() && let Some(mut grab) = self.grab.take() {
+                let copy = ui.input(|i| i.modifiers.command) && grab.part == Part::Whole && (grab.over.is_some() || clip.start != grab.clip.start);
+                let over = grab.over.take();
+                if copy || over.is_some() {
+                    actions.push(Action::Drag(format!("Move a clip of {id}"), self.dropped(project, &grab, over, copy)));
+                }
             }
             if let Content::Audio(sound) = &clip.content {
                 self.fades(ui, rect, id, clip, sound, &time, actions);
@@ -1198,7 +1274,7 @@ impl Sequencer {
                     actions.push(Action::Edit(format!("Split a clip of {id}"), split));
                 }
                 if ui.button("Copy").clicked() {
-                    self.copy(ui, id, clip);
+                    self.copy(ui, project, id, clip);
                 }
                 if ui.button("Duplicate").clicked() {
                     actions.push(duplicate(module, clip));

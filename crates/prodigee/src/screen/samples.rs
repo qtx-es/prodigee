@@ -473,7 +473,10 @@ fn slicer(s: &mut Screen, takes: &Takes) {
         let (new, r) = mark(s, body, *cut, &format!("cut {i}"), LIT, true);
         if let Some(new) = new {
             let mut zones = zones.clone();
-            zones[at].slices[i] = new.clamp(cuts[i - 1] + 0.0005, cuts.get(i + 1).copied().unwrap_or(1.0) - 0.0005);
+            // between those at its sides, which can be very near
+            let (a, b) = (cuts[i - 1], cuts.get(i + 1).copied().unwrap_or(1.0));
+            let gap = 0.0005f32.min((b - a) / 2.0);
+            zones[at].slices[i] = new.min(b - gap).max(a + gap);
             change(s, "Cuts", true, zones);
         } else if r.double_clicked() || r.secondary_clicked() {
             let mut zones = zones.clone();

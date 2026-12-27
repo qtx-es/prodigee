@@ -248,8 +248,10 @@ fn scan(old: Vec<Entry>, again: bool, ask: impl Fn(Format, &Path) -> Result<Vec<
 fn param(k: &Knob) -> Param {
     let (label, unit) = (leak(&k.name), leak(&k.unit));
     let group = leak(if k.group.is_empty() { "Controls" } else { &k.group });
-    let (min, max) = (k.min as f32, if k.max > k.min { k.max } else { k.min + 1.0 } as f32);
-    let default = (k.default as f32).clamp(min, max);
+    // what they say of themselves can be anything
+    let low = if k.min.is_finite() { k.min.clamp(-1e30, 1e30) } else { 0.0 };
+    let (min, max) = (low as f32, if k.max > low { k.max.min(1e31) } else { low + 1.0 } as f32);
+    let default = if k.default.is_finite() { (k.default as f32).clamp(min, max) } else { min };
     let mut p = if k.names.len() > 1 && k.min == 0.0 {
         choice(label, group, k.names.iter().map(|n| leak(n)).collect::<Vec<_>>().leak(), default as usize)
     } else if k.whole {

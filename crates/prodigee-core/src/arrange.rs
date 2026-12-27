@@ -56,6 +56,31 @@ impl Clip {
         }
         ops
     }
+
+    /// The same notes in their moments of the song, with the clip starting at
+    /// another one. What repeats is turned around, so that it goes on where it was.
+    pub fn starting(&self, start: f32) -> Clip {
+        let by = start - self.start;
+        let mut new = Clip { start, len: self.len - by, ..self.clone() };
+        if let Content::Notes(notes) = &mut new.content {
+            let inside = self.inside();
+            notes.retain(|n| n.step < inside);
+            for n in notes.iter_mut() {
+                n.step -= by;
+                if self.cycle.is_some() {
+                    n.step = n.step.rem_euclid(inside);
+                    // what rounding leaves at the end is the start
+                    if n.step > inside - 0.001 {
+                        n.step = 0.0;
+                    }
+                } else if n.step.abs() < 0.001 {
+                    n.step = 0.0;
+                }
+            }
+            notes.retain(|n| n.step >= 0.0);
+        }
+        new
+    }
 }
 
 impl Project {
@@ -63,7 +88,9 @@ impl Project {
     pub fn ops_to_touch(&self, id: &str, clip: u32, chosen: &[usize], touch: Touch) -> Vec<Op> {
         let Some(c) = self.module(id).and_then(|m| m.clip(clip)) else { return Vec::new() };
         let Content::Notes(old) = &c.content else { return Vec::new() };
-        let picked = |i: usize| chosen.is_empty() || chosen.contains(&i);
+        let inside = c.inside();
+        // those that do not fit in a clip that was made shorter are left alone
+        let picked = |i: usize| (chosen.is_empty() || chosen.contains(&i)) && old[i].step < inside;
         let some = || old.iter().enumerate().filter(|(i, _)| picked(*i)).map(|(_, n)| *n);
         if some().next().is_none() {
             return Vec::new();
@@ -72,14 +99,16 @@ impl Project {
         let last = some().map(|n| n.step).fold(0.0, f32::max);
         let end = some().map(|n| n.step + n.len).fold(0.0, f32::max);
         let (low, high) = (some().map(|n| n.pitch).min().unwrap_or(0), some().map(|n| n.pitch).max().unwrap_or(0));
-        let inside = c.inside();
         // the whole clip turns around itself, and a part of it, around that part
         let (from, to) = if chosen.is_empty() { (0.0, inside) } else { (first, end) };
         let mut seed = 77 + clip;
         let mut notes: Vec<Note> = Vec::new();
         for (i, n) in old.iter().enumerate() {
             if !picked(i) {
-                notes.push(*n);
+                // in a clip that changes whole, they would come to be heard
+                if !(chosen.is_empty() && matches!(touch, Touch::Scale(_))) {
+                    notes.push(*n);
+                }
                 continue;
             }
             let mut n = *n;
@@ -125,7 +154,7 @@ impl Project {
             let k = k.clamp(0.0625, 16.0);
             return vec![Op::Clip { id: id.into(), clip, start: None, len: Some(c.len * k), cycle: Some(c.cycle.map_or(0.0, |c| c * k)), notes: Some(notes), audio: None }];
         }
-        notes.retain(|n| n.step < inside || !picked(old.iter().position(|o| o == n).unwrap_or(usize::MAX)));
+        notes.retain(|n| n.step < inside || old.contains(n));
         vec![written(id, clip, notes)]
     }
 

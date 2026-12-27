@@ -141,3 +141,25 @@ fn it_ties_routes_and_finds_plugins() {
         assert!(rack.contains(text), "{text}: {}\n{rack}", result(&requests[2]));
     }
 }
+
+/// It summarizes itself, and if not even that fits, it starts anew.
+#[test]
+fn a_long_conversation_goes_on() {
+    let api = MockHttpClient::new();
+    api.push_message_stream(BetaMessage::mock("One."));
+    let mut full = BetaMessage::mock("Tw");
+    full.stop_reason = Some(anthropic::types::beta::messages::BetaStopReason::ModelContextWindowExceeded);
+    api.push_message_stream(full);
+    api.push_message_stream(BetaMessage::mock("Three."));
+    let client = api.client();
+    let assistant = Assistant::with_client(move || Ok(client.clone()), || {});
+    let mut document = Document::new(demo::project(), Default::default());
+    for (text, errors) in [("one", 0), ("two", 1), ("three", 0)] {
+        assistant.ask(text, document.project());
+        assert_eq!(serve(&assistant, &mut document).1.len(), errors, "{text}");
+    }
+    let requests: Vec<Value> = api.requests().iter().map(|r| r.json()).collect();
+    assert_eq!(requests[0]["context_management"]["edits"][0]["type"], "compact_20260112");
+    let long: Vec<usize> = requests.iter().map(|r| r["messages"].as_array().unwrap().len()).collect();
+    assert_eq!(long, [1, 3, 1]);
+}

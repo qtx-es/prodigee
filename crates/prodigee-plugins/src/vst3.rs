@@ -17,7 +17,7 @@ use vst3::Steinberg::Vst::Event_::EventTypes;
 use vst3::Steinberg::Vst::Event_::EventTypes_::{kNoteOffEvent, kNoteOnEvent};
 use vst3::Steinberg::Vst::IAttributeList_::AttrID;
 use vst3::Steinberg::Vst::MediaTypes_::{kAudio, kEvent};
-use vst3::Steinberg::Vst::ProcessContext_::StatesAndFlags_::{kBarPositionValid, kPlaying, kProjectTimeMusicValid, kTempoValid, kTimeSigValid};
+use vst3::Steinberg::Vst::ProcessContext_::StatesAndFlags_::{kBarPositionValid, kContTimeValid, kPlaying, kProjectTimeMusicValid, kTempoValid, kTimeSigValid};
 use vst3::Steinberg::Vst::ProcessModes_::{kOffline, kRealtime};
 use vst3::Steinberg::Vst::SymbolicSampleSizes_::{kSample32, kSample64};
 use vst3::Steinberg::Vst::*;
@@ -767,7 +767,7 @@ impl Plugin for Vst3 {
         let now = &block.now;
         // SAFETY: zeros are good for what is not said
         let mut context: ProcessContext = unsafe { std::mem::zeroed() };
-        context.state = (kTempoValid | kProjectTimeMusicValid | kTimeSigValid | kBarPositionValid | if now.playing { kPlaying } else { 0 }) as _;
+        context.state = (kTempoValid | kProjectTimeMusicValid | kTimeSigValid | kBarPositionValid | kContTimeValid | if now.playing { kPlaying } else { 0 }) as _;
         context.sampleRate = now.sr;
         context.projectTimeSamples = (now.beat * 60.0 / now.bpm * now.sr) as i64;
         context.continousTimeSamples = now.steady;

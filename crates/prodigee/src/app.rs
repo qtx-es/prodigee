@@ -293,9 +293,15 @@ impl App {
         self.notice = None;
     }
 
+    /// To choose a file. In the tests there is nobody to answer.
+    fn dialog(&self) -> Option<rfd::FileDialog> {
+        self.keep.then(rfd::FileDialog::new)
+    }
+
     /// True if there is nothing to lose, or the person does not mind.
     fn can_leave(&self) -> bool {
         !self.document.dirty
+            || !self.keep
             || rfd::MessageDialog::new()
                 .set_title("prodigee")
                 .set_description("The project has changes that are not saved. Discard them?")
@@ -308,7 +314,7 @@ impl App {
         if !self.can_leave() {
             return;
         }
-        let Some(path) = rfd::FileDialog::new().add_filter("prodigee", &["prodigee"]).pick_file() else { return };
+        let Some(path) = self.dialog().and_then(|d| d.add_filter("prodigee", &["prodigee"]).pick_file()) else { return };
         match load(&path) {
             Ok((project, takes)) => self.replace(project, takes, Some(path)),
             Err(e) => self.notice = Some(e),
@@ -317,7 +323,7 @@ impl App {
 
     fn save(&mut self, ask: bool) {
         let known = self.path.clone().filter(|_| !ask);
-        let Some(path) = known.or_else(|| rfd::FileDialog::new().add_filter("prodigee", &["prodigee"]).set_file_name("song.prodigee").save_file()) else { return };
+        let Some(path) = known.or_else(|| self.dialog().and_then(|d| d.add_filter("prodigee", &["prodigee"]).set_file_name("song.prodigee").save_file())) else { return };
         self.gather(true);
         // to one side first, so that a failure does not leave half a file
         let aside = path.with_extension("prodigee.tmp");
@@ -337,14 +343,14 @@ impl App {
     fn keep_template(&mut self) {
         let Some(folder) = template_folder() else { return };
         let _ = std::fs::create_dir_all(&folder);
-        let Some(path) = rfd::FileDialog::new().add_filter("prodigee", &["prodigee"]).set_directory(&folder).set_file_name("template.prodigee").save_file() else { return };
+        let Some(path) = self.dialog().and_then(|d| d.add_filter("prodigee", &["prodigee"]).set_directory(&folder).set_file_name("template.prodigee").save_file()) else { return };
         self.gather(true);
         let done = file::save(self.project(), self.document.takes()).and_then(|data| std::fs::write(&path, data).map_err(|e| e.to_string()));
         self.notice = Some(done.map_or_else(|e| format!("{}: {e}", path.display()), |()| "Kept: it is in File, New from".into()));
     }
 
     fn export(&mut self, ctx: &Context, stems: bool) {
-        let dialog = rfd::FileDialog::new();
+        let Some(dialog) = self.dialog() else { return };
         let path = if stems { dialog.pick_folder() } else { dialog.add_filter("WAV", &["wav"]).set_file_name("song.wav").save_file() };
         let Some(path) = path else { return };
         self.gather(true);
@@ -359,7 +365,7 @@ impl App {
     }
 
     fn import(&mut self) {
-        for path in rfd::FileDialog::new().add_filter("WAV and MIDI", &["wav", "mid", "midi"]).pick_files().unwrap_or_default() {
+        for path in self.dialog().and_then(|d| d.add_filter("WAV and MIDI", &["wav", "mid", "midi"]).pick_files()).unwrap_or_default() {
             if let Err(e) = std::fs::read(&path).map_err(|e| e.to_string()).and_then(|data| self.import_file(&data)) {
                 self.notice = Some(format!("{}: {e}", path.display()));
             }
@@ -384,7 +390,7 @@ impl App {
 
     fn export_room(&mut self, ctx: &Context, atmos: bool) {
         let name = if atmos { "song_atmos.wav" } else { "song_surround.wav" };
-        let Some(path) = rfd::FileDialog::new().add_filter("WAV", &["wav"]).set_file_name(name).save_file() else { return };
+        let Some(path) = self.dialog().and_then(|d| d.add_filter("WAV", &["wav"]).set_file_name(name).save_file()) else { return };
         self.gather(true);
         let (sender, receiver) = channel();
         let (project, takes, ctx) = (self.project().whole().into_owned(), self.document.takes().clone(), ctx.clone());
@@ -401,14 +407,14 @@ impl App {
     }
 
     fn keep_patch(&mut self, id: &str) {
-        let Some(path) = rfd::FileDialog::new().add_filter("Patch", &["prodpatch"]).set_file_name(format!("{id}.prodpatch")).save_file() else { return };
+        let Some(path) = self.dialog().and_then(|d| d.add_filter("Patch", &["prodpatch"]).set_file_name(format!("{id}.prodpatch")).save_file()) else { return };
         self.gather(true);
         let done = file::save(&self.project().part(id), self.document.takes()).and_then(|data| std::fs::write(&path, data).map_err(|e| e.to_string()));
         self.notice = Some(done.map_or_else(|e| format!("Not kept: {}: {e}", path.display()), |()| format!("{id} is kept in {}", path.display())));
     }
 
     fn bring(&mut self) {
-        let Some(path) = rfd::FileDialog::new().add_filter("Patches and songs", &["prodpatch", "prodigee"]).pick_file() else { return };
+        let Some(path) = self.dialog().and_then(|d| d.add_filter("Patches and songs", &["prodpatch", "prodigee"]).pick_file()) else { return };
         if let Err(e) = std::fs::read(&path).map_err(|e| e.to_string()).and_then(|data| self.bring_file(&data)) {
             self.notice = Some(format!("{}: {e}", path.display()));
         }
@@ -444,7 +450,7 @@ impl App {
     }
 
     fn export_midi(&mut self) {
-        let Some(path) = rfd::FileDialog::new().add_filter("MIDI", &["mid"]).set_file_name("song.mid").save_file() else { return };
+        let Some(path) = self.dialog().and_then(|d| d.add_filter("MIDI", &["mid"]).set_file_name("song.mid").save_file()) else { return };
         self.notice = Some(std::fs::write(&path, smf::write(&self.project().whole())).map_or_else(|e| format!("Not exported: {}: {e}", path.display()), |()| "Exported".into()));
     }
 
@@ -492,7 +498,7 @@ impl App {
     fn sample(&mut self, id: &str, paths: Vec<PathBuf>, part: usize) {
         let many = self.project().module(id).is_some_and(|m| m.spec().zones > 0);
         let paths = if paths.is_empty() {
-            let dialog = rfd::FileDialog::new().add_filter("WAV", &["wav"]);
+            let Some(dialog) = self.dialog().map(|d| d.add_filter("WAV", &["wav"])) else { return };
             if many { dialog.pick_files().unwrap_or_default() } else { dialog.pick_file().into_iter().collect() }
         } else {
             paths
@@ -891,6 +897,7 @@ impl App {
             if prodigee_plugins::looking() {
                 ui.label(RichText::new("looking…").color(DIM));
             } else if ui.button("Look again").on_hover_text("In the folders where plugins go, also for those that did not open before").clicked()
+                && self.keep
                 && let Ok(program) = std::env::current_exe()
             {
                 prodigee_plugins::start(program, true);

@@ -6,7 +6,7 @@ mod tools;
 
 use anthropic::error::{ApiErrorKind, CallError};
 use anthropic::types::beta::messages::{
-    BetaCacheControl, BetaContentBlock, BetaEffortLevel, BetaFallbacksParam, BetaMessage, BetaMessageParam, BetaOutputConfig, BetaStopReason, BetaTextBlockParam,
+    BetaCacheControl, BetaCompact20260112Edit, BetaContentBlock, BetaContextManagementConfig, BetaEffortLevel, BetaFallbacksParam, BetaMessage, BetaMessageParam, BetaOutputConfig, BetaStopReason, BetaTextBlockParam,
     BetaToolResultBlockParam, BetaToolUseBlock, MessageCreateParams,
 };
 use anthropic::{Client, ConfigError};
@@ -105,7 +105,10 @@ fn start() -> MessageCreateParams {
         .output_config(BetaOutputConfig::new().effort(BetaEffortLevel::Medium))
         // if the model declines a request by mistake, another one answers
         .add_beta("server-side-fallback-2026-07-01")
-        .fallbacks(BetaFallbacksParam::Default);
+        .fallbacks(BetaFallbacksParam::Default)
+        // a long conversation goes on from a summary of itself
+        .add_beta("compact-2026-01-12")
+        .context_management(BetaContextManagementConfig::new().add_edit(BetaCompact20260112Edit::new()));
     for tool in tools::all() {
         params = params.add_tool(tool);
     }
@@ -180,6 +183,11 @@ async fn turn(client: &Client, talk: &mut MessageCreateParams, text: &str, proje
             }
             // its calls can be incomplete: none is run and the round is forgotten
             Some(BetaStopReason::Refusal) => return Err("Claude declined to answer this one.".into()),
+            // not even its summary fits: what was said is forgotten, and the rack is not
+            Some(BetaStopReason::ModelContextWindowExceeded) => {
+                *talk = start();
+                return Err("The conversation was too long and starts anew. What was done stays in the rack: ask again.".into());
+            }
             Some(BetaStopReason::MaxTokens) => return Err("The answer was too long and was cut off. Try asking for it in parts.".into()),
             other => return Err(format!("The answer stopped halfway ({other:?}).")),
         }

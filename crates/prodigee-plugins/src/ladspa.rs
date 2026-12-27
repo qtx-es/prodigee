@@ -121,7 +121,8 @@ fn knob(i: usize, label: String, r: &Range) -> Knob {
     let (mut min, mut max) = (if has(1) { r.low as f64 * scale } else { 0.0 }, if has(2) { r.high as f64 * scale } else { 1.0 });
     if has(4) {
         (min, max) = (0.0, 1.0);
-    } else if max <= min {
+    } else if !(min.is_finite() && max > min) {
+        min = if min.is_finite() { min } else { 0.0 };
         max = min + 1.0;
     }
     let log = has(16) && min > 0.0;

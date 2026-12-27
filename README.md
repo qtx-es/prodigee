@@ -20,7 +20,7 @@ For Claude: `ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platf
 | F5, F6, F7, F8 | the desk, the rack, show or hide the sequencer, all the equalizers |
 | Tab | turn the rack around, to the cables |
 | Knobs and faders | drag; with Shift, fine; double click, back to its default |
-| Clips | drag to move, from their ends to change their length; double click opens the notes, or creates a clip where there is none; right click for the rest. Ctrl/Cmd C, X and V copy, cut and paste where the song is, in the chosen track; with a clip open, V adds the notes to it. Ctrl/Cmd D duplicates, Delete removes |
+| Clips | drag to move, also to another track, or with Ctrl/Cmd to leave a copy; from their ends to change their length; double click opens the notes, or creates a clip where there is none; right click for the rest. Ctrl/Cmd C, X and V copy, cut and paste where the song is, in the chosen track; with a clip open, V adds the notes to it. Ctrl/Cmd D duplicates, Delete removes |
 | Ruler | click to go there; drag its two handles for the loop (L) |
 | Wheel | moves; with Shift, along the song; with Ctrl/Cmd, zoom |
 | Notes | click to add or remove, drag to the right to make them longer, right click to change how hard they are played |
