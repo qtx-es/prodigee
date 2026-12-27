@@ -1,4 +1,6 @@
 use prodigee_core::analysis::{Render, measure, render};
+use prodigee_core::crew::Crew;
+use prodigee_core::engine::{Engine, Message, Plan};
 use prodigee_core::songs::SONGS;
 use std::sync::Mutex;
 use std::time::Instant;
@@ -67,5 +69,36 @@ fn they_are_whole() {
         let r = render(&p, &takes, 48000.0, at, 28.0, 0.0, &["out"]);
         let heard = measure(&r.tracks["out"], 48000.0);
         assert!((-14.0..-8.0).contains(&heard.loudness_lufs) && heard.peak_db <= 0.0 && r.limiter_db < 4.0, "{}: {heard:?}, {:.1} dB", song.name, r.limiter_db);
+    }
+}
+
+/// With others that help, in whatever order they do it, each sample is the same.
+/// The time is only told: `CREW=3 cargo test --release --test songs same -- --nocapture`
+#[test]
+fn many_threads_sound_the_same_as_one() {
+    let helpers: usize = std::env::var("CREW").ok().and_then(|c| c.parse().ok()).unwrap_or(3);
+    for (song, part) in SONGS.iter().zip(["Storm", "Higher"]) {
+        let (p, takes) = (song.make)();
+        let at = p.markers.iter().find(|m| m.name == part).unwrap().step;
+        let play = |helpers: usize| {
+            let mut engine = Engine::new(Box::new(Plan::new(&p, &takes, 48000.0, |_| Default::default())), 48000.0);
+            engine.crew = Some(Crew::new(helpers));
+            let _ = engine.handle(Message::Seek(at as f64 - 8.0));
+            let _ = engine.handle(Message::Play);
+            let mut sound: Vec<u64> = Vec::new();
+            let mut times = Vec::new();
+            for _ in 0..4 * 750 {
+                let t = Instant::now();
+                engine.step_block(|id, s| if id == "out" { sound.extend(s.l.iter().chain(&s.r).map(|x| x.to_bits())) });
+                times.push(t.elapsed().as_secs_f64() * 750.0);
+            }
+            let mean = times[750..].iter().sum::<f64>() / (times.len() - 750) as f64;
+            times.sort_by(f64::total_cmp);
+            println!("{} with {helpers}: {mean:.2} of the time, 99% under {:.2}, the worst {:.2}", song.name, times[times.len() * 99 / 100], times[times.len() - 1]);
+            sound
+        };
+        let one = play(0);
+        assert!(one.iter().any(|x| *x != 0));
+        assert!(one == play(helpers), "{}", song.name);
     }
 }

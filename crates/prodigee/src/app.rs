@@ -1223,9 +1223,9 @@ impl App {
             meter(ui, rect, self.audio.controller.level(OUT));
             let load = |x: f32| format!("{:.0} %", x * 100.0);
             let costs = self.audio.controller.costs();
-            let all: f32 = costs.iter().map(|c| c.1).sum();
+            let all = self.audio.controller.load();
             ui.label(RichText::new(format!("load {}", load(all))).color(if all > 0.7 { LIT } else { DIM })).on_hover_ui(|ui| {
-                ui.label("What the sound takes of the time that it has. Near 100 % it breaks up. The heaviest:");
+                ui.label("What the sound takes of the time that it has. Near 100 % it breaks up. In a large song several cores share it. The heaviest, each one in its core:");
                 for (id, cost) in costs.iter().take(8).filter(|c| c.1 >= 0.005) {
                     ui.label(format!("{id}: {}", load(*cost)));
                 }

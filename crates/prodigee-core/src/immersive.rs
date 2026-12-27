@@ -4,6 +4,7 @@
 //! profile that the tools for Atmos read).
 
 use crate::analysis::Loudness;
+use crate::crew::Crew;
 use crate::dsp::{Dry, Noise, db};
 use crate::engine::{BLOCK, Engine, Message, Plan};
 use crate::modules::channel::{SOURCE, Spot};
@@ -42,6 +43,7 @@ fn start(project: &Project, takes: &Takes) -> Result<(Engine, usize, usize), Str
     }
     let sr = RATE as f64;
     let mut engine = Engine::new(Box::new(Plan::new(project, takes, sr, |_| Default::default())), sr);
+    engine.crew = Some(Crew::of_this_computer());
     engine.handle(Message::Loop(Loop::default()));
     engine.handle(Message::Seek(0.0));
     engine.handle(Message::Play);

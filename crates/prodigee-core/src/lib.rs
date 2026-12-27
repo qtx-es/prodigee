@@ -4,6 +4,7 @@
 pub mod analysis;
 pub mod arrange;
 pub mod catalog;
+pub mod crew;
 pub mod demo;
 pub mod document;
 pub mod dsp;

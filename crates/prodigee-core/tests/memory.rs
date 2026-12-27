@@ -2,6 +2,7 @@
 //! to wait for others, and the sound would be cut.
 
 use prodigee_core::catalog::{CATALOG, Track};
+use prodigee_core::crew::Crew;
 use prodigee_core::live;
 use prodigee_core::ops::Op;
 use prodigee_core::project::Project;
@@ -69,6 +70,7 @@ fn watch(part: usize, parts: usize) {
     let x: Vec<f64> = (0..88200).map(|i| (i as f64 * 0.03).sin() * 0.5).collect();
     let takes: Takes = [("t".to_string(), Arc::new(Take::of(44100.0, &x, &x)))].into();
     let (mut control, mut player) = live::pair(&p, &takes, 48000.0);
+    player.share(Crew::new(2));
     let mut midi = control.open_keyboard().unwrap();
     let mut input = control.open_input().unwrap();
     control.aim(Some("synth1"));

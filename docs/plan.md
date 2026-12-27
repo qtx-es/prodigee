@@ -7,7 +7,7 @@
 - [x] Latency made up for in the whole rack
 - [x] Surround and immersive sound: beds up to 7.1.4, objects, binaural monitor, ADM BWF
 - [x] Modules that are silent rest, and each one says what it costs
-- [ ] More than one core for a song: today all of it goes in the thread of the audio
+- [x] A large song is shared among several cores, and sounds the same to the last bit
 
 ## Instruments
 - [x] Classic two-oscillator synth with FM, ring and linked filters (`twin`)

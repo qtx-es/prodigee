@@ -1,5 +1,6 @@
 //! The bridge between the panel and the audio thread, without locks.
 
+use crate::crew::Crew;
 use crate::engine::{BLOCK, Engine, Heard, Garbage, Hit, Message, Meter, OVER, Plan, SAID, Sent, Sink, TURN};
 use crate::follow::{Follow, Pulse};
 use crate::perform::{Performer, Played};
@@ -33,6 +34,8 @@ pub struct Shared {
     backlog: AtomicU32,
     /// Seconds that the effects hold the song.
     pub latency: AtomicU32,
+    /// The part of its time that the sound takes.
+    load: AtomicU32,
     /// The loudest that comes in.
     heard: AtomicU32,
     playing: AtomicBool,
@@ -620,6 +623,12 @@ impl Controller {
         if l.on && step < l.start && self.step() >= l.start { step + l.end - l.start } else { step.max(0.0) }
     }
 
+    /// The part of its time that the sound takes, with those that help: at 1 it
+    /// breaks up.
+    pub fn load(&self) -> f32 {
+        f32::from_bits(self.shared.load.load(Relaxed))
+    }
+
     /// What each module takes of a core, from 0 to 1, the heaviest first.
     pub fn costs(&self) -> Vec<(&str, f32)> {
         let mut costs: Vec<_> = self.meters.iter().map(|(id, m)| (id.as_str(), m.cost())).collect();
@@ -665,6 +674,11 @@ impl Controller {
 }
 
 impl Player {
+    /// From now on these threads work too.
+    pub fn share(&mut self, crew: Crew) {
+        self.engine.crew = Some(crew);
+    }
+
     /// The sound card asks for more, at that moment of `now`. To be called once
     /// each time, before what fills it: with this it follows other machines.
     pub fn wake(&mut self, now: f64) {
@@ -708,6 +722,7 @@ impl Player {
             shared.outside.store((engine.outside().unwrap_or(0.0) as f32).to_bits(), Relaxed);
             shared.step.store((engine.step as f32).to_bits(), Relaxed);
             shared.latency.store((engine.latency() as f32 / sr).to_bits(), Relaxed);
+            shared.load.store((engine.busy as f32).to_bits(), Relaxed);
             shared.heard.store((engine.heard as f32).to_bits(), Relaxed);
             shared.backlog.store((engine.backlog().saturating_sub(BLOCK) as f32 / sr).to_bits(), Relaxed);
         })

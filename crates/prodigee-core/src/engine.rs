@@ -5,6 +5,7 @@
 //! with their voices and echoes. Nothing here allocates while it plays.
 
 use crate::catalog::{Param, SignalKind, Spec, Track};
+use crate::crew::{Crew, Needs};
 use crate::dsp::{Delay, pole};
 use crate::modules::channel::{self, OUTS, SENDS, SOURCE};
 use crate::modules::output;
@@ -13,6 +14,7 @@ use crate::time::{Bars, Time};
 use crate::take::{Take, Takes};
 use crate::follow::{Follow, Turn};
 use rtrb::{Consumer, Producer};
+use std::marker::PhantomData;
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
@@ -131,8 +133,10 @@ pub trait Processor: Send {
 }
 
 pub struct Inputs<'a> {
-    before: &'a [Node],
-    after: &'a [Node],
+    /// All of them. Only those that this one is wired to can be read: the others
+    /// can be at work in another thread.
+    nodes: *const Node,
+    of: PhantomData<&'a Node>,
     wires: &'a [Option<(usize, usize)>],
     channels: &'a [usize],
     late: &'a [Option<Late>],
@@ -142,8 +146,9 @@ pub struct Inputs<'a> {
 
 impl<'a> Inputs<'a> {
     fn node(&self, node: usize) -> &'a Node {
-        let at = self.before.len();
-        if node < at { &self.before[node] } else { &self.after[node - at - 1] }
+        // SAFETY: `node` comes from the wires or the channels of this module, which
+        // are places of the plan, and `needs` keeps it still while this one works.
+        unsafe { &*self.nodes.add(node) }
     }
 
     /// A cable that goes back up closes a loop: it brings the previous block.
@@ -426,6 +431,8 @@ struct Node {
     route: Option<usize>,
     /// Those whose solo lets this one be heard.
     family: Vec<usize>,
+    /// Another one has the solo in this block.
+    hidden: bool,
     /// For each wire, and after them for each output of each channel.
     late: Vec<Option<Late>>,
     /// Of an audio track, how late what comes to it by its cable is.
@@ -458,6 +465,8 @@ struct Node {
     keys: Vec<(u8, f64)>,
     outs: Vec<Signal>,
     rest: Rest,
+    /// The part of the time of the last block that it took.
+    took: f64,
     /// The output that represents it in meters and measurements.
     main: usize,
     meter: Meter,
@@ -606,6 +615,7 @@ struct Tied {
 
 pub struct Plan {
     nodes: Vec<Node>,
+    needs: Needs,
     tied: Vec<Tied>,
     out: usize,
     time: Time,
@@ -661,6 +671,7 @@ impl Plan {
                     channels: if module.id == OUT { channels.clone() } else { channels.iter().copied().filter(|&c| project.modules[order[c]].route.as_ref() == Some(&module.id)).collect() },
                     route: module.route.as_ref().and_then(|r| place(r)),
                     family: Vec::new(),
+                    hidden: false,
                     late: Vec::new(),
                     heard: 0,
                     behind: 0,
@@ -682,6 +693,7 @@ impl Plan {
                     preview: None,
                     keys: Vec::with_capacity(MAX_HELD),
                     rest: Rest::new(spec, sr),
+                    took: 0.0,
                     outs: (0..spec.outputs.len() + spec.buses).map(|_| SILENCE).collect(),
                     main: if module.id == OUT { spec.outputs.len() } else { 0 },
                     meter: meter(&module.id),
@@ -726,7 +738,8 @@ impl Plan {
             Some(Tied { from: find(&l.id, &l.param)?, to, low: to.2.to_knob(l.low) as f64, high: to.2.to_knob(l.high) as f64 })
         };
         let tied = project.links.iter().filter_map(tie).collect();
-        Plan { nodes, tied, out, time: project.time(), bars: project.bars(), swing: project.swing as f64, looping: project.looping, latency }
+        let needs = needs(&nodes);
+        Plan { nodes, needs, tied, out, time: project.time(), bars: project.bars(), swing: project.swing as f64, looping: project.looping, latency }
     }
 
     pub fn find(&self, id: &str) -> Option<usize> {
@@ -743,6 +756,15 @@ fn lanes(module: &crate::project::Module) -> Vec<Lane> {
         (!points.is_empty()).then_some(Lane { at, param, points, over: false })
     };
     module.lanes.iter().filter_map(lane).collect()
+}
+
+/// Who has to wait for whom, so that in any order each one hears the same: what
+/// feeds it goes before, and what brings it the previous block, after.
+fn needs(nodes: &[Node]) -> Needs {
+    let reads = nodes.iter().enumerate().flat_map(|(i, n)| n.wires.iter().flatten().map(|w| w.0).chain(n.channels.iter().copied()).chain(n.before).map(move |from| (from.min(i), from.max(i))));
+    // what goes out by MIDI is a single line
+    let outside: Vec<usize> = (0..nodes.len()).filter(|&i| nodes[i].kind == "midi_out").collect();
+    Needs::new(nodes.len(), reads.filter(|(a, b)| a != b).chain(outside.windows(2).map(|w| (w[0], w[1]))))
 }
 
 /// Delays what arrives early, so that everything that is added was played at the
@@ -952,7 +974,137 @@ impl Click {
     }
 }
 
+/// What is the same for all the modules in a block.
+struct Moment<'a> {
+    sr: f64,
+    playing: bool,
+    from: f64,
+    spans: &'a [Span],
+    per_sample: f64,
+    step_seconds: f64,
+    time: &'a Time,
+    bars: &'a Bars,
+    swing: f64,
+    /// The one that the keyboard plays, its wheel and how hard the keys are pressed.
+    aim: Option<(usize, f64, f64)>,
+    input: (&'a [f64; BLOCK], &'a [f64; BLOCK]),
+    glide: f64,
+    fall: f64,
+    frame: u64,
+    nodes: *mut Node,
+    midi_out: *mut Option<Producer<(u64, Sent)>>,
+}
+
+// SAFETY: each thread only changes the module that it was given, and `needs` does
+// not give one while another that reads it is at work, nor two that send MIDI.
+unsafe impl Sync for Moment<'_> {}
+
+impl Moment<'_> {
+    /// The work of a module in this block.
+    fn node(&self, i: usize) {
+        let nodes: *const Node = self.nodes;
+        // SAFETY: each one is given once in a block, to a single thread.
+        let node = unsafe { &mut *self.nodes.add(i) };
+        for ((s, &p), &jumps) in node.smooth.iter_mut().zip(&node.params).zip(&node.steps) {
+            *s = if jumps { p } else { *s + (p - *s) * self.glide };
+        }
+        if node.notes.capacity() > 0 {
+            if let Some(player) = node.before {
+                // SAFETY: as in `Inputs`.
+                node.take(unsafe { &(*nodes.add(player)).sent });
+            }
+            node.settle();
+        }
+        let (wheel, pressure) = self.aim.filter(|a| a.0 == i).map_or((0.0, 0.0), |a| (a.1, a.2));
+        let cx = Context {
+            sr: self.sr,
+            playing: self.playing,
+            from: self.from,
+            spans: self.spans,
+            per_sample: self.per_sample,
+            step_seconds: self.step_seconds,
+            time: self.time,
+            bars: self.bars,
+            swing: node.groove.swing.map_or(self.swing, |s| s as f64 * 0.5),
+            bend: node.bend,
+            wheel,
+            pressure,
+            notes: &node.notes,
+            clips: &node.clips,
+            sample: node.sample.as_deref(),
+            zones: &node.zones,
+            input: self.input,
+            soloing: node.hidden,
+        };
+        if node.sent.capacity() > 0 {
+            node.sent.clear();
+            node.proc.play(&cx, &node.smooth, &mut node.sent);
+            let mut said = [0.0; SAID];
+            node.proc.tell(&mut said);
+            node.meter.said.iter().zip(said).for_each(|(slot, x)| slot.store((x as f32).to_bits(), Relaxed));
+            return;
+        }
+        // SAFETY: as in `Inputs`.
+        let source = |(from, out): (usize, usize)| unsafe { &(&(*nodes.add(from)).outs)[out] };
+        let wires = node.wires.len();
+        let (inputs, desk) = node.late.split_at_mut(wires);
+        for (late, wire) in inputs.iter_mut().zip(&node.wires) {
+            if let (Some(late), Some(wire)) = (late, wire) {
+                late.pass(source(*wire));
+            }
+        }
+        for (late, &channel) in desk.as_chunks_mut::<OUTS>().0.iter_mut().zip(&node.channels) {
+            for (out, late) in late.iter_mut().enumerate() {
+                if let Some(late) = late {
+                    late.pass(source((channel, out)));
+                }
+            }
+        }
+        let inputs = Inputs { nodes, of: PhantomData, wires: &node.wires, channels: &node.channels, late: &node.late, me: i };
+        let mut cost = 0.0;
+        if !node.rest.sleeps(&node.smooth, &node.notes, &node.down, &inputs) {
+            let start = Instant::now();
+            node.proc.process(&cx, &node.smooth, &inputs, &mut node.outs);
+            cost = start.elapsed().as_secs_f64() * self.sr / BLOCK as f64;
+            node.rest.after(&mut node.outs);
+        }
+        node.took = cost;
+        // half a second, more or less
+        let known = node.meter.cost() as f64;
+        node.meter.cost.store(((known + (cost - known) * 0.003) as f32).to_bits(), Relaxed);
+        // SAFETY: only these touch it, and `needs` puts them in a row.
+        if node.kind == "midi_out"
+            && let Some(out) = unsafe { &mut *self.midi_out }
+        {
+            node.proc.send(&cx, &node.smooth, &mut |at, message| {
+                let _ = out.push((self.frame + at as u64, message));
+            });
+        }
+
+        let Some(main) = node.outs.get(node.main) else { return };
+        let peak = main.l.iter().chain(&main.r).fold(0.0, |m: f64, x| if x.is_finite() { m.max(x.abs()) } else { f64::INFINITY });
+        if peak > 1000.0 {
+            // a loop that got out of hand
+            node.outs.fill_with(|| SILENCE);
+        } else {
+            node.meter.peak.store((peak as f32).max(node.meter.peak() * self.fall as f32).to_bits(), Relaxed);
+            node.meter.reduction.store((node.proc.reduction() as f32).to_bits(), Relaxed);
+            let before = if node.wires.is_empty() { None } else { inputs.get(0) };
+            node.meter.look(before, main, node.proc.reduction());
+            let mut said = [0.0; SAID];
+            node.proc.tell(&mut said);
+            node.meter.said.iter().zip(said).for_each(|(slot, x)| slot.store((x as f32).to_bits(), Relaxed));
+        }
+    }
+}
+
 pub struct Engine {
+    /// Others that share the work.
+    pub crew: Option<Crew>,
+    helped: bool,
+    load: f64,
+    /// The part of its time that a block takes, all together, on average.
+    pub busy: f64,
     plan: Box<Plan>,
     sr: f64,
     pub playing: bool,
@@ -1005,6 +1157,7 @@ const CUSHION: usize = 768;
 
 impl Engine {
     pub fn new(plan: Box<Plan>, sr: f64) -> Self {
+        crate::dsp::prepare_fft();
         Engine {
             plan,
             sr,
@@ -1017,6 +1170,10 @@ impl Engine {
             follow: None,
             outside: Time::steady(120.0),
             recording: false,
+            crew: None,
+            helped: false,
+            load: 0.0,
+            busy: 0.0,
             hits: None,
             keyboard: None,
             midi_out: None,
@@ -1339,6 +1496,7 @@ impl Engine {
     }
 
     fn block(&mut self) {
+        let start = Instant::now();
         self.heard = if self.source.is_some() { self.heard } else { 0.0 };
         self.read_input();
         self.read_keyboard();
@@ -1430,101 +1588,45 @@ impl Engine {
         self.starting = false;
         let soloing = self.plan.nodes.iter().any(|n| n.kind == "channel" && n.params[channel::SOLO] > 0.5);
         for i in 0..self.plan.nodes.len() {
-            let (before, rest) = self.plan.nodes.split_at_mut(i);
-            let (node, after) = rest.split_first_mut().expect("i is inside");
-            for ((s, &p), &jumps) in node.smooth.iter_mut().zip(&node.params).zip(&node.steps) {
-                *s = if jumps { p } else { *s + (p - *s) * self.glide };
+            self.plan.nodes[i].hidden = soloing && !self.plan.nodes[i].family.iter().any(|&n| self.plan.nodes[n].params[channel::SOLO] > 0.5);
+        }
+        // at once when there is more, slowly when there is less
+        self.load = self.plan.nodes.iter().map(|n| n.took).sum::<f64>().max(self.load * 0.99);
+        let moment = Moment {
+            sr: self.sr,
+            playing: count > 0,
+            from,
+            spans,
+            per_sample,
+            // what follows another is not told each small correction
+            step_seconds: if followed { 15.0 / time.bpm(from) } else { 1.0 / (per_sample * self.sr) },
+            time,
+            bars: &self.plan.bars,
+            swing,
+            aim: self.aim.map(|a| (a.0, self.wheel, self.pressure)),
+            input: (&self.input.l, &self.input.r),
+            glide: self.glide,
+            fall: self.fall,
+            frame: self.frame,
+            nodes: self.plan.nodes.as_mut_ptr(),
+            midi_out: &raw mut self.midi_out,
+        };
+        // in a small song they would cost more than they give
+        match &mut self.crew {
+            Some(crew) if self.load > if self.helped { 0.12 } else { 0.18 } => {
+                self.helped = true;
+                crew.run(&self.plan.needs, &|i| moment.node(i));
             }
-            if node.notes.capacity() > 0 {
-                if let Some(player) = node.before {
-                    node.take(&before[player].sent);
-                }
-                node.settle();
-            }
-            let cx = Context {
-                sr: self.sr,
-                playing: count > 0,
-                from,
-                spans,
-                per_sample,
-                // what follows another is not told each small correction
-                step_seconds: if followed { 15.0 / time.bpm(from) } else { 1.0 / (per_sample * self.sr) },
-                time,
-                bars: &self.plan.bars,
-                swing: node.groove.swing.map_or(swing, |s| s as f64 * 0.5),
-                bend: node.bend,
-                wheel: if self.aim.is_some_and(|a| a.0 == i) { self.wheel } else { 0.0 },
-                pressure: if self.aim.is_some_and(|a| a.0 == i) { self.pressure } else { 0.0 },
-                notes: &node.notes,
-                clips: &node.clips,
-                sample: node.sample.as_deref(),
-                zones: &node.zones,
-                input: (&self.input.l, &self.input.r),
-                soloing: soloing
-                    && !node.family.iter().any(|&n| {
-                        let params = if n == i { &node.params } else if n < i { &before[n].params } else { &after[n - i - 1].params };
-                        params[channel::SOLO] > 0.5
-                    }),
-            };
-            if node.sent.capacity() > 0 {
-                node.sent.clear();
-                node.proc.play(&cx, &node.smooth, &mut node.sent);
-                let mut said = [0.0; SAID];
-                node.proc.tell(&mut said);
-                node.meter.said.iter().zip(said).for_each(|(slot, x)| slot.store((x as f32).to_bits(), Relaxed));
-                continue;
-            }
-            let source = |(from, out): (usize, usize)| &if from < i { &before[from] } else { &after[from - i - 1] }.outs[out];
-            let wires = node.wires.len();
-            let (inputs, desk) = node.late.split_at_mut(wires);
-            for (late, wire) in inputs.iter_mut().zip(&node.wires) {
-                if let (Some(late), Some(wire)) = (late, wire) {
-                    late.pass(source(*wire));
-                }
-            }
-            for (late, &channel) in desk.as_chunks_mut::<OUTS>().0.iter_mut().zip(&node.channels) {
-                for (out, late) in late.iter_mut().enumerate() {
-                    if let Some(late) = late {
-                        late.pass(source((channel, out)));
-                    }
-                }
-            }
-            let inputs = Inputs { before, after, wires: &node.wires, channels: &node.channels, late: &node.late, me: i };
-            let mut cost = 0.0;
-            if !node.rest.sleeps(&node.smooth, &node.notes, &node.down, &inputs) {
-                let start = Instant::now();
-                node.proc.process(&cx, &node.smooth, &inputs, &mut node.outs);
-                cost = start.elapsed().as_secs_f64() * self.sr / BLOCK as f64;
-                node.rest.after(&mut node.outs);
-            }
-            // half a second, more or less
-            let known = node.meter.cost() as f64;
-            node.meter.cost.store(((known + (cost - known) * 0.003) as f32).to_bits(), Relaxed);
-            if let Some(out) = &mut self.midi_out {
-                node.proc.send(&cx, &node.smooth, &mut |at, message| {
-                    let _ = out.push((self.frame + at as u64, message));
-                });
-            }
-
-            let Some(main) = node.outs.get(node.main) else { continue };
-            let peak = main.l.iter().chain(&main.r).fold(0.0, |m: f64, x| if x.is_finite() { m.max(x.abs()) } else { f64::INFINITY });
-            if peak > 1000.0 {
-                // a loop that got out of hand
-                node.outs.fill_with(|| SILENCE);
-            } else {
-                node.meter.peak.store((peak as f32).max(node.meter.peak() * self.fall as f32).to_bits(), Relaxed);
-                node.meter.reduction.store((node.proc.reduction() as f32).to_bits(), Relaxed);
-                let before = if node.wires.is_empty() { None } else { inputs.get(0) };
-                node.meter.look(before, main, node.proc.reduction());
-                let mut said = [0.0; SAID];
-                node.proc.tell(&mut said);
-                node.meter.said.iter().zip(said).for_each(|(slot, x)| slot.store((x as f32).to_bits(), Relaxed));
+            _ => {
+                self.helped = false;
+                (0..self.plan.nodes.len()).for_each(|i| moment.node(i));
             }
         }
         if count > 0 && !self.sinks.is_empty() {
             self.write_down(turned);
         }
         self.frame += BLOCK as u64;
+        self.busy += (start.elapsed().as_secs_f64() * self.sr / BLOCK as f64 - self.busy) * 0.003;
     }
 
     /// Gives what is recorded of this block. `turned`: the sample at which the

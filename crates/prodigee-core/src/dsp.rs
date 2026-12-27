@@ -1,6 +1,7 @@
 //! Small pieces that the modules share.
 
 use crate::engine::{BLOCK, Frame};
+use std::sync::LazyLock;
 use std::f64::consts::{PI, TAU};
 
 pub fn db(value: f64) -> f64 {
@@ -557,7 +558,26 @@ impl Resampler {
     }
 }
 
-/// In place, for lengths that are a power of two.
+/// The longest transform whose tables are kept.
+const TURN: usize = 1 << 16;
+
+/// Cosines and sines of a transform: from `h` on, the `h` ones for joining halves
+/// of that length, one after another.
+static TURNS: LazyLock<Box<[Vec<f64>; 2]>> = LazyLock::new(|| {
+    let angle = |i: usize| {
+        let half = 1usize << i.max(1).ilog2();
+        -TAU * (i - half.min(i)) as f64 / (2 * half) as f64
+    };
+    Box::new([(0..TURN).map(|i| angle(i).cos()).collect(), (0..TURN).map(|i| angle(i).sin()).collect()])
+});
+
+/// So that the first transform does not have to make its tables: to be called
+/// outside of the thread of the audio.
+pub fn prepare_fft() {
+    LazyLock::force(&TURNS);
+}
+
+/// In place, for lengths that are a power of two. Up to 65536 it asks for no memory.
 pub fn fft(re: &mut [f64], im: &mut [f64]) {
     let n = re.len();
     let mut j = 0;
@@ -573,19 +593,27 @@ pub fn fft(re: &mut [f64], im: &mut [f64]) {
             im.swap(i, j);
         }
     }
-    let mut len = 2;
-    while len <= n {
-        for k in 0..len / 2 {
-            let (sin, cos) = (-TAU * k as f64 / len as f64).sin_cos();
-            for i in (k..n).step_by(len) {
-                let m = i + len / 2;
-                let (x, y) = (re[m] * cos - im[m] * sin, re[m] * sin + im[m] * cos);
-                (re[m], im[m]) = (re[i] - x, im[i] - y);
-                re[i] += x;
-                im[i] += y;
+    let [cos, sin] = &**TURNS;
+    let mut half = 1;
+    while half < n {
+        let longer;
+        let (cos, sin) = if 2 * half <= TURN {
+            (&cos[half..2 * half], &sin[half..2 * half])
+        } else {
+            let (sin, cos): (Vec<f64>, Vec<f64>) = (0..half).map(|k| (-TAU * k as f64 / (2 * half) as f64).sin_cos()).unzip();
+            longer = [cos, sin];
+            (&longer[0][..], &longer[1][..])
+        };
+        for (re, im) in re.chunks_exact_mut(2 * half).zip(im.chunks_exact_mut(2 * half)) {
+            let ((ar, br), (ai, bi)) = (re.split_at_mut(half), im.split_at_mut(half));
+            for k in 0..half {
+                let (x, y) = (br[k] * cos[k] - bi[k] * sin[k], br[k] * sin[k] + bi[k] * cos[k]);
+                (br[k], bi[k]) = (ar[k] - x, ai[k] - y);
+                ar[k] += x;
+                ai[k] += y;
             }
         }
-        len *= 2;
+        half *= 2;
     }
 }
 

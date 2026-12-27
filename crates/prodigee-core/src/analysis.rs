@@ -1,6 +1,7 @@
 //! Renders without a sound card, and measures: these are the ears of the AI.
 
 use crate::dsp::{Biquad, BiquadState, fft, to_db};
+use crate::crew::Crew;
 use crate::engine::{BLOCK, Engine, Message, Plan};
 use crate::project::{Loop, OUT, Project};
 use crate::take::Takes;
@@ -19,6 +20,8 @@ pub struct Render {
 /// more after it. `only`: keep the sound of these modules; empty, of all.
 pub fn render(project: &Project, takes: &Takes, sr: f64, from: f32, steps: f32, tail: f32, only: &[&str]) -> Render {
     let mut engine = Engine::new(Box::new(Plan::new(project, takes, sr, |_| Default::default())), sr);
+    // a moment is ready before others could help
+    engine.crew = (steps >= 256.0).then(Crew::of_this_computer);
     engine.handle(Message::Loop(Loop::default()));
     engine.handle(Message::Seek(from as f64));
     engine.handle(Message::Play);

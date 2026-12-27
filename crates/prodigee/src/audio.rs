@@ -1,6 +1,7 @@
 //! Takes the engine to the sound card. If there is none the song still runs,
 //! in silence, so that the rest of the program can be used.
 
+use prodigee_core::crew::Crew;
 use prodigee_core::live::{self, Controller};
 use prodigee_core::project::Project;
 use prodigee_core::take::Takes;
@@ -76,6 +77,7 @@ impl Audio {
 
 fn silent(project: &Project, takes: &Takes, problem: String) -> Audio {
     let (controller, mut player) = live::pair(project, takes, 48000.0);
+    player.share(Crew::of_this_computer());
     let alive = Arc::new(AtomicBool::new(true));
     let running = alive.clone();
     std::thread::spawn(move || {
@@ -172,7 +174,8 @@ mod card {
         let config = device.default_output_config().map_err(|e| e.to_string())?;
         let format = config.sample_format();
         let config: StreamConfig = config.into();
-        let (controller, player) = live::pair(project, takes, config.sample_rate as f32);
+        let (controller, mut player) = live::pair(project, takes, config.sample_rate as f32);
+        player.share(Crew::of_this_computer());
         let lost = Arc::new(AtomicBool::new(false));
         let shared = controller.shared.clone();
         let stream = match format {
