@@ -1214,6 +1214,68 @@ fn macros_folds_and_patches() {
     assert!(p.module("synth2").is_some() && p.link("synth2", "cutoff").is_some());
 }
 
+/// The buttons of the drums, the steps with their curve, the operators and the
+/// sample whose time goes apart.
+#[test]
+fn patterns_are_drawn() {
+    let mut p = Project::default();
+    for kind in ["drums", "synth", "operators", "elastic"] {
+        p.apply(&p.ops_to_add(kind)).unwrap();
+    }
+    p.apply(&p.ops_to_insert("beat", "drums1")).unwrap();
+    p.apply(&p.ops_to_insert("steps", "synth1")).unwrap();
+    let mut h = sized(p, MockHttpClient::new(), 3000.0);
+    h.state_mut().load_samples("elastic1", vec![("tone".into(), wave(220.0, 0.5, 1.0))], 0);
+    h.run_steps(3);
+    let get = |h: &Harness<App>, id: &str, key: &str| {
+        let m = h.state().project().module(id).unwrap();
+        m.get(m.spec().param(key).unwrap())
+    };
+    assert_eq!(h.state().project().module("elastic1").unwrap().zones[0].root.round(), 57.0);
+    shot(&mut h, "patterns");
+    for name in ["clear", "brush Hard"] {
+        let at = rect(&h, &format!("beat1 {name}")).center();
+        click(&mut h, at);
+    }
+    let field = rect(&h, "beat1 buttons");
+    let cell = |row: f32, step: f32| field.min + vec2((step + 0.5) * field.width() / 16.0, (row + 0.5) * field.height() / 8.0);
+    // one, and four in a row with the mouse down; then one of them away
+    click(&mut h, cell(1.0, 4.0));
+    drag(&mut h, cell(2.0, 8.0), cell(2.0, 11.0));
+    assert_eq!((get(&h, "beat1", "a2_hard"), get(&h, "beat1", "a3_hard")), (16.0, 3840.0));
+    h.run_steps(30);
+    click(&mut h, cell(2.0, 9.0));
+    assert_eq!(get(&h, "beat1", "a3_hard"), 3328.0);
+    for name in ["copy", "pattern B", "paste", "later"] {
+        h.run_steps(30);
+        let at = rect(&h, &format!("beat1 {name}")).center();
+        click(&mut h, at);
+    }
+    assert_eq!((get(&h, "beat1", "pattern"), get(&h, "beat1", "b2_hard"), get(&h, "beat1", "a2_hard")), (2.0, 32.0, 16.0));
+
+    let lane = rect(&h, "steps1 lane Note");
+    drag(&mut h, lane.left_top() + vec2(10.0, 3.0), lane.left_bottom() + vec2(100.0, -3.0));
+    let notes: Vec<f32> = (1..4).map(|i| get(&h, "steps1", &format!("a_n{i}"))).collect();
+    assert!(notes[0] > notes[1] && notes[1] > notes[2], "{notes:?}");
+    let was = get(&h, "steps1", "a_t2");
+    let at = rect(&h, "steps1 tie 2").center();
+    click(&mut h, at);
+    assert_ne!(get(&h, "steps1", "a_t2"), was);
+
+    let was = get(&h, "operators1", "m43");
+    let at = rect(&h, "operators1 m43").center();
+    drag(&mut h, at, at + vec2(36.0, 0.0));
+    assert!(get(&h, "operators1", "m43") > was + 0.1);
+    let at = rect(&h, "operators1 operator 4").center();
+    click(&mut h, at);
+    h.run_steps(2);
+    assert!(h.query_by_label("operators1 o4_attack").is_some() && h.query_by_label("operators1 o1_attack").is_none());
+    let at = rect(&h, "elastic1 sample start").center();
+    drag(&mut h, at, at + vec2(100.0, 0.0));
+    assert!(h.state().project().module("elastic1").unwrap().zones[0].start > 0.05);
+    shot(&mut h, "patterns_after");
+}
+
 /// One of another program: its knobs in pages, and what happens without it.
 #[test]
 fn plugins_have_a_place() {

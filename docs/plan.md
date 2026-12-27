@@ -20,12 +20,19 @@
 - [x] Tuned percussion, world instruments, voices (`mallets`, `world`, `choir`)
 - [x] Sampler with zones of keys and velocities (`sampler`)
 - [x] Loop slicer (`slicer`)
+- [x] Sampler whose time and pitch go apart: tape, grains, spectral and voice (`elastic`)
+- [x] FM with six operators and a free matrix (`operators`)
+- [x] Things that are hit, by calculation: strings, bars, skins, tubes (`object`)
+- [x] Drawbar organ with its rotary speaker, electric pianos (`organ`, `electric`)
 - [x] Drum designer with 16 pads (`pads`)
 - [x] Combinator: several modules as one, with its own knobs
 
 ## Before an instrument
 - [x] Arpeggiator, chords and scales, note echo, note tool, chance, drummer
 - [x] Notes in steps, in lanes of different lengths (`lanes`)
+- [x] Drum machine of buttons, with eight patterns (`beat`)
+- [x] Notes in steps with patterns, ties and a curve for any knob (`steps`)
+- [x] The drummer answers with soft notes, and each drum can stay in its place of the map
 
 ## Utilities
 - [x] Dual LFO, step curves, CV mixer, gain tool, pump, mixers of 8 and 14 channels
@@ -35,6 +42,8 @@
 - [x] Equalizers, dynamics, saturation, tape, reverb, delay, modulation, filter, stereo
 - [x] Vocoder, pitch corrector with voices, triple gate, grinder, timed curves, old machines
 - [x] Amps and cabinets, convolution, echo machine, unison
+- [x] Sweeper: phaser, flanger and filter with their own envelope (`sweeper`)
+- [x] Chorus made in four ways (`quartet`)
 
 ## Sequencer
 - [x] Clips of notes and audio, loop, recording, automation in lanes, MIDI control of any knob
@@ -51,6 +60,7 @@
 - [x] Follow the clock of another machine
 - [x] Record what a channel, or the whole mix, gives while it plays
 - [x] Choose the keys of the commands
+- [ ] Blocks: parts of the song that are written once and placed many times
 
 ## Desk
 - [x] Order of the sections, input gain, phase, expander, peak detection, automatic gain

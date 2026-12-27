@@ -14,6 +14,7 @@ pub fn height(kind: &str) -> f32 {
     match kind {
         "sampler" => 262.0,
         "slicer" => 150.0,
+        "elastic" => 164.0,
         "pads" => 168.0,
         _ => 120.0,
     }
@@ -23,6 +24,7 @@ pub(super) fn show(s: &mut Screen, takes: &Takes) {
     match s.module.kind.as_str() {
         "sampler" => sampler(s, takes),
         "slicer" => slicer(s, takes),
+        "elastic" => elastic(s, takes),
         "pads" => pads(s, takes),
         _ => curves(s),
     }
@@ -43,9 +45,10 @@ pub fn ops_to_add(module: &Module, takes: &Takes, names: &[String], part: usize)
                 ops.push(Op::set(id, &format!("p{}_sound", part + i + 1), 0.0));
             }
         }
-        "slicer" => {
+        "slicer" | "elastic" => {
             for (name, take) in new {
-                let zone = Zone { take: name, slices: take.onsets(0.5), ..Zone::default() };
+                let root = take.pitch().filter(|_| module.kind == "elastic").unwrap_or(60.0);
+                let zone = Zone { take: name, root, slices: take.onsets(0.5), ..Zone::default() };
                 if zones.len() == 8 {
                     let at = part.min(7);
                     zones[at] = zone;
@@ -110,7 +113,7 @@ fn change(s: &mut Screen, what: &str, drag: bool, zones: Vec<Zone>) {
     s.actions.push(if drag { Action::Drag(what, ops) } else { Action::Edit(what, ops) });
 }
 
-fn button(s: &mut Screen, rect: Rect, label: &str, name: &str, lit: bool) -> bool {
+pub(super) fn button(s: &mut Screen, rect: Rect, label: &str, name: &str, lit: bool) -> bool {
     let r = s.handle(rect.center(), rect.size(), name);
     s.ui.painter().rect_filled(rect, 3.0, if lit { shade(LIT, 0.8) } else { Color32::from_black_alpha(140) });
     s.ui.painter().rect_stroke(rect, 3.0, Stroke::new(1.0, if r.hovered() { LIT } else { Color32::from_gray(80) }), StrokeKind::Inside);
@@ -362,13 +365,10 @@ fn sampler(s: &mut Screen, takes: &Takes) {
     fields(s, row, &zones, at, true);
 }
 
-fn slicer(s: &mut Screen, takes: &Takes) {
-    let zones = s.module.zones.clone();
-    if zones.is_empty() {
-        return empty(s, s.rect, "Drop a loop here: it is cut where its hits are");
-    }
+/// Eight slots and the cuts of the chosen one. Returns which it is, if there is
+/// something to draw below.
+fn slots(s: &mut Screen, bar: Rect, zones: &[Zone], takes: &Takes) -> Option<usize> {
     let at = (s.get("slot") as usize - 1).min(zones.len() - 1);
-    let (bar, body) = s.rect.split_top_bottom_at_y(s.rect.top() + ROW);
     for i in 0..8 {
         let r = Rect::from_min_size(bar.min + vec2(i as f32 * 27.0, 0.0), vec2(24.0, bar.height() - 2.0));
         if i < zones.len() {
@@ -380,7 +380,13 @@ fn slicer(s: &mut Screen, takes: &Takes) {
             s.actions.push(Action::Sample(s.id.into(), Vec::new(), i));
         }
     }
-    let Some(take) = takes.get(&zones[at].take) else { return shape(s, body, &zones, at, takes) };
+    if button(s, Rect::from_min_size(bar.right_top() - vec2(56.0, 0.0), vec2(56.0, bar.height() - 2.0)), "Remove", "remove", false) {
+        let mut zones = zones.to_vec();
+        zones.remove(at);
+        change(s, "Loops", false, zones);
+        return None;
+    }
+    let Some(take) = takes.get(&zones[at].take) else { return Some(at) };
     let keep = Id::unique(("keen", s.id));
     let mut keen = s.ui.data(|d| d.get_temp::<f32>(keep)).unwrap_or(0.5);
     let r = Rect::from_min_size(bar.min + vec2(232.0, 0.0), vec2(150.0, bar.height() - 2.0));
@@ -388,25 +394,55 @@ fn slicer(s: &mut Screen, takes: &Takes) {
     slider.widget_info(|| WidgetInfo::labeled(Role::Slider, true, format!("{} keen", s.id)));
     if slider.changed() {
         s.ui.data_mut(|d| d.insert_temp(keep, keen));
-        let mut zones = zones.clone();
+        let mut zones = zones.to_vec();
         zones[at].slices = take.onsets(keen);
         change(s, "Cuts", true, zones);
     }
     for (i, parts) in [8, 16, 32].into_iter().enumerate() {
         let r = Rect::from_min_size(bar.min + vec2(396.0 + i as f32 * 58.0, 0.0), vec2(55.0, bar.height() - 2.0));
         if button(s, r, &format!("{parts} equal"), &format!("{parts} equal"), false) {
-            let mut zones = zones.clone();
+            let mut zones = zones.to_vec();
             zones[at].slices = (0..parts).map(|k| k as f32 / parts as f32).collect();
             change(s, "Cuts", false, zones);
         }
     }
-    if button(s, Rect::from_min_size(bar.right_top() - vec2(56.0, 0.0), vec2(56.0, bar.height() - 2.0)), "Remove", "remove", false) {
-        let mut zones = zones.clone();
-        zones.remove(at);
-        return change(s, "Loops", false, zones);
+    text(s.ui, bar.right_center() - vec2(64.0, 1.0), Align2::RIGHT_CENTER, format!("{} slices", zones[at].slices.len().max(1)), 10.0, DIM);
+    Some(at)
+}
+
+/// The sample of the slot with its ends, its loop and its cuts, and where it is.
+fn elastic(s: &mut Screen, takes: &Takes) {
+    let zones = s.module.zones.clone();
+    if zones.is_empty() {
+        return empty(s, s.rect, "Drop a sample here: its time and its pitch go apart");
     }
+    let (bar, body) = s.rect.split_top_bottom_at_y(s.rect.top() + ROW);
+    let Some(at) = slots(s, bar, &zones, takes) else { return };
+    let (body, row) = body.split_top_bottom_at_y(body.bottom() - ROW);
+    let body = body.with_max_y(body.bottom() - 3.0);
+    shape(s, body, &zones, at, takes);
+    fields(s, row, &zones, at, true);
+    let painter = s.painter(body);
+    if s.get("plays") == 1.0 {
+        for cut in &zones[at].slices {
+            painter.vline(body.left() + cut * body.width(), body.y_range(), Stroke::new(1.0, WHERE.gamma_multiply(0.5)));
+        }
+    }
+    let said = s.controller.said(s.id);
+    if said[1] as usize == at + 1 {
+        painter.vline(body.left() + said[0] * body.width(), body.y_range(), Stroke::new(2.0, ON));
+    }
+}
+
+fn slicer(s: &mut Screen, takes: &Takes) {
+    let zones = s.module.zones.clone();
+    if zones.is_empty() {
+        return empty(s, s.rect, "Drop a loop here: it is cut where its hits are");
+    }
+    let (bar, body) = s.rect.split_top_bottom_at_y(s.rect.top() + ROW);
+    let Some(at) = slots(s, bar, &zones, takes) else { return };
+    let Some(take) = takes.get(&zones[at].take) else { return shape(s, body, &zones, at, takes) };
     let cuts = zones[at].slices.clone();
-    text(s.ui, bar.right_center() - vec2(64.0, 1.0), Align2::RIGHT_CENTER, format!("{} slices", cuts.len().max(1)), 10.0, DIM);
     let body = body.with_max_y(body.bottom() - 2.0);
     s.painter(body).rect_filled(body, 3.0, PIT);
     let x = |k: f32| body.left() + k * body.width();

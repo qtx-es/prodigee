@@ -2,12 +2,14 @@
 //! others. Whatever happens, each note that they start they also end.
 
 pub mod arp;
+pub mod beat;
 pub mod chance;
 pub mod chords;
 pub mod drummer;
 pub mod lanes;
 pub mod note_echo;
 pub mod note_tool;
+pub mod steps;
 
 use crate::engine::{BLOCK, Context, MAX_EVENTS, NoteEvent, SAID};
 
@@ -266,6 +268,96 @@ impl Pulse {
         if cx.spans.is_empty() {
             self.free += BLOCK as f64 * cx.per_sample;
         }
+    }
+}
+
+/// `Plays` of those that play by themselves.
+const PLAYS: &[&str] = &["with the song", "while a key is held"];
+
+/// What plays by itself, step after step, with the song or while a key is held.
+struct Alone {
+    base: Base,
+    pulse: Pulse,
+    /// What has to end, or to be repeated.
+    later: Queue,
+    /// The step, with the song stopped.
+    step: i64,
+    /// The keys that are down, the last one at the end.
+    held: Vec<u8>,
+    /// The step that sounds, from 1.
+    shown: usize,
+}
+
+/// A step that has to be played.
+struct Now {
+    at: usize,
+    /// Steps since the start of the song, or since the key.
+    step: i64,
+    /// The last key that is held.
+    key: Option<u8>,
+}
+
+impl Alone {
+    fn new() -> Self {
+        Alone { base: Base::default(), pulse: Pulse::default(), later: Queue::new(128), step: 0, held: Vec::with_capacity(128), shown: 0 }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn run(&mut self, cx: &Context, on: bool, by_key: bool, rate: f64, shuffle: f64, length: i64, out: &mut Vec<NoteEvent>, mut play: impl FnMut(Now, &mut Base, &mut Queue, &mut Vec<NoteEvent>)) {
+        let turn = self.base.begin(cx, on, out);
+        if let Turn::Bypassed { now } = turn {
+            if now {
+                self.later.0.clear();
+            }
+            self.held.clear();
+            self.shown = 0;
+            return;
+        }
+        let mut next = 0;
+        for at in 0..BLOCK {
+            while let Some((_, l)) = self.later.due(at + 1) {
+                if l.vel > 0.0 {
+                    self.base.made.on(out, at, l.pitch, l.vel);
+                } else {
+                    self.base.made.off(out, at, l.pitch);
+                }
+            }
+            while let Some(e) = cx.notes.get(next).filter(|e| e.at <= at) {
+                next += 1;
+                self.held.retain(|k| *k != e.pitch);
+                if self.base.ends_through(e, out) {
+                    continue;
+                }
+                if !by_key {
+                    if e.vel > 0.0 {
+                        self.base.pass(e, out);
+                    }
+                } else if e.vel > 0.0 {
+                    if self.held.is_empty() && !cx.playing {
+                        self.step = 0;
+                        self.pulse.restart(cx, at);
+                    }
+                    self.held.push(e.pitch);
+                }
+            }
+            if if by_key { self.held.is_empty() } else { !cx.playing } {
+                self.shown = 0;
+                continue;
+            }
+            let Some(beat) = self.pulse.tick(cx, at, rate, shuffle) else { continue };
+            let step = if cx.playing { beat } else { self.step };
+            self.step += 1;
+            self.shown = step.rem_euclid(length.max(1)) as usize + 1;
+            play(Now { at, step, key: self.held.last().copied() }, &mut self.base, &mut self.later, out);
+        }
+        self.later.next();
+        self.pulse.next(cx);
+    }
+
+    /// After the keys: the step that sounds, from 1.
+    fn tell(&self, said: &mut [f64; SAID]) {
+        self.base.tell(said);
+        said[16] = self.shown as f64;
     }
 }
 

@@ -1,12 +1,12 @@
-use super::{Base, LENGTHS, Later, Pulse, Queue, RATES, Turn, dice};
+use super::{Alone, LENGTHS, Later, PLAYS, RATES, dice};
 use crate::catalog::{PITCH, Place, Preset, Spec, Track, choice, lin, notes, whole};
-use crate::engine::{BLOCK, Context, NoteEvent, Processor, SAID};
+use crate::engine::{Context, NoteEvent, Processor, SAID};
 
 const SWITCH: &[&str] = &["off", "on"];
 
 crate::params! {
     on: choice("On", "Drummer", SWITCH, 1),
-    plays: choice("Plays", "Drummer", &["with the song", "while a key is held"], 0),
+    plays: choice("Plays", "Drummer", PLAYS, 0),
     x: lin("Style", "Map", 0.0, 1.0, 0.0, ""),
     y: lin("Busy", "Map", 0.0, 1.0, 0.3, ""),
     chaos: lin("Chaos", "Map", 0.0, 1.0, 0.1, ""),
@@ -24,6 +24,26 @@ crate::params! {
     hat_note: whole("Hat", "Keys", 0.0, 127.0, 42.0, PITCH),
     perc_note: whole("Perc", "Keys", 0.0, 127.0, 37.0, PITCH),
     seed: whole("Seed", "Map", 1.0, 999.0, 1.0, ""),
+    kick_ghost: lin("Kick", "Between", 0.0, 1.0, 0.0, ""),
+    snare_ghost: lin("Snare", "Between", 0.0, 1.0, 0.0, ""),
+    hat_ghost: lin("Hat", "Between", 0.0, 1.0, 0.0, ""),
+    perc_ghost: lin("Perc", "Between", 0.0, 1.0, 0.0, ""),
+    kick_ghost_note: whole("Kick", "Keys between", 0.0, 127.0, 45.0, PITCH),
+    snare_ghost_note: whole("Snare", "Keys between", 0.0, 127.0, 38.0, PITCH),
+    hat_ghost_note: whole("Hat", "Keys between", 0.0, 127.0, 46.0, PITCH),
+    perc_ghost_note: whole("Perc", "Keys between", 0.0, 127.0, 39.0, PITCH),
+    kick_pin: choice("Kick", "Pinned", SWITCH, 0),
+    snare_pin: choice("Snare", "Pinned", SWITCH, 0),
+    hat_pin: choice("Hat", "Pinned", SWITCH, 0),
+    perc_pin: choice("Perc", "Pinned", SWITCH, 0),
+    kick_x: lin("Kick style", "Pinned", 0.0, 1.0, 0.0, ""),
+    snare_x: lin("Snare style", "Pinned", 0.0, 1.0, 0.0, ""),
+    hat_x: lin("Hat style", "Pinned", 0.0, 1.0, 0.0, ""),
+    perc_x: lin("Perc style", "Pinned", 0.0, 1.0, 0.0, ""),
+    kick_y: lin("Kick busy", "Pinned", 0.0, 1.0, 0.3, ""),
+    snare_y: lin("Snare busy", "Pinned", 0.0, 1.0, 0.3, ""),
+    hat_y: lin("Hat busy", "Pinned", 0.0, 1.0, 0.3, ""),
+    perc_y: lin("Perc busy", "Pinned", 0.0, 1.0, 0.3, ""),
 }
 
 const PRESETS: &[Preset] = &[
@@ -32,13 +52,15 @@ const PRESETS: &[Preset] = &[
     Preset { name: "Boom bap", group: "Drums", params: "x=0.5 y=0.35 kick=0.55 snare=0.5 hat=0.5 perc=0 shuffle=0.35" },
     Preset { name: "Funk", group: "Drums", params: "x=0.5 y=1 kick=0.6 snare=0.7 hat=0.7 perc=0.1 accent=0.9" },
     Preset { name: "Breakbeat", group: "Drums", params: "x=1 y=0.6 kick=0.6 snare=0.65 hat=0.6 perc=0.2" },
+    Preset { name: "Answers", group: "Drums", params: "x=0.35 y=0.6 kick=0.5 snare=0.5 hat=0.45 perc=0.35 kick_ghost=0.55 snare_ghost=0.2 perc_ghost=0.5" },
+    Preset { name: "House under funk", group: "Drums", params: "x=0.55 y=0.8 kick_pin=on kick_x=0 kick_y=0 kick=0.45 snare=0.6 hat=0.65 snare_ghost=0.18" },
     Preset { name: "Half time", group: "Drums", params: "x=1 y=0 kick=0.5 snare=0.4 hat=0.85 perc=0.3" },
 ];
 
 pub static SPEC: Spec = Spec {
     kind: "drummer",
     title: "Drummer",
-    about: "Before a drum machine: plays drums by itself while the song plays, over a map of styles. `x` goes from four on the floor through hip hop and funk to breaks, and `y` from simple to busy; between them the patterns melt. `kick`, `snare`, `hat` and `perc` are how many of the hits of each one sound: 0 is none and 0.5 the usual. `chaos` changes some hits in each bar. What the clips have sounds too, over it. To choose where it plays, use `plays` held and put in the track one long note for each part. Connect drummer.notes -> drums.notes.",
+    about: "Before a drum machine: plays drums by itself while the song plays, over a map of styles. `x` goes from four on the floor through hip hop and funk to breaks, and `y` from simple to busy; between them the patterns melt. `kick`, `snare`, `hat` and `perc` are how many of the hits of each one sound: 0 is none and 0.5 the usual. `chaos` changes some hits in each bar. What the clips have sounds too, over it. `kick_ghost`, `snare_ghost`… are the velocity of a hit half way between each two of that drum, on another key: ghost notes and answers. `kick_pin` leaves that drum in the place of the map that `kick_x` and `kick_y` say, while the others move. To choose where it plays, use `plays` held and put in the track one long note for each part. Connect drummer.notes -> drums.notes.",
     color: [110, 74, 44],
     params: PARAMS,
     inputs: &[notes("notes")],
@@ -51,7 +73,7 @@ pub static SPEC: Spec = Spec {
     zones: 0,
     latency: |_| 0,
     plugin: None,
-    build: |_| Box::new(Drummer { base: Base::default(), pulse: Pulse::default(), ends: Queue::new(64), step: 0, shown: 0 }),
+    build: |_| Box::new(Drummer(Alone::new())),
 };
 
 /// How much each of the 16 steps asks to be played, from 0 to 9. In each place
@@ -76,13 +98,7 @@ const MAP: [[Style; 3]; 3] = [
     ],
 ];
 
-struct Drummer {
-    base: Base,
-    pulse: Pulse,
-    ends: Queue,
-    step: i64,
-    shown: usize,
-}
+struct Drummer(Alone);
 
 /// How much a step asks for each drum, from 0 to 1, in a place of the map.
 fn wants(x: f64, y: f64, drum: usize, step: usize) -> f64 {
@@ -101,7 +117,8 @@ fn hit(p: &[f64], drum: usize, step: usize, bar: i64) -> f64 {
     let g = |i: P| p[i as usize];
     let density = p[P::kick as usize + drum];
     let throw = dice([bar * 64 + step as i64, drum as i64 + 1000 * g(P::seed) as i64, 7]);
-    let want = wants(g(P::x), g(P::y), drum, step) + (throw - 0.5) * g(P::chaos) * 0.8;
+    let at = |all: P, pinned: P| if p[P::kick_pin as usize + drum] > 0.5 { p[pinned as usize + drum] } else { g(all) };
+    let want = wants(at(P::x, P::kick_x), at(P::y, P::kick_y), drum, step) + (throw - 0.5) * g(P::chaos) * 0.8;
     // at 0 none passes, at 1 all that ask for something
     if want <= 0.05 || want < 1.02 - density {
         return 0.0;
@@ -114,84 +131,38 @@ pub fn pattern(p: &[f64], drum: usize) -> Vec<f64> {
     (0..p[P::length as usize] as usize).map(|step| hit(p, drum, step, 0)).collect()
 }
 
+/// The steps from this hit to the next one of the same drum.
+fn until_next(p: &[f64], drum: usize, step: i64, length: i64) -> i64 {
+    (1..length).find(|i| hit(p, drum, (step + i).rem_euclid(length) as usize, (step + i).div_euclid(length)) > 0.0).unwrap_or(length)
+}
+
 impl Processor for Drummer {
     fn play(&mut self, cx: &Context, p: &[f64], out: &mut Vec<NoteEvent>) {
         let g = |i: P| p[i as usize];
-        if let Turn::Bypassed { now } = self.base.begin(cx, g(P::on) > 0.5, out) {
-            if now {
-                self.ends.0.clear();
-            }
-            self.shown = 0;
-            return;
-        }
-        let by_key = g(P::plays) > 0.5;
         let rate = LENGTHS[g(P::rate) as usize];
         let length = g(P::length) as i64;
-        let mut next = 0;
-        let mut held = self.down(cx.notes);
-        for at in 0..BLOCK {
-            while let Some((_, end)) = self.ends.due(at + 1) {
-                self.base.made.off(out, at, end.pitch);
-            }
-            while let Some(e) = cx.notes.get(next).filter(|e| e.at <= at) {
-                next += 1;
-                if self.base.ends_through(e, out) {
-                    continue;
-                }
-                if !by_key {
-                    if e.vel > 0.0 {
-                        self.base.pass(e, out);
-                    }
-                    continue;
-                }
-                if e.vel > 0.0 {
-                    if held == 0 && !cx.playing {
-                        self.step = 0;
-                        self.pulse.restart(cx, at);
-                    }
-                    held += 1;
-                } else {
-                    held = held.saturating_sub(1);
-                }
-            }
-            if if by_key { held == 0 } else { !cx.playing } {
-                self.shown = 0;
-                continue;
-            }
-            let Some(beat) = self.pulse.tick(cx, at, rate, g(P::shuffle)) else { continue };
-            let beat = if cx.playing { beat } else { self.step };
-            self.step += 1;
-            let (step, turn) = (beat.rem_euclid(length) as usize, beat.div_euclid(length));
-            self.shown = step + 1;
+        let long = (0.5 * rate / cx.per_sample).max(1.0);
+        self.0.run(cx, g(P::on) > 0.5, g(P::plays) > 0.5, rate, g(P::shuffle), length, out, |now, base, later, out| {
             for drum in 0..4 {
-                let vel = hit(p, drum, step, turn);
-                if vel > 0.0 && self.ends.room() > 0 {
-                    let pitch = p[P::kick_note as usize + drum] as i32;
-                    self.base.made.on(out, at, pitch, vel);
-                    self.ends.push(Later { left: at as f64 + (0.5 * rate / cx.per_sample).max(1.0), pitch, vel: 0.0, key: 0 });
+                let vel = hit(p, drum, now.step.rem_euclid(length) as usize, now.step.div_euclid(length));
+                if vel <= 0.0 || later.room() < 3 {
+                    continue;
+                }
+                let pitch = p[P::kick_note as usize + drum] as i32;
+                base.made.on(out, now.at, pitch, vel);
+                later.push(Later { left: now.at as f64 + long, pitch, vel: 0.0, key: 0 });
+                let ghost = p[P::kick_ghost as usize + drum];
+                if ghost > 0.0 {
+                    let pitch = p[P::kick_ghost_note as usize + drum] as i32;
+                    let left = now.at as f64 + until_next(p, drum, now.step, length) as f64 * 0.5 * rate / cx.per_sample;
+                    later.push(Later { left, pitch, vel: ghost, key: 0 });
+                    later.push(Later { left: left + long * 0.9, pitch, vel: 0.0, key: 0 });
                 }
             }
-        }
-        self.ends.next();
-        self.pulse.next(cx);
+        });
     }
 
-    /// After the keys: the step that sounds, from 1.
     fn tell(&self, said: &mut [f64; SAID]) {
-        self.base.tell(said);
-        said[16] = self.shown as f64;
-    }
-}
-
-impl Drummer {
-    /// How many keys were down before these events.
-    fn down(&self, events: &[NoteEvent]) -> usize {
-        (0..128u8)
-            .filter(|&pitch| match events.iter().find(|e| e.pitch == pitch) {
-                // the first thing that happens to it says how it was
-                Some(e) => e.vel == 0.0,
-                None => self.base.keys.has(pitch),
-            })
-            .count()
+        self.0.tell(said);
     }
 }

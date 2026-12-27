@@ -365,8 +365,8 @@ impl Rest {
         let seconds = match spec.kind {
             // its response can start with seconds of nothing
             "space" => 8.0,
-            "amp" | "tape" | "heat" | "reverb" | "vocoder" | "unison" | "limiter" | "saturator" | "drive" | "filter" | "modulation" | "multiband" | "deesser" | "comp" | "gate" | "transient" | "channel" | "equalizer" | "eq" | "stereo" => 3.0,
-            "synth" | "twin" | "modular" | "graintable" | "bassline" | "layers" | "piano" | "mallets" | "world" | "choir" | "sampler" | "pads" | "prism" | "drums" => 2.0,
+            "amp" | "tape" | "heat" | "reverb" | "vocoder" | "unison" | "sweeper" | "quartet" | "limiter" | "saturator" | "drive" | "filter" | "modulation" | "multiband" | "deesser" | "comp" | "gate" | "transient" | "channel" | "equalizer" | "eq" | "stereo" => 3.0,
+            "synth" | "twin" | "modular" | "graintable" | "bassline" | "layers" | "operators" | "object" | "electric" | "organ" | "elastic" | "piano" | "mallets" | "world" | "choir" | "sampler" | "pads" | "prism" | "drums" => 2.0,
             _ => 0.0,
         };
         let knob = match spec.kind {
@@ -1042,6 +1042,11 @@ impl Moment<'_> {
             let mut said = [0.0; SAID];
             node.proc.tell(&mut said);
             node.meter.said.iter().zip(said).for_each(|(slot, x)| slot.store((x as f32).to_bits(), Relaxed));
+            // some of them also have a signal to move knobs
+            if node.outs.len() > 1 {
+                let inputs = Inputs { nodes, of: PhantomData, wires: &node.wires, channels: &node.channels, late: &node.late, me: i };
+                node.proc.process(&cx, &node.smooth, &inputs, &mut node.outs);
+            }
             return;
         }
         // SAFETY: as in `Inputs`.

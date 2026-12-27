@@ -253,7 +253,8 @@ impl Spec {
         let Some(at) = self.params.iter().position(|p| p.key == param.key) else { return false };
         let late = |with: Option<(usize, f32)>| {
             let mut first = None;
-            let top = if param.jumps() { (param.max - param.min) as usize } else { 1 };
+            // one with thousands of values is a drawing: its ends are enough
+            let top = if param.jumps() && param.max - param.min < 256.0 { (param.max - param.min) as usize } else { 1 };
             (0..=top).all(|i| {
                 let mut values = values.clone();
                 if let Some((at, value)) = with {
@@ -298,11 +299,16 @@ pub static CATALOG: &[&Spec] = &[
     &modules::graintable::SPEC,
     &modules::bassline::SPEC,
     &modules::layers::SPEC,
+    &modules::operators::SPEC,
+    &modules::object::SPEC,
     &modules::piano::SPEC,
+    &modules::electric::SPEC,
+    &modules::organ::SPEC,
     &modules::acoustic::MALLETS,
     &modules::acoustic::WORLD,
     &modules::acoustic::CHOIR,
     &modules::sampler::SPEC,
+    &modules::elastic::SPEC,
     &modules::slicer::SPEC,
     &modules::pads::SPEC,
     &modules::prism::SPEC,
@@ -321,6 +327,8 @@ pub static CATALOG: &[&Spec] = &[
     &modules::space::SPEC,
     &modules::echo::SPEC,
     &modules::unison::SPEC,
+    &modules::sweeper::SPEC,
+    &modules::quartet::SPEC,
     &modules::utility::twins::SPEC,
     &modules::utility::curve::SPEC,
     &modules::utility::blend::SPEC,
@@ -334,6 +342,8 @@ pub static CATALOG: &[&Spec] = &[
     &modules::chance::SPEC,
     &modules::drummer::SPEC,
     &modules::lanes::SPEC,
+    &modules::beat::SPEC,
+    &modules::steps::SPEC,
     &modules::knobs::SPEC,
     &modules::midi_out::SPEC,
     &modules::eq::SPEC,

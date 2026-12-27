@@ -461,7 +461,7 @@ fn menus(ui: &mut Ui, rect: Rect, module: &Module, project: &Project, takes: &Ta
     let id = &module.id;
     if spec.player() {
         let first = project.cable_to(id, "notes").is_none();
-        let last = project.cables.iter().any(|c| c.from.module == *id && project.module(&c.to.module).is_some_and(|m| m.spec().player())).then(|| project.cables.iter().find(|c| c.from.module == *id)).flatten();
+        let last = project.cables.iter().any(|c| c.from.module == *id && c.from.port == "notes" && project.module(&c.to.module).is_some_and(|m| m.spec().player())).then(|| project.cables.iter().find(|c| c.from.module == *id && c.from.port == "notes")).flatten();
         let button = |x: f32, wide: f32, label: &str, enabled: bool, about: &str| {
             let r = Rect::from_center_size(pos2(rect.left() + x + wide / 2.0, rect.top() + HEAD / 2.0), vec2(wide, 18.0));
             let response = ui.interact(r, Id::unique((label, id)), if enabled { Sense::click() } else { Sense::hover() });

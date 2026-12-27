@@ -48,5 +48,12 @@ pub mod echo;
 pub mod unison;
 pub mod voices;
 pub mod waves;
+pub mod operators;
+pub mod object;
+pub mod organ;
+pub mod electric;
+pub mod elastic;
+pub mod sweeper;
+pub mod quartet;
 
-pub use player::{arp, chance, chords, drummer, lanes, note_echo, note_tool};
+pub use player::{arp, beat, chance, chords, drummer, lanes, note_echo, note_tool, steps};

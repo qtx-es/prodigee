@@ -12,6 +12,17 @@ pub fn to_db(gain: f64) -> f64 {
     20.0 * gain.max(1e-6).log10()
 }
 
+/// The sine of an angle in turns, from -64 up: exact to 140 dB and several times
+/// faster than the one of the library.
+#[inline]
+pub fn sine(turns: f64) -> f64 {
+    let x = turns + 64.5;
+    let x = x - x as i64 as f64 - 0.5;
+    let x = if x > 0.25 { 0.5 - x } else if x < -0.25 { -0.5 - x } else { x } * TAU;
+    let y = x * x;
+    x * (1.0 - y / 6.0 * (1.0 - y / 20.0 * (1.0 - y / 42.0 * (1.0 - y / 72.0 * (1.0 - y / 110.0)))))
+}
+
 /// Coefficient of a one pole filter that covers 63% of the way in `seconds`.
 pub fn pole(seconds: f64, sr: f64) -> f64 {
     1.0 - (-1.0 / (seconds.max(1e-5) * sr)).exp()

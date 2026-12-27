@@ -5,6 +5,7 @@ mod bands;
 mod draw;
 mod equalizer;
 mod level;
+mod operators;
 mod players;
 mod plugin;
 pub mod samples;
@@ -27,11 +28,12 @@ pub fn height(spec: &Spec) -> f32 {
     match spec.kind {
         "equalizer" => equalizer::TALL,
         "knobs" => 34.0,
+        "operators" => 156.0,
         _ if spec.plugin.is_some() => 34.0,
         "comp" | "limiter" | "gate" | "deesser" => 136.0,
         "multiband" | "heat" => 176.0,
         "filter" | "reverb" => 146.0,
-        "sampler" | "slicer" | "pads" | "curve" => samples::height(spec.kind) + 6.0,
+        "sampler" | "slicer" | "elastic" | "pads" | "curve" => samples::height(spec.kind) + 6.0,
         kind if spec.player() => players::height(kind) + 6.0,
         _ => 0.0,
     }
@@ -52,6 +54,14 @@ pub fn drawn(spec: &Spec, group: &str, page: usize) -> bool {
     if spec.kind == "pads" {
         return group.strip_prefix("Pad ").is_some_and(|n| n != (page + 1).to_string());
     }
+    if spec.kind == "operators" {
+        // only the chosen one, and the matrix is the screen
+        let own = group.rsplit_once(' ').and_then(|(_, n)| n.parse::<usize>().ok());
+        return own.is_some_and(|n| n != page + 1) || group == "Who moves whom";
+    }
+    if ["beat", "steps"].contains(&spec.kind) {
+        return group.starts_with("Pattern ") || ["A ", "B ", "C ", "D "].iter().any(|p| group.starts_with(p));
+    }
     if spec.kind == "curve" {
         return group.starts_with("Curve");
     }
@@ -66,6 +76,7 @@ pub fn show(ui: &mut Ui, rect: Rect, module: &Module, project: &Project, takes: 
         "knobs" => {}
         _ if module.spec().plugin.is_some() => plugin::show(&mut s),
         "equalizer" => equalizer::show(&mut s, project, takes),
+        "operators" => operators::show(&mut s),
         "comp" => level::comp(&mut s),
         "limiter" => level::limiter(&mut s),
         "gate" => level::gate(&mut s),
@@ -73,7 +84,7 @@ pub fn show(ui: &mut Ui, rect: Rect, module: &Module, project: &Project, takes: 
         "multiband" => bands::multiband(&mut s),
         "heat" => bands::heat(&mut s),
         "filter" => shape::filter(&mut s),
-        "sampler" | "slicer" | "pads" | "curve" => samples::show(&mut s, takes),
+        "sampler" | "slicer" | "elastic" | "pads" | "curve" => samples::show(&mut s, takes),
         _ if module.spec().player() => players::show(&mut s),
         _ => shape::reverb(&mut s),
     }

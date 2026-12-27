@@ -120,8 +120,8 @@ impl Project {
         if players.is_empty() {
             return Err(format!("`{id}` has nothing before it"));
         }
-        let own = players.iter().any(|p| p.kind == "drummer" && p.params.get("plays").is_none_or(|x| *x < 0.5));
-        // only a drummer plays without clips
+        let own = players.iter().any(|p| ["drummer", "beat", "steps"].contains(&p.kind.as_str()) && p.params.get("plays").is_none_or(|x| *x < 0.5));
+        // only those that play by themselves do it without clips
         let (from, to) = match module.clips.first() {
             _ if own && self.looping.on => (self.looping.start, self.looping.end),
             _ if own => (0.0, if self.end() > 0.0 { self.end() } else { 64.0 }),

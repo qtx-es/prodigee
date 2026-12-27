@@ -192,7 +192,7 @@ fn whatever_happens_no_note_is_left_sounding() {
 
 fn whatever_happens(seed: u32) {
     let players: Vec<_> = CATALOG.iter().filter(|s| s.player()).collect();
-    assert_eq!(players.len(), 7);
+    assert_eq!(players.len(), 9);
     let mut dice = Noise::new(seed);
     let mut dice = move |n: usize| ((dice.tick() * 0.5 + 0.5) * n as f64) as usize % n;
     for round in 0..12 {

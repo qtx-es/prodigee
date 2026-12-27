@@ -80,6 +80,9 @@ fn high_notes_do_not_fold_back() {
         ("modular", json!({"f1_type": "off", "a_sustain": 1})),
         ("modular", json!({"f1_type": "off", "a_sustain": 1, "o1_type": "wavetable", "o1_wave": 12, "o1_shape": 0.9})),
         ("modular", json!({"f1_type": "off", "a_sustain": 1, "o1_type": "phase mod", "o1_shape": 0.6})),
+        ("operators", json!({"o1_sustain": 1, "o2_sustain": 1, "m21": 0.8, "o2_ratio": 3, "age": 0})),
+        ("operators", json!({"o1_sustain": 1, "o1_fb": 0.8, "o2_level": 0, "age": 0})),
+        ("electric", json!({"bark": 1, "age": 0})),
         ("modular", json!({"f1_type": "ladder", "f1_freq": 9000, "f1_drive": 6, "a_sustain": 1})),
     ];
     let mut wrong = Vec::new();
@@ -118,7 +121,10 @@ fn high_notes_do_not_fold_back() {
 #[test]
 fn they_are_in_tune() {
     const N: usize = 1 << 17;
-    let mut cases = vec![("piano", json!({"drift": 0, "stretch": 0})), ("bassline", json!({"detune": 0})), ("twin", json!({})), ("modular", json!({})), ("graintable", json!({})), ("layers", json!({"a_fine2": 0, "age": 0}))];
+    let mut cases = vec![("piano", json!({"drift": 0, "stretch": 0})), ("bassline", json!({"detune": 0})), ("twin", json!({})), ("modular", json!({})), ("graintable", json!({})), ("layers", json!({"a_fine2": 0, "age": 0})), ("operators", json!({"age": 0})), ("object", json!({"a_spread": 0})), ("object", json!({"a_spread": 0, "a_tube": "on"})), ("object", json!({"a_level": 0, "c_level": 1})), ("organ", json!({"rotary": "off"}))];
+    cases.extend(["tines", "reeds", "strings", "small tines"].map(|m| ("electric", json!({"model": m, "age": 0}))));
+    // loose grains are never in one place
+    cases.extend(["tape", "spectral", "voice"].map(|w| ("elastic", json!({"way": w, "jitter": 0}))));
     for kind in ["mallets", "world", "choir"] {
         let spec = prodigee_core::catalog::spec(kind).unwrap();
         let prodigee_core::catalog::Scale::Choice(names) = spec.params[0].scale else { panic!() };
