@@ -43,7 +43,9 @@ fn click(h: &mut Harness<App>, at: Pos2) {
 #[test]
 fn the_window_of_a_plugin_moves_the_song() {
     use prodigee_plugins::{Format, close, is_open, look, open as show, register};
+    let _alone = alone();
     let Some(folder) = std::env::var_os("PRODIGEE_PLUGINS").map(std::path::PathBuf::from) else { return };
+    prodigee_plugins::host(env!("CARGO_BIN_EXE_prodigee").into());
     let found = look(Format::Vst3, &folder.join("vst3/3BandEQ.vst3")).unwrap();
     register(&found[0]);
     let mut p = Project::default();
@@ -101,4 +103,32 @@ fn the_window_of_a_plugin_moves_the_song() {
     h.get_by_label(&format!("Remove {id}")).click();
     h.run_steps(5);
     assert!(!is_open(id));
+}
+
+fn alone() -> std::sync::MutexGuard<'static, ()> {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    ONE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// It says what happened, and tries again only when it is asked to.
+#[test]
+fn a_plugin_that_does_not_run_is_started_again() {
+    use prodigee_plugins::{Format, Found, host, is_broken, register};
+    let _alone = alone();
+    host(env!("CARGO_BIN_EXE_prodigee").into());
+    let found = Found { format: Format::Clap, path: "/nowhere/great.clap".into(), id: "org.great".into(), name: "Great Echo".into(), vendor: "Somebody".into(), notes: false, sends: false, player: false, inputs: vec![2], outputs: vec![2], knobs: vec![], window: true };
+    let mut p = Project::default();
+    p.apply(&p.ops_to_add(register(&found).kind)).unwrap();
+    let id = p.modules.iter().find(|m| m.plugin.is_some()).unwrap().id.clone();
+    let mut h = open(p, MockHttpClient::new());
+    let says = |h: &Harness<App>| h.query_by_label_contains("Great Echo does not start").is_some();
+    h.run_steps(5);
+    assert!(is_broken(&id) && says(&h));
+    if let Some(folder) = std::env::var_os("PRODIGEE_SHOTS") {
+        h.render().unwrap().save(std::path::Path::new(&folder).join("plugin_broken.png")).unwrap();
+    }
+    let again = rect(&h, &format!("{id} start again")).center();
+    click(&mut h, again);
+    h.run_steps(5);
+    assert!(is_broken(&id) && says(&h) && h.query_by_label(&format!("{id} window")).is_none());
 }

@@ -14,6 +14,12 @@ use std::path::PathBuf;
 const SR: f64 = 48000.0;
 
 fn all() -> Vec<Found> {
+    // each one in its process, as in the program; with PRODIGEE_INSIDE, in this one
+    if std::env::var_os("PRODIGEE_INSIDE").is_none() {
+        let folder = std::env::current_exe().unwrap();
+        let program = folder.ancestors().map(|f| f.join("examples/host")).find(|f| f.is_file()).expect("cargo builds the examples with the tests");
+        prodigee_plugins::host(program);
+    }
     let Some(folder) = std::env::var_os("PRODIGEE_PLUGINS").map(PathBuf::from) else { return Vec::new() };
     let mut out = Vec::new();
     for (format, name, end) in [(Format::Clap, "clap", ".clap"), (Format::Vst3, "vst3", ".vst3"), (Format::Vst2, "vst", ".so"), (Format::Lv2, "lv2", ".lv2"), (Format::Ladspa, "ladspa", ".so")] {

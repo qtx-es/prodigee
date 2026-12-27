@@ -397,6 +397,9 @@ pub fn pass(cx: &crate::engine::Context, out: &mut Vec<crate::engine::NoteEvent>
 pub const PLAYS: &[Port] = &[notes("notes")];
 
 impl Processor for Through {
+    fn gone(&self) -> bool {
+        true
+    }
     fn play(&mut self, cx: &crate::engine::Context, _: &[f64], out: &mut Vec<crate::engine::NoteEvent>) {
         pass(cx, out);
     }

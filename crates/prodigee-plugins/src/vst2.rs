@@ -316,7 +316,7 @@ impl Plugin for Vst2 {
         self.call(12, 0, 0, null_mut(), 0.0);
     }
 
-    fn sound(&self, block: &mut Block) {
+    fn sound(&self, block: &mut Block) -> bool {
         // SAFETY: only the one that has the gate comes here
         let s = unsafe { &mut *self.sound.get() };
         self.time(&block.now);
@@ -356,6 +356,7 @@ impl Plugin for Vst2 {
         }
         self.host.sounding.set(false);
         block.given.append(unsafe { &mut *self.host.given.get() });
+        true
     }
 
     fn value(&self, knob: usize) -> f64 {

@@ -160,7 +160,7 @@ impl<K: Kind> Plugin for Wired<K> {
         self.handles.borrow().iter().for_each(|h| self.kind.deactivate(*h));
     }
 
-    fn sound(&self, block: &mut Block) {
+    fn sound(&self, block: &mut Block) -> bool {
         // SAFETY: only the one that has the gate comes here, and with it nobody
         // builds others
         let (a, b) = unsafe { &mut *self.sound.get() };
@@ -178,6 +178,7 @@ impl<K: Kind> Plugin for Wired<K> {
         }
         self.kind.give(block.given);
         b.give(block.outs);
+        true
     }
 
     fn value(&self, knob: usize) -> f64 {

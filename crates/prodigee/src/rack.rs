@@ -41,6 +41,8 @@ pub enum Action {
     Rework(String, u32, crate::sequencer::Rework),
     /// The equalizer of a channel over the desk, which is added if it has none.
     Equalizer(String),
+    /// A plugin that broke, with what the song has of it.
+    Restart(String),
     /// Open or close the window of a plugin.
     Window(String),
     /// Keep in a file the chain of a module, or put one that was kept.

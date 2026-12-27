@@ -734,7 +734,7 @@ impl Plugin for Vst3 {
         }
     }
 
-    fn sound(&self, block: &mut Block) {
+    fn sound(&self, block: &mut Block) -> bool {
         // SAFETY: only the one that has the gate comes here
         let s = unsafe { &mut *self.sound.get() };
         self.changes.iter().for_each(|c| c.n.set(0));
@@ -831,6 +831,7 @@ impl Plugin for Vst3 {
             Buffers::Half(_, b) => b.give(block.outs),
             Buffers::Full(_, b) => b.give(block.outs),
         }
+        true
     }
 
     fn value(&self, knob: usize) -> f64 {

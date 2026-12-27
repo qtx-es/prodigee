@@ -178,6 +178,7 @@ pub fn start(program: PathBuf, again: bool) {
     if LOOKING.swap(true, Relaxed) {
         return;
     }
+    crate::host(program.clone());
     let old = remembered();
     // one that was taken out is not offered
     old.iter().filter(|e| e.path.exists()).flat_map(|e| &e.found).for_each(|f| {

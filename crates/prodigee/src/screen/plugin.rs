@@ -20,7 +20,13 @@ pub fn show(s: &mut Screen) {
         r.clicked()
     };
     let mut x = row.left() + 4.0;
-    if !missing {
+    let broken = !missing && prodigee_plugins::is_broken(id);
+    if broken {
+        if button(s.ui, Rect::from_min_size(pos2(x, row.top() + 2.0), vec2(96.0, 20.0)), "Start again", format!("{id} start again"), true) {
+            s.actions.push(Action::Restart(id.into()));
+        }
+        x += 108.0;
+    } else if !missing {
         let open = prodigee_plugins::is_open(id);
         if button(s.ui, Rect::from_min_size(pos2(x, row.top() + 2.0), vec2(96.0, 20.0)), if open { "Close window" } else { "Open window" }, format!("{id} window"), open) {
             s.actions.push(Action::Window(id.into()));
@@ -29,7 +35,7 @@ pub fn show(s: &mut Screen) {
     }
     let what = module_kind(&s.module.kind);
     let by = if plugin.vendor.is_empty() { what.to_string() } else { format!("{}  ·  {what}", plugin.vendor) };
-    let say = if missing { format!("{by}  ·  It is not in this computer. The sound goes through, and what it had is kept in the song") } else { by };
+    let say = if missing { format!("{by}  ·  It is not in this computer. The sound goes through, and what it had is kept in the song") } else if broken { format!("{by}  ·  It is not running. The sound goes through, and what it had is kept in the song") } else { by };
     text(s.ui, pos2(x, row.center().y), Align2::LEFT_CENTER, say, 11.0, DIM);
 
     let pages = spec.params.len().div_ceil(PAGE);

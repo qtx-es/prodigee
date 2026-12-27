@@ -119,6 +119,10 @@ pub trait Processor: Send {
     fn reduction(&self) -> f64 {
         0.0
     }
+    /// It has nothing worth keeping: the one of the next plan takes its place.
+    fn gone(&self) -> bool {
+        false
+    }
     /// Gain of the safety limiter: 1 when it does nothing.
     fn limiting(&self) -> f64 {
         1.0
@@ -1080,7 +1084,9 @@ impl Engine {
                 self.aim = self.aim.and_then(|(node, tag)| Some((plan.find(&self.plan.nodes.get(node)?.id)?, tag)));
                 for new in &mut plan.nodes {
                     if let Some(old) = self.plan.nodes.iter_mut().find(|n| n.id == new.id && n.kind == new.kind) {
-                        std::mem::swap(&mut new.proc, &mut old.proc);
+                        if !old.proc.gone() {
+                            std::mem::swap(&mut new.proc, &mut old.proc);
+                        }
                         std::mem::swap(&mut new.smooth, &mut old.smooth);
                         std::mem::swap(&mut new.outs, &mut old.outs);
                         std::mem::swap(&mut new.held, &mut old.held);

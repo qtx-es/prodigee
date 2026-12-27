@@ -2,7 +2,8 @@
 //! others for writing files.
 
 use crate::home::{at_home, every, leave, send_home};
-use crate::{Block, Format, Found, Moment, Moved, Plugin, What, make, window};
+use crate::apart::make_apart;
+use crate::{Block, Format, Found, Moment, Moved, Plugin, What, window};
 use base64::prelude::{BASE64_STANDARD, Engine as _};
 use prodigee_core::catalog::{self, Maker, Param, PLUGIN_OUTS};
 use prodigee_core::engine::{BLOCK, Context, Inputs, NoteEvent, Processor, Signal};
@@ -52,22 +53,36 @@ fn open_gate(gate: &Mutex<Side>) -> MutexGuard<'_, Side> {
 
 impl Instance {
     fn new(found: &Found, params: &'static [Param]) -> Result<Arc<Instance>, String> {
-        let plugin = make(found.format, &found.path, &found.id)?;
+        let plugin = make_apart(found)?;
         // it may be newer than when it was looked at
         let now = plugin.found();
         let knobs: Vec<_> = params.iter().map(|p| now.knobs.iter().position(|k| k.key == p.key)).collect();
+        Ok(Self::with(plugin, knobs))
+    }
+
+    /// In a process of its own, where the rest is done by the other.
+    pub(crate) fn alone(plugin: Box<dyn Plugin>) -> Arc<Instance> {
+        Self::with(plugin, Vec::new())
+    }
+
+    pub(crate) fn plugin(&self) -> &dyn Plugin {
+        &*self.plugin.0
+    }
+
+    fn with(plugin: Box<dyn Plugin>, knobs: Vec<Option<usize>>) -> Arc<Instance> {
+        let count = knobs.len();
         let side = Side {
             sr: 0.0,
             running: false,
-            last: vec![0.0; params.len()],
-            deaf: vec![0; params.len()],
-            changes: Vec::with_capacity(2 * params.len()),
+            last: vec![0.0; count],
+            deaf: vec![0; count],
+            changes: Vec::with_capacity(2 * count),
             events: Vec::with_capacity(2048),
             wheels: [0.0; 3],
             steady: 0,
             given: Vec::with_capacity(crate::GIVEN),
         };
-        Ok(Arc::new(Instance { initial: plugin.save(), moved: plugin.moved().clone(), latency: AtomicUsize::new(0), gate: Mutex::new(side), plugin: Both(plugin), knobs }))
+        Arc::new(Instance { initial: plugin.save(), moved: plugin.moved().clone(), latency: AtomicUsize::new(0), gate: Mutex::new(side), plugin: Both(plugin), knobs })
     }
 
     /// At home. From here on it can sound.
@@ -85,8 +100,9 @@ impl Instance {
     }
 
     fn look(&self, side: &mut Side) {
+        let all = self.plugin.0.values();
         for (last, knob) in side.last.iter_mut().zip(&self.knobs) {
-            *last = knob.map_or(0.0, |k| self.plugin.0.value(k));
+            *last = knob.map_or(0.0, |k| all.as_ref().map_or_else(|| self.plugin.0.value(k), |a| a.get(k).copied().unwrap_or(0.0)));
         }
         side.deaf.fill(0);
     }
@@ -221,11 +237,18 @@ impl Maker for Card {
         // SAFETY: those that are registered are never thrown away
         let card: &'static Card = unsafe { &*std::ptr::from_ref(self) };
         let effect = !card.found.inputs.is_empty();
+        if live && failed(&module.id, card.kind) {
+            // not in each change of the song: only when it is asked to
+            return Box::new(Nothing(effect));
+        }
         match at_home(|| card.instance(module, sr, live)) {
             Ok(instance) => Box::new(Handle { instance: Some(instance), params: card.params, effect, sidechain: card.found.inputs.len() > 1, on: card.params.iter().position(|p| p.key == "on").filter(|_| card.found.player), was: false, playing: false, down: [false; 128] }),
             Err(e) => {
-                if let Ok(mut all) = PROBLEMS.lock() {
-                    all.push(format!("{} does not start: {e}", card.found.name));
+                problem(format!("{} does not start: {e}", card.found.name));
+                if !live {
+                    LOST.fetch_add(1, Relaxed);
+                } else if let Ok(mut all) = FAILED.lock() {
+                    all.push((module.id.clone(), card.kind));
                 }
                 Box::new(Nothing(effect))
             }
@@ -247,6 +270,9 @@ impl Maker for Card {
 struct Nothing(bool);
 
 impl Processor for Nothing {
+    fn gone(&self) -> bool {
+        true
+    }
     fn process(&mut self, _: &Context, _: &[f64], inputs: &Inputs, outs: &mut [Signal]) {
         through(self.0, inputs, outs);
     }
@@ -349,7 +375,11 @@ impl Handle {
         let pairs = [0, 1].map(|i| inputs.filter(|_| i < count).map_or((&QUIET, &QUIET), |all| all.audio(i)));
         let pairs = &pairs[..count];
         side.given.clear();
-        instance.plugin.0.sound(&mut Block { inputs: pairs, outs, events: &side.events, changes: &side.changes, now, given: &mut side.given });
+        if !instance.plugin.0.sound(&mut Block { inputs: pairs, outs, events: &side.events, changes: &side.changes, now, given: &mut side.given }) {
+            // what it was told did not arrive: all of it again
+            side.last.fill(f64::INFINITY);
+            return false;
+        }
         if let Some(out) = out {
             // in order, and first those that end
             side.given.sort_unstable_by(|a, b| a.at.cmp(&b.at).then((a.vel > 0.0).cmp(&(b.vel > 0.0))));
@@ -361,6 +391,9 @@ impl Handle {
 }
 
 impl Processor for Handle {
+    fn gone(&self) -> bool {
+        self.instance.as_ref().is_none_or(|i| i.plugin.0.broken())
+    }
     fn process(&mut self, cx: &Context, p: &[f64], inputs: &Inputs, outs: &mut [Signal]) {
         if !self.block(cx, p, Some(inputs), outs, None) {
             through(self.effect, inputs, outs);
@@ -368,7 +401,7 @@ impl Processor for Handle {
     }
 
     fn play(&mut self, cx: &Context, p: &[f64], out: &mut Vec<NoteEvent>) {
-        let on = self.on.is_none_or(|i| p[i] > 0.5) && self.instance.is_some();
+        let on = self.on.is_none_or(|i| p[i] > 0.5) && !self.gone();
         if on != self.was {
             // nobody else would end what it left
             self.was = on;
@@ -423,16 +456,21 @@ pub fn news(project: &Project) -> Vec<News> {
                 values.push((p.key, p.clean(value as f32)));
             }
         };
+        instance.plugin.0.pump();
         instance.moved.each(0, &mut add);
         if instance.moved.again.swap(false, Relaxed) {
-            let now = at_home(|| {
+            let own = at_home(|| {
                 let mut side = open_gate(&instance.gate);
+                let told = side.last.clone();
                 instance.look(&mut side);
-                side.deaf.fill(DEAF);
-                side.last.clone()
+                // what is as it was told is on its way to where the song is
+                let own: Vec<_> = params.iter().zip(told).zip(&side.last).map(|((p, a), b)| a.is_finite() && differs(p, a, *b)).collect();
+                let Side { deaf, last, .. } = &mut *side;
+                own.iter().zip(deaf).filter(|o| *o.0).for_each(|o| *o.1 = DEAF);
+                params.iter().zip(last).zip(own).filter(|o| o.1).map(|((p, v), _)| (p, *v)).collect::<Vec<_>>()
             });
             values.clear();
-            values.extend(params.iter().zip(&now).filter(|(p, v)| differs(p, module.get(p) as f64, **v)).map(|(p, v)| (p.key, p.clean(*v as f32))));
+            values.extend(own.into_iter().filter(|(p, v)| differs(p, module.get(p) as f64, *v)).map(|(p, v)| (p.key, p.clean(v as f32))));
         }
         if !values.is_empty() {
             out.push(News::Knobs(id, values));
@@ -465,7 +503,8 @@ pub fn gather(project: &Project, all: bool) -> Vec<Op> {
     for m in &project.modules {
         let Some(card) = &m.plugin else { continue };
         let Some(instance) = get(&m.id) else { continue };
-        if !instance.moved.changed.swap(false, Relaxed) && !all {
+        instance.plugin.0.pump();
+        if instance.plugin.0.broken() || !instance.moved.changed.swap(false, Relaxed) && !all {
             continue;
         }
         let state: Arc<str> = at_home(|| instance.save()).into();
@@ -480,10 +519,51 @@ pub fn gather(project: &Project, all: bool) -> Vec<Op> {
 
 /// Leaves those that the song does not have any more. To be called now and then.
 pub fn tidy(project: &Project) {
+    if let Ok(mut all) = FAILED.lock() {
+        all.retain(|(id, kind)| project.module(id).is_some_and(|m| m.kind == *kind));
+    }
     let gone: Vec<_> = live(|all| all.extract_if(|id, l| project.module(id).is_none_or(|m| m.kind != l.kind)).collect());
     for (id, live) in gone {
         close(&id);
         drop_home(live.instance);
+    }
+}
+
+/// Those that did not start, with their kind.
+static FAILED: Mutex<Vec<(String, &str)>> = Mutex::new(Vec::new());
+
+fn failed(id: &str, kind: &str) -> bool {
+    FAILED.lock().is_ok_and(|all| all.iter().any(|f| f.0 == id && f.1 == kind))
+}
+
+/// The plugin of that module is not running, although it is in this computer.
+pub fn is_broken(id: &str) -> bool {
+    FAILED.lock().is_ok_and(|all| all.iter().any(|f| f.0 == id)) || live(|all| all.get(id).is_some_and(|l| l.instance.plugin.0.broken()))
+}
+
+/// Forgets how it is, so that the next plan of the song makes it again, with
+/// what the song has of it.
+pub fn restart(id: &str) {
+    close(id);
+    if let Ok(mut all) = FAILED.lock() {
+        all.retain(|f| f.0 != id);
+    }
+    if let Some(gone) = live(|all| all.remove(id)) {
+        drop_home(gone.instance);
+    }
+}
+
+/// Plugins that were not in something that was written to a file, since the
+/// program started.
+pub fn lost() -> usize {
+    LOST.load(Relaxed)
+}
+
+pub(crate) static LOST: AtomicUsize = AtomicUsize::new(0);
+
+pub(crate) fn problem(what: String) {
+    if let Ok(mut all) = PROBLEMS.lock() {
+        all.push(what);
     }
 }
 
@@ -504,17 +584,25 @@ thread_local! {
 static OPEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 pub fn is_open(id: &str) -> bool {
-    OPEN.lock().is_ok_and(|o| o.iter().any(|i| i == id))
+    OPEN.lock().is_ok_and(|o| o.iter().any(|i| i == id)) || live(|all| all.get(id).is_some_and(|l| l.instance.plugin.0.shown()))
 }
 
 /// Shows the window of the plugin of a module.
 pub fn open(id: &str, title: &str) -> Result<(), String> {
     at_home(|| {
+        let instance = get(id).ok_or("it is not running")?;
+        instance.plugin.0.open(title).unwrap_or_else(|| instance.open(id, title))
+    })
+}
+
+impl Instance {
+    /// Here, with a window of ours. At home.
+    pub(crate) fn open(self: &Arc<Instance>, id: &str, title: &str) -> Result<(), String> {
         if let Some(w) = WINDOWS.with_borrow(|w| w.get(id).map(|w| w.id)) {
             window::raise(w);
             return Ok(());
         }
-        let instance = get(id).ok_or("it is not running")?;
+        let instance = self.clone();
         let mut made = None;
         let result = instance.plugin.0.show(&mut |size| {
             let (name, plugin) = (id.to_string(), instance.clone());
@@ -549,11 +637,19 @@ pub fn open(id: &str, title: &str) -> Result<(), String> {
             open.push(id.into());
         }
         Ok(())
-    })
+    }
+
+    pub(crate) fn close(&self, id: &str) {
+        close(id);
+    }
 }
 
 pub fn close(id: &str) {
     at_home(|| {
+        if let Some(instance) = get(id) {
+            instance.plugin.0.close();
+            drop_home(instance);
+        }
         let Some(w) = WINDOWS.with_borrow_mut(|all| all.remove(id)) else { return };
         leave(w.timer);
         w.instance.plugin.0.hide();

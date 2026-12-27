@@ -18,6 +18,10 @@ fn render(project: &Project, takes: &Takes, out: &str, bars: Option<&String>) ->
 fn main() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let list: Vec<&str> = args.iter().map(String::as_str).collect();
+    // the process of one of them, with its sound and its window
+    if let ["--plugin", file] = list[..] {
+        return prodigee_plugins::serve(file);
+    }
     // it is how it looks for plugins: one that breaks takes only that process
     if let ["--look", format, file] = list[..] {
         return prodigee_plugins::answer(format, file.as_ref());

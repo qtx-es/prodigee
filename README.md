@@ -63,7 +63,7 @@ In macOS the permission for the microphone is asked in the name of the terminal 
 
 **Add, Plugins** has those of the computer: CLAP, VST3, VST2, LV2 and LADSPA, instruments and effects. They are looked for when the program starts, in the usual folders (`~/.clap`, `~/.vst3`, `~/.vst`, `~/.lv2`, `~/.ladspa`, the same in `/usr/lib` and `/usr/local/lib`, and in `CLAP_PATH`, `VST3_PATH`, `VST_PATH`, `LV2_PATH` and `LADSPA_PATH`). Each file is opened in a process of its own, so one that breaks does not take the program with it; once in the song they run inside it, and there one that breaks can.
 
-Those that give notes (arpeggiators, chords, sequencers) go before the chosen instrument. They are like any other module: with cables, automation, MIDI control and undo, and what they have inside is saved in the song. **Open window** shows their own window (it needs X11 or XWayland; without them, only CLAP plugins that can open a window in Wayland by themselves). A song with a plugin that is not in the computer opens: the sound goes through it, and what it had is kept.
+Those that give notes (arpeggiators, chords, sequencers) go before the chosen instrument. They are like any other module: with cables, automation, MIDI control and undo, and what they have inside is saved in the song. **Open window** shows their own window (it needs X11 or XWayland; without them, only CLAP plugins that can open a window in Wayland by themselves). Each plugin runs in a process of its own: if one breaks, its sound goes through as it came, the song goes on, and **Start again** in its module brings it back with what the song has of it. A song with a plugin that is not in the computer opens: the sound goes through it, and what it had is kept.
 
 ### Surround
 

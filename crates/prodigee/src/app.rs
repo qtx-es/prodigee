@@ -98,13 +98,23 @@ pub struct App {
 
 /// Writes from the start, and the two seconds and a half that its echoes last.
 /// `bars`: how many, if not the whole song.
+/// A file where a plugin is missing should not look like a good one.
+fn whole(before: usize) -> Result<(), String> {
+    match prodigee_plugins::lost() - before {
+        0 => Ok(()),
+        n => Err(format!("It was written, but {n} of its plugins did not work, so it is not as it should be")),
+    }
+}
+
 pub fn export(project: &Project, takes: &Takes, path: &Path, bars: Option<f32>) -> Result<(), String> {
     let steps = bars.map_or(project.end(), |b| project.bars().step(b as i64) as f32);
     if steps <= 0.0 {
         return Err("the song is empty".into());
     }
+    let before = prodigee_plugins::lost();
     let render = analysis::render(project, takes, 48000.0, 0.0, steps, 2.5, &[OUT]);
-    write(&render.tracks[OUT], path, wav::Format::Bits24)
+    write(&render.tracks[OUT], path, wav::Format::Bits24)?;
+    whole(before)
 }
 
 fn write([l, r]: &[Vec<f64>; 2], path: &Path, format: wav::Format) -> Result<(), String> {
@@ -119,8 +129,10 @@ pub fn export_stems(project: &Project, takes: &Takes, folder: &Path) -> Result<(
     if channels.is_empty() || project.end() <= 0.0 {
         return Err("the song is empty".into());
     }
+    let before = prodigee_plugins::lost();
     let render = analysis::render(project, takes, 48000.0, 0.0, project.end(), 2.5, &channels);
-    render.tracks.iter().try_for_each(|(id, track)| write(track, &folder.join(format!("{id}.wav")), wav::Format::Float))
+    render.tracks.iter().try_for_each(|(id, track)| write(track, &folder.join(format!("{id}.wav")), wav::Format::Float))?;
+    whole(before)
 }
 
 pub fn load(path: &Path) -> Result<(Project, Takes), String> {
@@ -1287,6 +1299,10 @@ impl eframe::App for App {
                         self.edit(&format!("Equalizer in {channel}"), &ops);
                     }
                     self.toned = Some(channel);
+                }
+                Action::Restart(id) => {
+                    prodigee_plugins::restart(&id);
+                    self.audio.controller.renew();
                 }
                 Action::Window(id) => self.plugin_window(&id),
                 Action::Rework(id, clip, what) => self.rework(ui.ctx(), &id, clip, what),

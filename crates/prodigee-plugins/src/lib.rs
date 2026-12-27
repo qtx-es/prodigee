@@ -1,6 +1,7 @@
 //! Plugins that others made, as modules of the rack: CLAP, VST3, VST2, LV2 and
 //! LADSPA.
 
+mod apart;
 mod clap;
 pub mod home;
 mod instance;
@@ -13,7 +14,8 @@ mod vst3;
 mod window;
 mod wired;
 
-pub use instance::{News, close, gather, is_open, news, open, problems, tidy};
+pub use apart::{host, serve};
+pub use instance::{News, close, gather, is_broken, is_open, lost, news, open, problems, restart, tidy};
 pub use scan::{answer, broken, folders, look, looking, register, revision, start};
 
 use prodigee_core::engine::NoteEvent;
@@ -212,6 +214,7 @@ impl What {
 
 /// Where the song is.
 #[derive(Clone, Copy, Debug, Default)]
+#[repr(C)]
 pub(crate) struct Moment {
     pub sr: f64,
     pub playing: bool,
@@ -262,7 +265,8 @@ pub(crate) trait Plugin {
     fn moved(&self) -> &Arc<Moved>;
     fn start(&self, sr: f64, live: bool) -> Result<(), String>;
     fn stop(&self);
-    fn sound(&self, block: &mut Block);
+    /// `false` if nothing came out of it.
+    fn sound(&self, block: &mut Block) -> bool;
     fn value(&self, knob: usize) -> f64;
     /// Tells it a value out of the sound, while it is stopped.
     fn set(&self, knob: usize, value: f64);
@@ -279,6 +283,26 @@ pub(crate) trait Plugin {
     }
     /// The person changed the size of the window.
     fn sized(&self, _: u32, _: u32) {}
+
+    // of those that are in a process of their own
+
+    /// Brings what it did by itself to `moved`.
+    fn pump(&self) {}
+    fn broken(&self) -> bool {
+        false
+    }
+    /// Of all the knobs at once.
+    fn values(&self) -> Option<Vec<f64>> {
+        None
+    }
+    /// It has its window there: `None` if it has to be made here.
+    fn open(&self, _title: &str) -> Option<Result<(), String>> {
+        None
+    }
+    fn close(&self) {}
+    fn shown(&self) -> bool {
+        false
+    }
 }
 
 pub(crate) fn make(format: Format, path: &Path, id: &str) -> Result<Box<dyn Plugin>, String> {

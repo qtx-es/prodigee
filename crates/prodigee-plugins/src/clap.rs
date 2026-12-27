@@ -489,7 +489,7 @@ impl Plugin for Clap {
         }
     }
 
-    fn sound(&self, block: &mut Block) {
+    fn sound(&self, block: &mut Block) -> bool {
         // SAFETY: only the one that has the gate comes here
         let s = unsafe { &mut *self.sound.get() };
         s.events.clear();
@@ -579,6 +579,7 @@ impl Plugin for Clap {
                 b.give(block.outs);
             }
         }
+        true
     }
 
     fn value(&self, knob: usize) -> f64 {

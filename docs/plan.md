@@ -64,6 +64,7 @@
 - [x] Their windows (X11), their state in the song, their delay compensated
 - [x] Plugins that only give notes, before an instrument
 - [x] Windows of CLAP plugins in Wayland without XWayland, if the plugin has them (tried only in part: no plugin at hand has them)
+- [x] Each one in a process of its own, so that one that breaks does not take the song
 - [ ] The other formats draw with X11, so they need XWayland; Windows and macOS
 
 ## Not tried
