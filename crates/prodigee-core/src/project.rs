@@ -198,6 +198,9 @@ impl Module {
     /// Fills in what is missing, for files older than the module, and drops
     /// what the module no longer has.
     fn complete(&mut self, spec: &Spec) {
+        if spec.kind == "equalizer" && !self.params.is_empty() {
+            crate::modules::equalizer::renew(&mut self.params);
+        }
         self.params.retain(|key, _| spec.param(key).is_some());
         for p in spec.params {
             let value = self.params.entry(p.key.into()).or_insert(p.default);

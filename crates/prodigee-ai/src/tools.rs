@@ -18,6 +18,18 @@ pub struct ListenInput {
     pub bars: f32,
 }
 
+#[derive(Deserialize)]
+pub struct MatchInput {
+    pub id: String,
+    pub reference: String,
+    #[serde(default = "six")]
+    pub bands: usize,
+}
+
+fn six() -> usize {
+    6
+}
+
 fn one() -> f32 {
     1.0
 }
@@ -84,7 +96,7 @@ fn schema() -> Value {
     })
 }
 
-pub fn all() -> [BetaTool; 3] {
+pub fn all() -> [BetaTool; 4] {
     let tool = |name: &str, about: &str, schema| BetaTool::new(name, BetaToolInputSchema::from_raw(schema)).description(about.to_string()).eager_input_streaming(true);
     [
         tool("edit_rack", "Changes the project. All the operations are applied, in order, or none if one is wrong; then the error says which and why.", schema()),
@@ -95,6 +107,15 @@ pub fn all() -> [BetaTool; 3] {
                 "from_bar": {"type": "number", "description": "The first bar is 1, which is what it takes if missing. Choose one where what matters is playing"},
                 "bars": {"type": "number", "description": "1 to 64; 4 if missing"}
             }}),
+        ),
+        tool(
+            "match_tone",
+            "Finds the bands that give to what goes into an `equalizer` the balance of another module or of a recording, and puts them in it instead of those it had. It listens to the whole song. The equalizer has to be connected already.",
+            json!({"type": "object", "properties": {
+                "id": {"type": "string", "description": "The equalizer"},
+                "reference": {"type": "string", "description": "What to sound like: the id of a module, or the name of a recorded sound"},
+                "bands": {"type": "integer", "description": "How many at most, 1 to 16; 6 if missing"}
+            }, "required": ["id", "reference"]}),
         ),
         tool("get_rack", "The state of the project now, in case the person changed something while you worked.", json!({"type": "object", "properties": {}})),
     ]

@@ -14,6 +14,7 @@ use prodigee_core::ops::{Op, Value};
 use prodigee_core::live::Recorded;
 use prodigee_core::project::{OUT, Project, Sound};
 use prodigee_core::take::{Take, Takes};
+use prodigee_core::tone::ops_to_match;
 use prodigee_core::{analysis, file, wav};
 use prodigee_core::perform::{Played, quantize};
 use std::collections::HashMap;
@@ -21,6 +22,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
+
+/// What was asked, and the changes that do it.
+type Matched = (String, Result<Vec<Op>, String>);
 
 pub struct App {
     document: Document,
@@ -40,6 +44,8 @@ pub struct App {
     bounce: Option<Receiver<(String, Take)>>,
     /// In the middle, the desk or the rack.
     mixing: bool,
+    /// The bands that are being looked for: what was asked, and the changes.
+    matching: Option<Receiver<Matched>>,
     /// The effects that are added go to the whole mix.
     to_master: bool,
     /// Below, the sequencer.
@@ -137,6 +143,7 @@ impl App {
             made: HashMap::new(),
             bounce: None,
             mixing: false,
+            matching: None,
             to_master: false,
             arranging: true,
             count_in: true,
@@ -306,6 +313,19 @@ impl App {
         self.bounce = Some(receiver);
     }
 
+    /// Listens to the song in another thread to find the bands.
+    fn match_tone(&mut self, ctx: &Context, id: String, reference: String) {
+        let (sender, receiver) = channel();
+        let (project, takes, ctx) = (self.project().clone(), self.document.takes().clone(), ctx.clone());
+        self.notice = Some(format!("Listening to {reference}…"));
+        std::thread::spawn(move || {
+            let ops = ops_to_match(&project, &takes, &id, &reference, 8);
+            let _ = sender.send((format!("Give {id} the balance of {reference}"), ops));
+            ctx.request_repaint();
+        });
+        self.matching = Some(receiver);
+    }
+
     fn keep_bounce(&mut self, id: &str, take: Take) {
         let mut ops = self.project().ops_to_add("audio");
         ops.push(Op::Move { id: OUT.into(), index: usize::MAX });
@@ -429,7 +449,7 @@ impl App {
         if hit(Modifiers::NONE, Key::Tab) {
             ctx.memory_mut(|m| m.move_focus(FocusDirection::None));
             self.rack.back = !self.rack.back;
-            self.mixing = false;
+            (self.mixing, self.rack.equalizers) = (false, false);
         }
         if hit(Modifiers::NONE, Key::F4) {
             self.piano.toggle(&mut self.audio.controller);
@@ -438,7 +458,10 @@ impl App {
             self.mixing = true;
         }
         if hit(Modifiers::NONE, Key::F6) {
-            self.mixing = false;
+            (self.mixing, self.rack.equalizers) = (false, false);
+        }
+        if hit(Modifiers::NONE, Key::F8) {
+            (self.mixing, self.rack.equalizers, self.rack.back) = (false, true, false);
         }
         if hit(Modifiers::NONE, Key::F7) {
             self.arranging = !self.arranging;
@@ -566,9 +589,10 @@ impl App {
             if menu.response.clicked() {
                 self.devices = audio::devices();
             }
-            for (name, this, key) in [("Mixer", true, "F5"), ("Rack", false, "F6")] {
-                if ui.add(Button::new(name).selected(self.mixing == this)).on_hover_text(key).clicked() {
-                    self.mixing = this;
+            for (name, mixing, equalizers, key) in [("Mixer", true, false, "F5"), ("Rack", false, false, "F6"), ("EQs", false, true, "All the equalizers, big (F8)")] {
+                if ui.add(Button::new(name).selected(self.mixing == mixing && (mixing || self.rack.equalizers == equalizers))).on_hover_text(key).clicked() {
+                    (self.mixing, self.rack.equalizers) = (mixing, equalizers);
+                    self.rack.back &= !equalizers;
                 }
             }
             if ui.add(Button::new("Sequencer").selected(self.arranging)).on_hover_text("F7").clicked() {
@@ -614,7 +638,7 @@ impl App {
             if ui.add_enabled(redo.is_some(), Button::new("Redo")).on_hover_text(redo.unwrap_or_default()).clicked() {
                 self.document.redo();
             }
-            if !self.mixing && ui.add(Button::new("Cables").selected(self.rack.back)).on_hover_text("Turn the rack around (Tab)").clicked() {
+            if !self.mixing && !self.rack.equalizers && ui.add(Button::new("Cables").selected(self.rack.back)).on_hover_text("Turn the rack around (Tab)").clicked() {
                 self.rack.back = !self.rack.back;
             }
             ui.separator();
@@ -666,6 +690,14 @@ impl eframe::App for App {
             self.keep_bounce(&id, take);
             self.bounce = None;
         }
+        if let Some(Ok((label, ops))) = self.matching.as_ref().map(|m| m.try_recv()) {
+            self.matching = None;
+            self.notice = None;
+            match ops {
+                Ok(ops) => self.edit(&label, &ops),
+                Err(e) => self.notice = Some(format!("Not matched: {e}")),
+            }
+        }
         if let Some(recorded) = self.audio.controller.recorded() {
             self.keep(&recorded);
         }
@@ -715,6 +747,7 @@ impl eframe::App for App {
                 }
                 Action::Sample(id, path) => self.sample(&id, path),
                 Action::Listen(id, part) => self.audio.controller.listen(&id, part),
+                Action::Match(id, reference) => self.match_tone(ui.ctx(), id, reference),
                 Action::Bounce(id) => self.bounce(ui.ctx(), &id),
                 Action::Preview(id, pitch) => self.audio.controller.preview(&id, pitch),
             }

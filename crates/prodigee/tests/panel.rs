@@ -460,7 +460,7 @@ fn the_equalizer_is_drawn_and_its_points_move() {
     let ops = json!([
         {"op": "add", "kind": "prism", "id": "lead"},
         {"op": "add", "kind": "channel", "id": "lead_ch"},
-        {"op": "add", "kind": "equalizer", "id": "tone", "params": {"b1_on": "on", "b2_on": "on", "b3_on": "on", "b4_on": "on", "b6_on": "on", "b1_type": "low cut 24", "b1_freq": 70, "b2_freq": 300, "b2_gain": -5, "b4_freq": 2500, "b4_gain": 3, "b4_range": -9, "b6_gain": 4}},
+        {"op": "add", "kind": "equalizer", "id": "tone", "params": {"b1_on": "on", "b2_on": "on", "b3_on": "on", "b4_on": "on", "b6_on": "on", "b1_type": "low cut", "b1_slope": "24", "b1_freq": 70, "b2_freq": 300, "b2_gain": -5, "b4_freq": 2500, "b4_gain": 3, "b4_range": -9, "b6_gain": 4}},
         {"op": "clip", "id": "lead", "clip": 1, "start": 0, "len": 64, "notes": [{"step": 0, "pitch": 45, "len": 64}]},
         {"op": "connect", "from": "lead.out", "to": "tone.in"},
         {"op": "connect", "from": "tone.out", "to": "lead_ch.in"},
@@ -474,7 +474,7 @@ fn the_equalizer_is_drawn_and_its_points_move() {
     let at = pos2(screen.left() + screen.width() * 0.8, screen.center().y - 60.0);
     click(&mut h, at);
     click(&mut h, at);
-    assert!(get(&h, "b5_on") == 1.0 && (get(&h, "b5_freq") - 5024.0).abs() < 60.0 && get(&h, "b5_gain") > 8.0, "{} {}", get(&h, "b5_freq"), get(&h, "b5_gain"));
+    assert!(get(&h, "b5_on") == 1.0 && (get(&h, "b5_freq") - 5024.0).abs() < 60.0 && (get(&h, "b5_gain") - 4.7).abs() < 0.3, "{} {}", get(&h, "b5_freq"), get(&h, "b5_gain"));
     h.hover_at(rect(&h, "tone listen 5").center());
     h.drag_at(rect(&h, "tone listen 5").center());
     h.run_steps(2);
@@ -488,7 +488,7 @@ fn the_equalizer_is_drawn_and_its_points_move() {
     assert_eq!(get(&h, "b5_on"), 0.0);
     let at = rect(&h, "tone band 3").center();
     drag(&mut h, at, at + vec2(80.0, -40.0));
-    assert!(get(&h, "b3_gain") > 4.0 && get(&h, "b3_freq") > 700.0, "{} {}", get(&h, "b3_gain"), get(&h, "b3_freq"));
+    assert!(get(&h, "b3_gain") > 2.0 && get(&h, "b3_freq") > 700.0, "{} {}", get(&h, "b3_gain"), get(&h, "b3_freq"));
     h.key_press(Key::Space);
     for _ in 0..8 {
         std::thread::sleep(Duration::from_millis(40));
@@ -583,4 +583,183 @@ fn the_effects_show_what_they_do() {
         h.step();
     }
     shot(&mut h, "effects");
+}
+
+/// A noise through an equalizer, and another one, darker, to compare.
+fn toned(params: serde_json::Value) -> Project {
+    let mut p = Project::default();
+    let ops = json!([
+        {"op": "add", "kind": "prism", "id": "lead"}, {"op": "add", "kind": "channel", "id": "ch"}, {"op": "add", "kind": "channel", "id": "other"},
+        {"op": "add", "kind": "equalizer", "id": "tone", "params": params},
+        {"op": "connect", "from": "lead.out", "to": "tone.in"}, {"op": "connect", "from": "tone.out", "to": "ch.in"}, {"op": "connect", "from": "lead.out", "to": "other.in"},
+        {"op": "clip", "id": "lead", "clip": 1, "start": 0, "len": 16, "notes": [{"step": 0, "pitch": 48, "len": 16}, {"step": 0, "pitch": 55, "len": 16}]}
+    ]);
+    p.apply(&serde_json::from_value::<Vec<prodigee_core::ops::Op>>(ops).unwrap()).unwrap();
+    p
+}
+
+fn value(h: &Harness<App>, key: &str) -> f32 {
+    h.state().project().module("tone").unwrap().params[key]
+}
+
+fn secondary(h: &mut Harness<App>, at: Pos2) {
+    h.hover_at(at);
+    h.step();
+    for pressed in [true, false] {
+        h.event(Event::PointerButton { pos: at, button: eframe::egui::PointerButton::Secondary, pressed, modifiers: Modifiers::NONE });
+        h.step();
+    }
+    h.run_steps(2);
+}
+
+#[test]
+fn bands_change_from_their_menu() {
+    let mut h = open(toned(json!({"b1_on": "on", "b1_type": "bell", "b1_freq": 1000, "b1_gain": 5})), MockHttpClient::new());
+    let point = |h: &Harness<App>| rect(h, "tone band 1").center();
+    for (item, key, want) in [("Make it spectral", "b1_spectral", 1.0), ("Make it still", "b1_range", 0.0), ("Turn its gain around", "b1_gain", -5.0), ("Bypass", "b1_on", 2.0), ("Use it", "b1_on", 1.0), ("Split in left and right", "b2_side", 4.0)] {
+        let at = point(&h);
+        secondary(&mut h, at);
+        let at = rect(&h, item).center();
+        click(&mut h, at);
+        assert_eq!(value(&h, key), want, "{item}");
+        h.key_press(Key::Escape);
+        h.run_steps(2);
+    }
+    assert_eq!((value(&h, "b1_side"), value(&h, "b2_on"), value(&h, "b2_gain")), (3.0, 1.0, -5.0));
+}
+
+#[test]
+fn a_curve_is_drawn_by_hand() {
+    let mut h = open(toned(json!({})), MockHttpClient::new());
+    let screen = rect(&h, "tone screen");
+    // a hill in the middle
+    let at = |t: f32| pos2(screen.left() + screen.width() * (0.3 + 0.4 * t), screen.center().y - 70.0 * (std::f32::consts::PI * t).sin());
+    h.key_down_modifiers(Modifiers::SHIFT, Key::A);
+    h.event(Event::PointerMoved(at(0.0)));
+    h.step();
+    h.event_modifiers(Event::PointerButton { pos: at(0.0), button: eframe::egui::PointerButton::Primary, pressed: true, modifiers: Modifiers::SHIFT }, Modifiers::SHIFT);
+    h.step();
+    for i in 1..=30 {
+        h.event_modifiers(Event::PointerMoved(at(i as f32 / 30.0)), Modifiers::SHIFT);
+        h.step();
+    }
+    h.event_modifiers(Event::PointerButton { pos: at(1.0), button: eframe::egui::PointerButton::Primary, pressed: false, modifiers: Modifiers::SHIFT }, Modifiers::SHIFT);
+    h.run_steps(3);
+    let m = h.state().project().module("tone").unwrap();
+    let values: Vec<f32> = m.spec().params.iter().map(|p| m.get(p)).collect();
+    let freq = |t: f32| 20.0 * 1000f32.powf(0.3 + 0.4 * t);
+    let have = prodigee_core::modules::equalizer::response(&values, None, &[freq(0.0), freq(0.5), freq(1.0)]);
+    let top = 70.0 / (screen.height() / 2.0) * 12.0;
+    println!("{have:?}, top {top}");
+    assert!(have[0].abs() < 1.2 && (have[1] - top).abs() < 0.8 && have[2].abs() < 1.2, "{have:?}, top {top}");
+    shot(&mut h, "drawn");
+}
+
+#[test]
+fn several_bands_move_together() {
+    let mut h = open(toned(json!({"b1_on": "on", "b1_type": "bell", "b1_freq": 200, "b1_gain": 3, "b2_on": "on", "b2_freq": 2000, "b2_gain": -3, "b3_on": "on", "b3_freq": 9000})), MockHttpClient::new());
+    let (a, b) = (rect(&h, "tone band 1").center(), rect(&h, "tone band 2").center());
+    // a box around the first two
+    drag(&mut h, pos2(a.x - 30.0, a.y - 30.0), pos2(b.x + 30.0, b.y + 30.0));
+    drag(&mut h, a, a - vec2(0.0, 20.0));
+    let up = value(&h, "b1_gain") - 3.0;
+    assert!(up > 0.8 && (value(&h, "b2_gain") + 3.0 - up).abs() < 0.05 && value(&h, "b3_gain") == 0.0, "{up} {} {}", value(&h, "b2_gain"), value(&h, "b3_gain"));
+    // one version, and the other
+    let gain = value(&h, "b1_gain");
+    let at = rect(&h, "tone versions").center();
+    click(&mut h, at);
+    let a = rect(&h, "tone band 1").center();
+    drag(&mut h, a, a + vec2(0.0, 40.0));
+    assert!(value(&h, "b1_gain") < gain - 1.0);
+    click(&mut h, at);
+    assert_eq!(value(&h, "b1_gain"), gain);
+}
+
+#[test]
+fn an_equalizer_is_compared_and_matched() {
+    let mut h = open(toned(json!({"b1_on": "on", "b1_type": "bell", "b1_freq": 1000, "b1_gain": 9})), MockHttpClient::new());
+    h.key_press(Key::Space);
+    h.run_steps(30);
+    let at = rect(&h, "tone against").center();
+    click(&mut h, at);
+    let at = h.get_all_by_label("other").map(|n| n.rect()).min_by(|a, b| (a.center() - at).length().total_cmp(&(b.center() - at).length())).unwrap().center();
+    click(&mut h, at);
+    h.run_steps(20);
+    shot(&mut h, "against");
+    let at = rect(&h, "tone match").center();
+    click(&mut h, at);
+    let at = h.get_all_by_label("other").map(|n| n.rect()).min_by(|a, b| (a.center() - at).length().total_cmp(&(b.center() - at).length())).unwrap().center();
+    click(&mut h, at);
+    // the other gets the same, so nothing has to be done
+    let begin = Instant::now();
+    while value(&h, "b1_on") == 1.0 && value(&h, "b1_gain") == 9.0 && begin.elapsed() < Duration::from_secs(20) {
+        std::thread::sleep(Duration::from_millis(10));
+        h.step();
+    }
+    assert_eq!(value(&h, "b1_on"), 0.0);
+}
+
+#[test]
+fn a_peak_of_the_sound_is_taken() {
+    let mut h = open(toned(json!({})), MockHttpClient::new());
+    h.key_press(Key::Space);
+    h.run_steps(60);
+    let screen = rect(&h, "tone screen");
+    // the first harmonics of the lowest note are there for sure
+    let x = |f: f32| screen.left() + screen.width() * (f / 20.0).log(1000.0);
+    let from = pos2(x(131.0), screen.center().y + 60.0);
+    h.event(Event::PointerMoved(from));
+    h.event_modifiers(Event::PointerMoved(from), Modifiers::COMMAND);
+    h.run_steps(3);
+    shot(&mut h, "peaks");
+    h.event_modifiers(Event::PointerButton { pos: from, button: eframe::egui::PointerButton::Primary, pressed: true, modifiers: Modifiers::COMMAND }, Modifiers::COMMAND);
+    h.step();
+    for i in 1..=10 {
+        h.event_modifiers(Event::PointerMoved(from + vec2(0.0, 5.0 * i as f32)), Modifiers::COMMAND);
+        h.step();
+    }
+    h.event_modifiers(Event::PointerButton { pos: from + vec2(0.0, 50.0), button: eframe::egui::PointerButton::Primary, pressed: false, modifiers: Modifiers::COMMAND }, Modifiers::COMMAND);
+    h.run_steps(3);
+    assert_eq!(value(&h, "b1_on"), 1.0);
+    let (freq, gain) = (value(&h, "b1_freq"), value(&h, "b1_gain"));
+    println!("{freq} Hz, {gain} dB");
+    assert!((90.0..200.0).contains(&freq) && gain < -1.5, "{freq} {gain}");
+}
+
+#[test]
+fn all_the_equalizers_have_their_own_view() {
+    let mut p = toned(json!({"b1_on": "on", "b1_type": "bell", "b1_freq": 1000, "b1_gain": 9}));
+    p.apply(&serde_json::from_value::<Vec<prodigee_core::ops::Op>>(json!([{"op": "add", "kind": "equalizer", "id": "second", "params": {"b1_on": "on", "b1_type": "low cut", "b1_slope": "wall", "b1_freq": 90}}])).unwrap()).unwrap();
+    let mut h = open(p, MockHttpClient::new());
+    let small = rect(&h, "tone screen");
+    h.key_press(Key::F8);
+    h.run_steps(3);
+    shot(&mut h, "equalizers");
+    assert!(rect(&h, "tone screen").height() > small.height() && h.query_by_label("second screen").is_some());
+    assert!(h.query_by_label("lead cutoff").is_none());
+    h.key_press(Key::F6);
+    h.run_steps(3);
+    assert_eq!(rect(&h, "tone screen").size(), small.size());
+}
+
+#[test]
+fn the_view_has_a_piano_and_keeps_the_highest() {
+    let mut h = open(toned(json!({"b1_on": "on", "b1_type": "bell", "b1_freq": 1000, "b1_gain": 2})), MockHttpClient::new());
+    let tall = rect(&h, "tone screen").height();
+    let at = rect(&h, "tone view").center();
+    click(&mut h, at);
+    for item in ["Piano, and points on its notes", "Keep the highest", "±6"] {
+        let at = rect(&h, item).center();
+        click(&mut h, at);
+    }
+    h.key_press(Key::Escape);
+    h.key_press(Key::Space);
+    h.run_steps(40);
+    assert!(rect(&h, "tone screen").height() < tall);
+    // it lands on a note
+    let at = rect(&h, "tone band 1").center();
+    drag(&mut h, at, at + vec2(50.0, 0.0));
+    let note = 12.0 * (value(&h, "b1_freq") / 440.0).log2();
+    assert!((note - note.round()).abs() < 0.01 && value(&h, "b1_freq") > 1200.0, "{note}");
+    shot(&mut h, "view");
 }

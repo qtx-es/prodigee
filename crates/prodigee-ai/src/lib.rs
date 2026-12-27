@@ -208,6 +208,10 @@ async fn run_tool(call: &BetaToolUseBlock, out: &Out) -> BetaToolResultBlockPara
             Ok(input) => hear(input.from_bar, input.bars, out).await,
             Err(e) => Err(e.to_string()),
         },
+        "match_tone" => match call.parse_input::<tools::MatchInput>() {
+            Ok(input) => match_tone(input, out).await,
+            Err(e) => Err(e.to_string()),
+        },
         "get_rack" => out.snapshot().await.map(|(p, _)| rack(&p)),
         name => Err(format!("there is no tool `{name}`")),
     };
@@ -223,6 +227,17 @@ async fn edit(call: &BetaToolUseBlock, out: &Out) -> Result<String, String> {
     out.send(Event::Edit { summary: input.summary, ops: input.ops, reply });
     answer.await.map_err(|_| "the panel is closed".to_string())??;
     Ok("Done.".into())
+}
+
+async fn match_tone(input: tools::MatchInput, out: &Out) -> Result<String, String> {
+    out.send(Event::Working("Listening"));
+    let (project, takes) = out.snapshot().await?;
+    let summary = format!("Give {} the balance of {}", input.id, input.reference);
+    let ops = tokio::task::spawn_blocking(move || prodigee_core::tone::ops_to_match(&project, &takes, &input.id, &input.reference, input.bands.clamp(1, 16))).await.map_err(|e| e.to_string())??;
+    let (reply, answer) = oneshot::channel();
+    out.send(Event::Edit { summary, ops, reply });
+    answer.await.map_err(|_| "the panel is closed".to_string())??;
+    out.snapshot().await.map(|(p, _)| rack(&p))
 }
 
 async fn hear(from_bar: f32, bars: f32, out: &Out) -> Result<String, String> {

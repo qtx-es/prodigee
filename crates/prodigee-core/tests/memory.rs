@@ -89,10 +89,10 @@ fn the_audio_thread_does_not_touch_the_memory() {
     // the filter of linear phase is made while it sounds
     let set = |id: &str, params: serde_json::Value| vec![serde_json::from_value::<Op>(json!({"op": "set", "id": id, "params": params})).unwrap()];
     let equalizer = p.modules.iter().find(|m| m.kind == "equalizer").unwrap().id.clone();
-    for params in [json!({"phase": "linear", "auto": "on", "b1_on": "on", "b1_gain": 5}), json!({"b2_on": "on", "b2_gain": -9, "b2_range": 4}), json!({"b2_side": "sides"}), json!({"phase": "live"})] {
+    for params in [json!({"phase": "linear", "auto": "on", "b1_on": "on", "b1_gain": 5}), json!({"b2_on": "on", "b2_gain": -9, "b2_range": 4}), json!({"b2_side": "sides"}), json!({"phase": "linear long", "b3_on": "on", "b3_type": "low cut", "b3_slope": "wall"}), json!({"phase": "natural", "b4_on": "on", "b4_range": -9, "b4_spectral": "on", "b4_auto": "on"}), json!({"character": "warm", "b5_on": "on", "b5_range": 3, "b5_key": "sidechain"}), json!({"phase": "live"})] {
         p.apply(&set(&equalizer, params)).unwrap();
         control.sync(&p, &takes);
-        play(12);
+        play(30);
     }
     // each part alone, with its screen open
     for module in p.modules.clone() {

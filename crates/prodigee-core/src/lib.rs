@@ -14,4 +14,5 @@ pub mod ops;
 pub mod perform;
 pub mod project;
 pub mod take;
+pub mod tone;
 pub mod wav;

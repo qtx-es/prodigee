@@ -182,10 +182,10 @@ impl Default for Biquad {
 }
 
 /// An analog filter, with its frequencies relative to that of its poles.
-struct Analog {
-    b: [f64; 3],
+pub struct Analog {
+    pub b: [f64; 3],
     /// That of the middle one; the others are 1.
-    a: f64,
+    pub a: f64,
 }
 
 impl Analog {
@@ -197,7 +197,7 @@ impl Analog {
 }
 
 impl Biquad {
-    fn matched(freq: f64, sr: f32, analog: Analog) -> Self {
+    pub fn matched(freq: f64, sr: f32, analog: Analog) -> Self {
         let w = std::f64::consts::TAU * (freq / sr as f64).clamp(1e-5, 0.497);
         let q = analog.a / 2.0;
         let turn = if q <= 1.0 { ((1.0 - q * q).sqrt() * w).cos() } else { ((q * q - 1.0).sqrt() * w).cosh() };
@@ -245,7 +245,7 @@ impl Biquad {
 
     /// The one that undoes it, and a gain. Boosts match much better than cuts, so
     /// cuts are boosts the other way around.
-    fn inverse(self, gain: f64) -> Self {
+    pub fn inverse(self, gain: f64) -> Self {
         let [a, b, c] = self.b;
         Biquad { b: [gain / a, gain * self.a[0] / a, gain * self.a[1] / a], a: [b / a, c / a] }
     }
@@ -277,14 +277,16 @@ impl Biquad {
         }
     }
 
-    pub fn times(self, k: f32) -> Self {
-        Biquad { b: self.b.map(|b| b * k as f64), a: self.a }
+    pub fn raw(b: [f64; 3], a: [f64; 2]) -> Self {
+        Biquad { b, a }
     }
 
-    /// Square of the gain, from the cosine of the frequency and that of its double.
-    pub fn power(&self, cos: f64, cos2: f64) -> f64 {
-        let part = |[a, b, c]: [f64; 3]| a * a + b * b + c * c + 2.0 * (a * b + b * c) * cos + 2.0 * a * c * cos2;
-        (part(self.b) / part([1.0, self.a[0], self.a[1]])).max(0.0)
+    pub fn poles(&self) -> [f64; 2] {
+        self.a
+    }
+
+    pub fn times(self, k: f32) -> Self {
+        Biquad { b: self.b.map(|b| b * k as f64), a: self.a }
     }
 
     pub fn tick(&self, s: &mut BiquadState, x: f32) -> f32 {
@@ -805,8 +807,8 @@ impl Limiter {
     }
 }
 
-/// Passes two signals through two long filters, of linear phase. It does it in
-/// parts of a block, so that it adds no delay to that of the filters.
+/// Passes the two sides through long filters. It does it in parts of a block, so
+/// that it adds no delay to that of the filters.
 pub struct Convolver {
     /// The last blocks that came in, already transformed, the two together.
     past: Vec<[f32; 4 * BLOCK]>,
@@ -814,38 +816,50 @@ pub struct Convolver {
     last: [[f32; BLOCK]; 2],
     now: Vec<Part>,
     next: Vec<Part>,
+    /// How many parts the filters have.
+    parts: usize,
+    /// Something goes from a side to the other, in each of them.
+    crossed: [bool; 2],
     pub ready: bool,
     /// The next one is whole, and in the following block it takes over.
     turn: bool,
 }
 
-/// A piece of the two filters, transformed: real and imaginary parts of each.
-type Part = [[f32; BLOCK + 1]; 4];
+/// A piece of the filters, transformed: real and imaginary parts of left to left,
+/// right to right, right to left and left to right.
+type Part = [[f32; BLOCK + 1]; 8];
 
 impl Convolver {
-    pub const TAPS: usize = 4096;
-    /// The middle of the filters.
-    pub const LATE: usize = Self::TAPS / 2;
-    pub const PARTS: usize = Self::TAPS / BLOCK;
+    pub fn new(most: usize) -> Self {
+        let parts = most / BLOCK;
+        let room = || vec![[[0.0; BLOCK + 1]; 8]; parts];
+        Convolver { past: vec![[0.0; 4 * BLOCK]; parts], at: 0, last: [[0.0; BLOCK]; 2], now: room(), next: room(), parts, crossed: [false; 2], ready: false, turn: false }
+    }
 
-    pub fn new() -> Self {
-        let parts = || vec![[[0.0; BLOCK + 1]; 4]; Self::PARTS];
-        Convolver { past: vec![[0.0; 4 * BLOCK]; Self::PARTS], at: 0, last: [[0.0; BLOCK]; 2], now: parts(), next: parts(), ready: false, turn: false }
+    /// Starts again, with filters of another length.
+    pub fn clear(&mut self, parts: usize) {
+        self.parts = parts;
+        self.past[..parts].fill([0.0; 4 * BLOCK]);
+        self.last = [[0.0; BLOCK]; 2];
+        (self.at, self.ready, self.turn) = (0, false, false);
     }
 
     /// Leaves a part of the next filters.
-    pub fn load(&mut self, part: usize, a: &[f32], b: &[f32]) {
+    pub fn load(&mut self, part: usize, taps: &[[f32; BLOCK]; 4], crossed: bool) {
         const N: usize = 2 * BLOCK;
-        let (mut re, mut im) = ([0.0; N], [0.0; N]);
-        re[..BLOCK].copy_from_slice(a);
-        im[..BLOCK].copy_from_slice(b);
-        fft(&mut re, &mut im);
-        for k in 0..=BLOCK {
-            // two real signals in one transform come apart by their symmetry
-            let m = (N - k) % N;
-            let row = [(re[k] + re[m]) * 0.5, (im[k] - im[m]) * 0.5, (im[k] + im[m]) * 0.5, (re[m] - re[k]) * 0.5];
-            for (to, x) in self.next[part].iter_mut().zip(row) {
-                to[k] = x;
+        self.crossed[1] = crossed;
+        for pair in 0..1 + crossed as usize {
+            let (mut re, mut im) = ([0.0; N], [0.0; N]);
+            re[..BLOCK].copy_from_slice(&taps[pair * 2]);
+            im[..BLOCK].copy_from_slice(&taps[pair * 2 + 1]);
+            fft(&mut re, &mut im);
+            for k in 0..=BLOCK {
+                // two real signals in one transform come apart by their symmetry
+                let m = (N - k) % N;
+                let row = [(re[k] + re[m]) * 0.5, (im[k] - im[m]) * 0.5, (im[k] + im[m]) * 0.5, (re[m] - re[k]) * 0.5];
+                for (to, x) in self.next[part][pair * 4..].iter_mut().zip(row) {
+                    to[k] = x;
+                }
             }
         }
     }
@@ -855,34 +869,36 @@ impl Convolver {
         if self.ready {
             self.turn = true;
         } else {
-            std::mem::swap(&mut self.now, &mut self.next);
+            self.swap();
             self.ready = true;
         }
     }
 
-    fn run(&self, filter: &[Part]) -> [[f32; BLOCK]; 2] {
+    fn swap(&mut self) {
+        std::mem::swap(&mut self.now, &mut self.next);
+        self.crossed.swap(0, 1);
+    }
+
+    fn run(&self, filter: &[Part], crossed: bool) -> [[f32; BLOCK]; 2] {
         const N: usize = 2 * BLOCK;
         let mut sum = [[0.0; BLOCK + 1]; 4];
-        for (i, h) in filter.iter().enumerate() {
-            let x = &self.past[(self.at + Self::PARTS - i) % Self::PARTS];
-            for c in 0..2 {
-                let (xr, xi) = (&x[c * N..][..BLOCK], &x[c * N + BLOCK..][..BLOCK]);
-                let (hr, hi) = (&h[c * 2], &h[c * 2 + 1]);
-                // the imaginary part of the last one is always 0
+        for (i, h) in filter[..self.parts].iter().enumerate() {
+            let x = &self.past[(self.at + self.parts - i) % self.parts];
+            for way in 0..2 + 2 * crossed as usize {
+                // the last two take the other side
+                let (to, from) = (way % 2, if way < 2 { way } else { 3 - way });
+                let (xr, xi) = (&x[from * N..][..BLOCK], &x[from * N + BLOCK..][..BLOCK]);
+                let (hr, hi) = (&h[way * 2], &h[way * 2 + 1]);
                 for k in 0..BLOCK {
-                    sum[c * 2][k] += xr[k] * hr[k] - xi[k] * hi[k];
-                    sum[c * 2 + 1][k] += xr[k] * hi[k] + xi[k] * hr[k];
+                    sum[to * 2][k] += xr[k] * hr[k] - xi[k] * hi[k];
+                    sum[to * 2 + 1][k] += xr[k] * hi[k] + xi[k] * hr[k];
                 }
+                // the last one, which is real, is kept in the place of the imaginary
+                // part of the first
+                sum[to * 2][BLOCK] += xi[0] * hr[BLOCK];
             }
         }
-        for (i, h) in filter.iter().enumerate() {
-            let x = &self.past[(self.at + Self::PARTS - i) % Self::PARTS];
-            for c in 0..2 {
-                // it is kept in the place of the imaginary part of the first one
-                sum[c * 2][BLOCK] += x[c * N + BLOCK] * h[c * 2][BLOCK];
-                sum[c * 2 + 1][0] = 0.0;
-            }
-        }
+        (sum[1][0], sum[3][0]) = (0.0, 0.0);
         // back, conjugated, the two together again
         let (mut re, mut im) = ([0.0; N], [0.0; N]);
         for k in 0..=BLOCK {
@@ -906,7 +922,7 @@ impl Convolver {
             *last = *x;
         }
         fft(&mut re, &mut im);
-        self.at = (self.at + 1) % Self::PARTS;
+        self.at = (self.at + 1) % self.parts;
         let to = &mut self.past[self.at];
         for k in 0..BLOCK {
             let m = (N - k) % N;
@@ -916,24 +932,18 @@ impl Convolver {
             to[N + BLOCK + k] = (re[m] - re[k]) * 0.5;
         }
         (to[BLOCK], to[N + BLOCK]) = (re[BLOCK], im[BLOCK]);
-        let old = self.run(&self.now);
+        let old = self.run(&self.now, self.crossed[0]);
         if std::mem::take(&mut self.turn) {
-            let new = self.run(&self.next);
+            let new = self.run(&self.next, self.crossed[1]);
             for c in 0..2 {
                 for i in 0..BLOCK {
                     x[c][i] = old[c][i] + (new[c][i] - old[c][i]) * (i + 1) as f32 / BLOCK as f32;
                 }
             }
-            std::mem::swap(&mut self.now, &mut self.next);
+            self.swap();
         } else {
             *x = old;
         }
-    }
-}
-
-impl Default for Convolver {
-    fn default() -> Self {
-        Self::new()
     }
 }
 

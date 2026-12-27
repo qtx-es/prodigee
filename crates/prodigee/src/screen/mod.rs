@@ -15,6 +15,7 @@ use prodigee_core::engine::SEEN;
 use prodigee_core::live::Controller;
 use prodigee_core::ops::Op;
 use prodigee_core::project::{Module, Project};
+use prodigee_core::take::Takes;
 
 /// How tall its screen is. That of the equalizer has all of its controls.
 pub fn height(spec: &Spec) -> f32 {
@@ -32,11 +33,11 @@ pub fn whole(spec: &Spec) -> bool {
     spec.kind == "equalizer"
 }
 
-pub fn show(ui: &mut Ui, rect: Rect, module: &Module, project: &Project, controller: &Controller, actions: &mut Vec<Action>) {
+pub fn show(ui: &mut Ui, rect: Rect, module: &Module, project: &Project, takes: &Takes, controller: &Controller, actions: &mut Vec<Action>) {
     let values: Vec<f32> = module.spec().params.iter().map(|p| module.get(p)).collect();
     let mut s = Screen { ui, rect, id: &module.id, module, values, controller, actions };
     match module.kind.as_str() {
-        "equalizer" => equalizer::show(&mut s, project),
+        "equalizer" => equalizer::show(&mut s, project, takes),
         "comp" => level::comp(&mut s),
         "limiter" => level::limiter(&mut s),
         "gate" => level::gate(&mut s),

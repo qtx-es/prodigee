@@ -25,6 +25,8 @@ pub enum Action {
     /// Joins the previous one until the mouse is released.
     Drag(String, Vec<Op>),
     Preview(String, u8),
+    /// Give an equalizer the balance of another module or of a recording.
+    Match(String, String),
     /// Hear only a part of a module, or all of it with 0.
     Listen(String, usize),
     /// Turn what a module plays into audio.
@@ -36,6 +38,8 @@ pub enum Action {
 #[derive(Default)]
 pub struct Rack {
     pub back: bool,
+    /// Only the equalizers, as big as they fit.
+    pub equalizers: bool,
     /// The end of a cable that is not in the hand, and whether it is an output.
     cable: Option<(PortRef, bool, SignalKind)>,
 }
@@ -104,13 +108,21 @@ impl Rack {
     pub fn show(&mut self, ui: &mut Ui, project: &Project, takes: &Takes, controller: &Controller) -> Vec<Action> {
         let mut actions = Vec::new();
         ScrollArea::both().auto_shrink(false).show(ui, |ui| {
-            let heights: Vec<f32> = project.modules.iter().map(|m| height(m, self.back)).collect();
+            let shown: Vec<usize> = (0..project.modules.len()).filter(|i| !self.equalizers || project.modules[*i].kind == "equalizer").collect();
+            let wide = if self.equalizers { (ui.available_width() - 16.0).clamp(WIDTH, 1500.0) } else { WIDTH };
+            let room = (ui.available_height() - 16.0) / shown.len().max(1) as f32 - 4.0;
+            let heights: Vec<f32> = shown.iter().map(|i| height(&project.modules[*i], self.back)).map(|h| if self.equalizers { room.clamp(h, 1.8 * h) } else { h }).collect();
+            if shown.is_empty() {
+                ui.centered_and_justified(|ui| ui.label(RichText::new("There is no equalizer in the rack: choose a track and add one").color(DIM)));
+                return;
+            }
             let total = heights.iter().sum::<f32>() + 4.0 * heights.len() as f32 + 40.0;
-            let (space, _) = ui.allocate_exact_size(vec2(ui.available_width().max(WIDTH), total), Sense::hover());
-            let mut top = pos2((space.center().x - WIDTH / 2.0).round(), space.top() + 8.0);
+            let (space, _) = ui.allocate_exact_size(vec2(ui.available_width().max(wide), total), Sense::hover());
+            let mut top = pos2((space.center().x - wide / 2.0).round(), space.top() + 8.0);
             let mut jacks = HashMap::new();
-            for (at, (module, tall)) in project.modules.iter().zip(heights).enumerate() {
-                let rect = Rect::from_min_size(top, vec2(WIDTH, tall));
+            for (at, tall) in shown.into_iter().zip(heights) {
+                let module = &project.modules[at];
+                let rect = Rect::from_min_size(top, vec2(wide, tall));
                 top.y += tall + 4.0;
                 // the back is needed whole, for the cables
                 if !self.back && !ui.is_rect_visible(rect) {
@@ -123,7 +135,7 @@ impl Rack {
                 if self.back {
                     jacks_of(ui, face, module, &mut jacks);
                 } else {
-                    self.front(ui, face, module, project, controller, &mut actions);
+                    self.front(ui, face, module, project, takes, controller, &mut actions);
                 }
             }
             if self.back {
@@ -191,14 +203,17 @@ impl Rack {
         face.shrink(GAP)
     }
 
-    fn front(&self, ui: &mut Ui, face: Rect, module: &Module, project: &Project, controller: &Controller, actions: &mut Vec<Action>) {
+    #[allow(clippy::too_many_arguments)]
+    fn front(&self, ui: &mut Ui, face: Rect, module: &Module, project: &Project, takes: &Takes, controller: &Controller, actions: &mut Vec<Action>) {
         let spec = module.spec();
         if spec.place == Place::Desk {
             return;
         }
         let above = screen::height(spec);
         if above > 0.0 {
-            screen::show(ui, face.with_max_y(face.top() + above - GAP), module, project, controller, actions);
+            // alone, it takes all that there is
+            let area = if screen::whole(spec) { face } else { face.with_max_y(face.top() + above - GAP) };
+            screen::show(ui, area, module, project, takes, controller, actions);
         }
         let (groups, _) = layout(spec);
         for group in groups {

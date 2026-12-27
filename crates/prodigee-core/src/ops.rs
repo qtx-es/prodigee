@@ -63,6 +63,17 @@ impl Op {
         Op::Set { id: id.into(), params: [(param.to_string(), Value::Number(value))].into() }
     }
 
+    /// What it sets a parameter to, if it does and it is a number.
+    pub fn number(&self, param: &str) -> Option<f32> {
+        match self {
+            Op::Set { params, .. } => match params.get(param)? {
+                Value::Number(x) => Some(*x),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
     pub fn connect(from: PortRef, to: PortRef) -> Op {
         Op::Connect { from, to }
     }

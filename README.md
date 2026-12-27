@@ -16,7 +16,7 @@ For Claude: `ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platf
 |---|---|
 | Space | play, stop |
 | F4 | a keyboard for the chosen track: with the mouse, or with the rows of Z and Q. The arrows change the octave. While it is open, the letters are notes and not shortcuts |
-| F5, F6, F7 | the desk, the rack, show or hide the sequencer |
+| F5, F6, F7, F8 | the desk, the rack, show or hide the sequencer, all the equalizers |
 | Tab | turn the rack around, to the cables |
 | Knobs and faders | drag; with Shift, fine; double click, back to its default |
 | Clips | drag to move, from their ends to change their length; double click opens the notes, or creates a clip where there is none; right click for the rest. Ctrl/Cmd C, X and V copy, cut and paste where the song is, in the chosen track; with a clip open, V adds the notes to it. Ctrl/Cmd D duplicates, Delete removes |
@@ -51,7 +51,7 @@ With a track chosen, an effect of **Add** goes into it already plugged in, and t
 
 | | |
 |---|---|
-| Equalizer | twelve bands that follow the analog curves up to 20 kHz (matched filters, after [Vicanek](https://www.vicanek.de/articles/BiquadFits.pdf)), of up to 96 dB per octave, dynamic, in mid/side, without delay or of linear phase, with automatic gain |
+| Equalizer | 24 bands that follow the analog curves up to 20 kHz (matched filters, after [Vicanek](https://www.vicanek.de/articles/BiquadFits.pdf)), with slopes from 6 to 96 dB per octave and a wall, in stereo, mid/side or left/right. Dynamic as a whole or frequency by frequency (spectral), with its own threshold or an automatic one, and from a sidechain. Without delay, with the natural phase of the analog filters, or of linear phase in three lengths. Automatic gain, two characters, and it can find by itself the bands that make a sound like another |
 | Compressor | clean, glue, opto and fet, with side chain, look-ahead and parallel mix |
 | Multiband | three bands that turn down and lift |
 | De-esser | compares the esses with the voice, not with a fixed level: it does the same in a whisper and in a shout |
@@ -70,7 +70,7 @@ With a track chosen, an effect of **Add** goes into it already plugged in, and t
 
 Those that work over a curve or a level have a screen where it is changed by hand, over the sound itself:
 
-- **Equalizer.** Double click makes a band, and near the ends it is already a shelf or a cut. Drag it; the wheel changes its Q, Alt and drag make it dynamic, and a right click has the rest. In grey what comes in, in blue what goes out. **Listen** plays only what that band touches while it is held. **Compare with…** draws another channel over it, and in red where they cover each other.
+- **Equalizer.** Double click makes a band, and near the ends it is already a shelf or a cut. Drag it; the wheel changes its Q, Alt and drag make it dynamic, and a right click has the rest. In grey what comes in, in blue what goes out. **Listen** plays only what that band touches while it is held. **Compare with…** draws another channel over it, and in red where they cover each other. **Match…** finds the bands that give it the balance of another channel or of a recording. With Shift the curve is drawn by hand; with Ctrl the peaks of the sound light up, and each can be taken and pulled down. A box, or Ctrl and click, chooses several bands, which then move together. **View** has the range, what is seen of the sound, the highest that sounded and a piano; **A B** are two versions of the whole equalizer. F8 shows all the equalizers of the song, big.
 - **Compressor, gate, limiter and de-esser.** The last seconds, what was taken away from them and the threshold, which is dragged.
 - **Multiband and Multiband Drive.** The crossovers and what each band does, over the spectrum; each band can be heard alone.
 - **Reverb.** How long each frequency lasts, with three points to change it.

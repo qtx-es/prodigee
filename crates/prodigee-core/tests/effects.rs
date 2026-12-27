@@ -217,7 +217,7 @@ fn distortions_do_not_alias() {
 
 #[test]
 fn the_equalizer_does_what_it_draws() {
-    let params = json!({"b1_on": "on", "b2_on": "on", "b4_on": "on", "b6_on": "on", "b1_type": "low cut 24", "b1_freq": 80, "b2_freq": 300, "b2_gain": -6, "b2_q": 2, "b4_freq": 3000, "b4_gain": 5, "b6_freq": 9000, "b6_gain": 4, "level": -3});
+    let params = json!({"b1_on": "on", "b2_on": "on", "b4_on": "on", "b6_on": "on", "b1_type": "low cut", "b1_slope": "24", "b1_freq": 80, "b2_freq": 300, "b2_gain": -6, "b2_q": 2, "b4_freq": 3000, "b4_gain": 5, "b6_freq": 9000, "b6_gain": 4, "level": -3});
     let spec = CATALOG.iter().find(|s| s.kind == "equalizer").unwrap();
     let mut p = Project::default();
     p.apply(&serde_json::from_value::<Vec<Op>>(json!([{"op": "add", "kind": "equalizer", "id": "fx", "params": params}])).unwrap()).unwrap();
@@ -230,24 +230,22 @@ fn the_equalizer_does_what_it_draws() {
         assert!((have - want).abs() < 0.3, "{freq}: {have} and not {want}");
     }
     // with linear phase the curve is the same, and nothing moves in time
-    let mut linear = params.clone();
-    linear["phase"] = json!("linear");
-    for freq in [80.0, 300.0, 1000.0, 3000.0, 9000.0, 16000.0] {
-        let x = sine(freq, 0.1, 1.0);
-        let [l, _] = through("equalizer", linear.clone(), &x, &x, 0.0);
-        let want = equalizer::response(&values, None, &[freq as f32])[0];
-        let have = tone(&l[10000..46000], freq) + 20.0;
-        assert!((have - want).abs() < 0.4, "linear, {freq}: {have} and not {want}");
-        let gain = 10f32.powf(have / 20.0);
-        let far = (10000..46000).map(|i| (l[i] - x[i] * gain).abs()).fold(0f32, f32::max);
-        assert!(far < 0.1 * gain * 0.01, "linear, {freq}: the phase turns, {far}");
-    }
-    // the new types
-    for (kind, more, freq, want) in [("tilt", 6.0, 60.0, -2.8), ("tilt", 6.0, 16000.0, 2.8), ("low cut 96", 0.0, 500.0, -96.0), ("high cut 96", 0.0, 1000.0, -3.0), ("band pass", 0.0, 1000.0, 0.0)] {
-        let x = sine(freq, 0.5, 1.0);
-        let [l, _] = through("equalizer", json!({"b7_on": "on", "b7_type": kind, "b7_gain": more, "b7_freq": 1000}), &x, &x, 0.0);
-        let have = tone(&l[10000..46000], freq) - to_db(0.5);
-        assert!((have - want).abs() < 1.0, "{kind} at {freq}: {have} and not {want}");
+    for phase in ["linear", "linear long", "linear short", "natural"] {
+        let mut linear = params.clone();
+        linear["phase"] = json!(phase);
+        for freq in [80.0, 300.0, 1000.0, 3000.0, 9000.0, 16000.0] {
+            if phase == "linear short" && freq < 1000.0 {
+                continue;
+            }
+            let x = sine(freq, 0.1, 1.0);
+            let [l, _] = through("equalizer", linear.clone(), &x, &x, 0.0);
+            let want = equalizer::response(&values, None, &[freq as f32])[0];
+            let have = tone(&l[10000..39000], freq) + 20.0;
+            assert!((have - want).abs() < 0.4, "{phase}, {freq}: {have} and not {want}");
+            let gain = 10f32.powf(have / 20.0);
+            let far = (10000..39000).map(|i| (l[i] - x[i] * gain).abs()).fold(0f32, f32::max);
+            assert!(phase == "natural" || far < 0.1 * gain * 0.01, "{phase}, {freq}: the phase turns, {far}");
+        }
     }
     // a dynamic band only acts on what is loud, and only in the middle
     let dynamic = json!({"b4_on": "on", "b4_freq": 2000, "b4_q": 1, "b4_range": -10, "b4_threshold": -30, "b4_side": "middle"});
@@ -346,6 +344,25 @@ fn hits_get_harder_and_tails_shorter() {
     let tail = part(&short, 8000, 16000) - part(&x, 8000, 16000);
     println!("hit {hit:.1}, after it {after:.1}, tail {tail:.1}");
     assert!(hit > 3.0 && after.abs() < 1.5 && tail < -3.0);
+}
+
+/// Everything at once: it still has to leave room for the song.
+#[test]
+fn the_equalizer_is_affordable_at_its_worst() {
+    let x = noise(0.3, 4.0, 1);
+    for (name, phase, spectral) in [("live", "live", false), ("natural", "natural", false), ("long", "linear long", false), ("spectral", "live", true), ("all", "linear long", true)] {
+        let mut full = json!({"phase": phase, "character": "warm"});
+        for n in 1..=24 {
+            for (key, value) in [("on", json!("on")), ("slope", json!("24")), ("freq", json!(30 * n * n)), ("gain", json!(3)), ("range", json!(-6)), ("spectral", json!(if spectral { "on" } else { "off" })), ("auto", json!("on"))] {
+                full[format!("b{n}_{key}")] = value;
+            }
+        }
+        let start = std::time::Instant::now();
+        through("equalizer", full, &x, &x, 0.0);
+        let spent = start.elapsed().as_secs_f32() / 4.0;
+        println!("worst, {name}: {:.1} % of a core", spent * 100.0);
+        assert!(spent < 0.4, "{name}: {spent}");
+    }
 }
 
 /// What each one costs, with the knobs that it has at first.
@@ -490,4 +507,183 @@ fn the_filter_moves() {
         let at = beat * 24000;
         assert!(level(&l[at + 2000..at + 11000]) > level(&l[at + 14000..at + 23000]) + 10.0);
     }
+}
+
+fn equalizer_values(params: &serde_json::Value) -> Vec<f32> {
+    let mut p = Project::default();
+    p.apply(&serde_json::from_value::<Vec<Op>>(json!([{"op": "add", "kind": "equalizer", "id": "fx", "params": params}])).unwrap()).unwrap();
+    let m = p.module("fx").unwrap();
+    m.spec().params.iter().map(|q| m.get(q)).collect()
+}
+
+/// Every type with every slope, against its drawing, which is that of the analog one.
+#[test]
+fn every_slope_does_what_it_draws() {
+    const N: usize = 16384;
+    let mut x = vec![0.0; N + 9600];
+    x[1000] = 0.5;
+    let mut worst = (0f32, String::new());
+    for kind in ["bell", "low shelf", "high shelf", "low cut", "high cut", "notch", "band pass", "tilt", "flat tilt", "all pass"] {
+        for slope in ["6", "12", "18", "24", "36", "48", "72", "96", "wall"] {
+            if kind.contains("tilt") && slope != "12" {
+                continue;
+            }
+            for (freq, gain, q) in [(200.0, 9.0, 0.8), (1000.0, -12.0, 0.8), (6000.0, 6.0, 1.5), (1000.0, 6.0, 0.3)] {
+                let params = json!({"b1_on": "on", "b1_type": kind, "b1_slope": slope, "b1_freq": freq, "b1_gain": gain, "b1_q": q});
+                let [l, _] = through("equalizer", params.clone(), &x, &x, 0.0);
+                let (mut re, mut im) = (l[1000..1000 + N].to_vec(), vec![0.0; N]);
+                assert!(re.iter().all(|x| x.abs() < 20.0), "{kind} {slope} {freq} {gain} {q} is out of hand");
+                fft(&mut re, &mut im);
+                let ks: Vec<usize> = (0..40).map(|i| (14.0 * 400f32.powf(i as f32 / 39.0)) as usize).collect();
+                let freqs: Vec<f32> = ks.iter().map(|k| *k as f32 * SR / N as f32).collect();
+                for ((k, f), want) in ks.iter().zip(&freqs).zip(equalizer::response(&equalizer_values(&params), None, &freqs)) {
+                    let have = to_db(re[*k].hypot(im[*k]) / 0.5);
+                    let off = (have - want).abs();
+                    // far down in a skirt, a couple of decibels are nothing
+                    let off = if want < -9.0 { off * 0.4 } else { off };
+                    if want > -30.0 && off > worst.0 {
+                        worst = (off, format!("{kind} {slope}, {freq} Hz, {gain} dB, Q {q}: at {f:.0} Hz {have:.2} and not {want:.2}"));
+                    }
+                    assert!(want > -30.0 || have < -24.0, "{kind} {slope} at {f}: {have} and not {want}");
+                }
+            }
+        }
+    }
+    println!("{worst:?}");
+    assert!(worst.0 < 1.0, "{worst:?}");
+}
+
+/// The middle, the sides, left and right, also when the filter is one for all.
+#[test]
+fn each_band_works_where_it_is_told() {
+    let (x, y) = (sine(1000.0, 0.2, 1.0), sine(1000.0, 0.1, 1.0));
+    for phase in ["live", "linear", "natural"] {
+        for (side, want) in [("left", [0.4, 0.1]), ("right", [0.2, 0.2]), ("middle", [0.35, 0.25]), ("sides", [0.25, 0.05])] {
+            let params = json!({"phase": phase, "b1_on": "on", "b1_type": "bell", "b1_freq": 1000, "b1_gain": 6.0206, "b1_side": side});
+            let [l, r] = through("equalizer", params, &x, &y, 0.0);
+            for (have, want) in [l, r].iter().zip(want) {
+                assert!((tone(&have[10000..40000], 1000.0) - to_db(want)).abs() < 0.05, "{phase} {side}: {} and not {}", tone(&have[10000..40000], 1000.0), to_db(want));
+            }
+        }
+    }
+}
+
+#[test]
+fn a_spectral_band_only_moves_what_jumps_out() {
+    // a noise with a whistle inside of the band
+    let x: Vec<f32> = noise(0.1, 2.0, 21).iter().zip(sine(3000.0, 0.25, 2.0)).map(|(a, b)| a + b).collect();
+    let base = json!({"b1_on": "on", "b1_type": "bell", "b1_freq": 3000, "b1_q": 0.4, "b1_range": -12, "b1_spectral": "on"});
+    let mut auto = base.clone();
+    auto["b1_auto"] = json!("on");
+    let mut fixed = base.clone();
+    fixed["b1_threshold"] = json!(-30);
+    let clean = through("equalizer", json!({}), &x, &x, 0.0);
+    for (name, params) in [("auto", auto), ("fixed", fixed)] {
+        let [l, r] = through("equalizer", params, &x, &x, 0.0);
+        assert!(l.iter().zip(&r).all(|(a, b)| (a - b).abs() < 1e-5));
+        let part = 40000..80000;
+        let whistle = tone(&l[part.clone()], 3000.0) - tone(&clean[0][part.clone()], 3000.0);
+        // the noise near it, without the whistle
+        let near = |x: &[f32]| {
+            let mut re = x[40000..56384].to_vec();
+            re.iter_mut().enumerate().for_each(|(i, x)| *x *= 0.5 - 0.5 * (TAU as f32 * i as f32 / 16384.0).cos());
+            let mut im = vec![0.0; 16384];
+            fft(&mut re, &mut im);
+            let sum: f32 = (1100..1350).chain(700..950).map(|k| re[k].powi(2) + im[k].powi(2)).sum();
+            10.0 * sum.log10()
+        };
+        let around = near(&l) - near(&clean[0]);
+        println!("{name}: whistle {whistle:.1}, around {around:.1}");
+        assert!(whistle < -8.0 && around > -2.0, "{name}: whistle {whistle}, around {around}");
+    }
+    // with nothing to move, it gives what it got, and in time
+    let soft = noise(0.003, 1.0, 5);
+    let mut still = base;
+    still["b1_threshold"] = json!(0);
+    let [l, _] = through("equalizer", still, &soft, &soft, 0.0);
+    let far = (4000..44000).map(|i| (l[i] - soft[i]).abs()).fold(0f32, f32::max);
+    assert!(far < 1e-5, "{far}");
+}
+
+#[test]
+fn a_band_can_listen_to_another_track() {
+    let mut p = Project::default();
+    let ops = json!([
+        {"op": "tempo", "bpm": 120},
+        {"op": "add", "kind": "audio", "id": "pad"}, {"op": "add", "kind": "audio", "id": "voice"},
+        {"op": "clip", "id": "pad", "clip": 1, "start": 0, "len": 16, "audio": {"take": "pad"}},
+        {"op": "clip", "id": "voice", "clip": 1, "start": 0, "len": 16, "audio": {"take": "voice"}},
+        {"op": "add", "kind": "equalizer", "id": "fx", "params": {"b1_on": "on", "b1_type": "bell", "b1_freq": 2000, "b1_range": -9, "b1_key": "sidechain", "b1_threshold": -40}},
+        {"op": "connect", "from": "pad.out", "to": "fx.in"}, {"op": "connect", "from": "voice.out", "to": "fx.sidechain"}
+    ]);
+    p.apply(&serde_json::from_value::<Vec<Op>>(ops).unwrap()).unwrap();
+    let pad = sine(2000.0, 0.2, 2.0);
+    // the voice only sings in the second half
+    let voice: Vec<f32> = sine(2000.0, 0.5, 2.0).iter().enumerate().map(|(i, x)| if i < 48000 { 0.0 } else { *x }).collect();
+    let takes: Takes = [("pad", pad), ("voice", voice)].map(|(n, x)| (n.to_string(), Arc::new(Take::new(SR, x.clone(), x)))).into();
+    let [l, _] = render(&p, &takes, SR, 0.0, 16.0, 0.0, &["fx"]).tracks.remove("fx").unwrap();
+    let (before, after) = (tone(&l[10000..40000], 2000.0), tone(&l[60000..90000], 2000.0));
+    assert!((before - to_db(0.2)).abs() < 0.05 && (after - before + 9.0).abs() < 0.3, "{before} {after}");
+}
+
+#[test]
+fn the_character_does_not_alias() {
+    for character in ["subtle", "warm"] {
+        let [soft, loud] = [0.01, 0.5].map(|level| {
+            let x = sine(6750.0, level, 1.5);
+            let [l, _] = through("equalizer", json!({"character": character}), &x, &x, 0.0);
+            [6750.0, 13500.0, 20250.0, 750.0, 5250.0].map(|f| tone(&l[20000..68000], f))
+        });
+        println!("{character}: {soft:.0?} {loud:.0?}");
+        assert!((soft[0] + 40.0).abs() < 0.2);
+        assert!(loud[1].max(loud[2]) - loud[0] > -50.0 && loud[3].max(loud[4]) - loud[0] < -65.0, "{character}: {loud:?}");
+    }
+}
+
+/// A sound that went through an equalizer is taken back to what it was.
+#[test]
+fn a_balance_is_matched() {
+    use prodigee_core::tone::{balance, between, far, ops_to_match};
+    let start = noise(0.2, 6.0, 77);
+    let params = json!({"b1_on": "on", "b1_type": "low shelf", "b1_freq": 150, "b1_gain": 5, "b2_on": "on", "b2_freq": 700, "b2_gain": -6, "b2_q": 1.2, "b3_on": "on", "b3_freq": 3500, "b3_gain": 5, "b3_q": 2, "b4_on": "on", "b4_type": "high shelf", "b4_freq": 9000, "b4_gain": -4});
+    let [l, r] = through("equalizer", params, &start, &start, 0.0);
+    let (from, to) = (balance(&[start.clone(), start.clone()], SR), balance(&[l.clone(), r.clone()], SR));
+    let begin = std::time::Instant::now();
+    let bands = between(&from, &to, 8);
+    println!("{:?} in {:?}", bands, begin.elapsed());
+    assert!(bands.len() <= 8 && far(&from, &to) > 2.5);
+
+    // and inside of a song, with a recording as the model
+    let mut p = Project::default();
+    let ops = json!([
+        {"op": "tempo", "bpm": 120}, {"op": "add", "kind": "audio", "id": "a"},
+        {"op": "clip", "id": "a", "clip": 1, "start": 0, "len": 48, "audio": {"take": "raw"}},
+        {"op": "add", "kind": "equalizer", "id": "fx", "params": {"b9_on": "on", "b9_gain": 12}},
+        {"op": "connect", "from": "a.out", "to": "fx.in"}
+    ]);
+    p.apply(&serde_json::from_value::<Vec<Op>>(ops).unwrap()).unwrap();
+    let takes: Takes = [("raw".to_string(), Arc::new(Take::new(SR, start.clone(), start))), ("model".to_string(), Arc::new(Take::new(SR, l, r)))].into();
+    let ops = ops_to_match(&p, &takes, "fx", "model", 8).unwrap();
+    p.apply(&ops).unwrap();
+    let out = render(&p, &takes, SR, 0.0, 48.0, 0.0, &["fx"]).tracks.remove("fx").unwrap();
+    let left = far(&balance(&out, SR), &to);
+    println!("from {:.2} dB to {left:.2}", far(&from, &to));
+    assert!(left < 0.6, "{left}");
+    assert!(ops_to_match(&p, &takes, "fx", "nothing", 8).is_err() && ops_to_match(&p, &takes, "a", "model", 8).is_err());
+}
+
+/// Songs from when the slopes were in the name of the types.
+#[test]
+fn old_equalizers_sound_the_same() {
+    let mut p = Project::default();
+    p.apply(&serde_json::from_value::<Vec<Op>>(json!([{"op": "add", "kind": "equalizer", "id": "fx"}])).unwrap()).unwrap();
+    let mut json: serde_json::Value = serde_json::from_str(&p.to_json()).unwrap();
+    let module = json["modules"].as_array_mut().unwrap().iter_mut().find(|m| m["id"] == "fx").unwrap();
+    module["params"] = json!({"b1_on": 1, "b1_type": 5, "b1_freq": 80, "b2_on": 1, "b2_type": 7, "b2_freq": 9000, "b3_type": 0, "b3_gain": 4, "b3_on": 1, "speed": 2});
+    let p = Project::from_json(&json.to_string()).unwrap();
+    let m = p.module("fx").unwrap();
+    let show = |key: &str| m.spec().param(key).unwrap().show(m.get(m.spec().param(key).unwrap()));
+    assert_eq!(["b1_type", "b1_slope", "b2_type", "b2_slope", "b3_type", "b3_gain", "b3_attack"].map(show), ["low cut", "48", "high cut", "24", "bell", "4.00 dB", "0.50 x"]);
+    let again = Project::from_json(&p.to_json()).unwrap();
+    assert_eq!(p, again);
 }

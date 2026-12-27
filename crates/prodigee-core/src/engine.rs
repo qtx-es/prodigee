@@ -152,7 +152,7 @@ pub struct Gauge {
 }
 
 /// Numbers that a module can tell to its screen.
-pub const SAID: usize = 16;
+pub const SAID: usize = 32;
 
 /// What the screens of the modules draw.
 struct Scope {

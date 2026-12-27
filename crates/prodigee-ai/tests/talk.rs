@@ -85,3 +85,27 @@ fn a_failure_does_not_spoil_the_conversation() {
     assert_eq!(serve(&assistant, &mut document), ("Hello.".into(), vec![]));
     assert_eq!(api.last_request().json()["messages"].as_array().unwrap().len(), 1);
 }
+
+#[test]
+fn a_tone_is_matched_in_one_change() {
+    let api = MockHttpClient::new();
+    api.push_message_stream(call("t1", "match_tone", json!({"id": "tone", "reference": "nobody"})));
+    api.push_message_stream(call("t2", "match_tone", json!({"id": "tone", "reference": "bass", "bands": 4})));
+    api.push_message_stream(BetaMessage::mock("Now it sounds like the bass."));
+    let client = api.client();
+    let assistant = Assistant::with_client(move || Ok(client.clone()), || {});
+    let mut project = demo::project();
+    let ops = json!([{"op": "add", "kind": "equalizer", "id": "tone"}, {"op": "connect", "from": "drums.out", "to": "tone.in"}]);
+    project.apply(&serde_json::from_value::<Vec<prodigee_core::ops::Op>>(ops).unwrap()).unwrap();
+    let mut document = Document::new(project.clone(), Default::default());
+    assistant.ask("make the drums as dark as the bass", document.project());
+    let (text, errors) = serve(&assistant, &mut document);
+    assert_eq!((text.as_str(), errors.len()), ("Now it sounds like the bass.", 0), "{errors:?}");
+    let requests: Vec<Value> = api.requests().iter().map(|r| r.json()).collect();
+    assert!(result(&requests[1])["is_error"] == true && result(&requests[1]).to_string().contains("nobody"));
+    assert!(result(&requests[2]).to_string().contains("b1_on=on"));
+    let on = (1..=24).filter(|n| document.project().module("tone").unwrap().params[&format!("b{n}_on")] == 1.0).count();
+    assert!((1..=4).contains(&on), "{on}");
+    document.undo();
+    assert_eq!(*document.project(), project, "all of it is one step of undo");
+}

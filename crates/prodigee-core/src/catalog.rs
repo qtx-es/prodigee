@@ -230,7 +230,7 @@ pub fn describe() -> String {
         for p in s.params {
             // equal bands are told once
             if p.key.starts_with("b2_on") {
-                let _ = writeln!(out, "- b2_…, b3_… up to b12_…: the same for the other bands; give them their type and freq");
+                let _ = writeln!(out, "- b2_…, b3_… up to b24_…: the same for the other bands; give them their type and freq");
             }
             if p.key.starts_with('b') && p.key[1..].starts_with(|c: char| c.is_ascii_digit()) && !p.key.starts_with("b1_") {
                 continue;
