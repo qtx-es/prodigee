@@ -153,6 +153,8 @@ pub struct Spec {
     pub presets: &'static [Preset],
     /// It can be given a sample to play.
     pub sampler: bool,
+    /// Samples that its sound comes out late. The engine delays the others to match.
+    pub latency: usize,
     pub build: fn(sample_rate: f32) -> Box<dyn Processor>,
 }
 
@@ -172,7 +174,8 @@ impl Spec {
             let (key, value) = word.split_once('=').ok_or_else(|| format!("`{word}` is not key=value"))?;
             let (p, slot) = values.iter_mut().find(|(p, _)| p.key == key).ok_or_else(|| format!("there is no parameter `{key}`"))?;
             *slot = match p.scale {
-                Scale::Choice(names) => names.iter().position(|n| *n == value).map(|i| i as f32),
+                // a space is written as _
+                Scale::Choice(names) => names.iter().position(|n| n.replace(' ', "_") == value).map(|i| i as f32),
                 _ => value.parse().ok().filter(|v| (p.min..=p.max).contains(v)),
             }
             .ok_or_else(|| format!("`{value}` is not a value for `{key}`"))?;
@@ -190,11 +193,19 @@ pub static CATALOG: &[&Spec] = &[
     &modules::channel::SPEC,
     &modules::mixer::SPEC,
     &modules::lfo::SPEC,
-    &modules::drive::SPEC,
     &modules::eq::SPEC,
+    &modules::equalizer::SPEC,
     &modules::comp::SPEC,
+    &modules::multiband::SPEC,
+    &modules::limiter::SPEC,
+    &modules::transient::SPEC,
+    &modules::saturator::SPEC,
+    &modules::tape::SPEC,
+    &modules::drive::SPEC,
+    &modules::modulation::SPEC,
     &modules::delay::SPEC,
     &modules::reverb::SPEC,
+    &modules::stereo::SPEC,
     &modules::output::SPEC,
 ];
 

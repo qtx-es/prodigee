@@ -1,14 +1,15 @@
 //! Recorded sound. A take never changes once it is made: clips say which part
 //! of it sounds and where.
 
+use crate::dsp::Resampler;
 use crate::project::{Content, Project};
 use std::collections::HashMap;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// Samples that each value of `peaks` covers.
 pub const PEAK: usize = 256;
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug)]
 pub struct Take {
     pub sr: f32,
     pub left: Vec<f32>,
@@ -17,6 +18,14 @@ pub struct Take {
     pub peaks: Vec<f32>,
     /// Copies with half of the samples each, for playing it higher.
     octaves: OnceLock<Vec<Octave>>,
+    /// Copies at the rate of the engine.
+    rates: Mutex<Vec<Arc<Take>>>,
+}
+
+impl PartialEq for Take {
+    fn eq(&self, other: &Self) -> bool {
+        (self.sr, &self.left, &self.right) == (other.sr, &other.left, &other.right)
+    }
 }
 
 pub type Octave = [Vec<f32>; 2];
@@ -31,11 +40,51 @@ fn curve(x: &[f32], i: usize, t: f32) -> f32 {
 impl Take {
     pub fn new(sr: f32, left: Vec<f32>, right: Vec<f32>) -> Self {
         let peaks = left.chunks(PEAK).zip(right.chunks(PEAK)).map(|(l, r)| l.iter().chain(r).fold(0f32, |m, x| m.max(x.abs()))).collect();
-        Take { sr, left, right, peaks, octaves: OnceLock::new() }
+        Take { sr, left, right, peaks, octaves: OnceLock::new(), rates: Mutex::default() }
     }
 
     pub fn seconds(&self) -> f32 {
         self.left.len() as f32 / self.sr
+    }
+
+    /// The same sound with other samples per second. It is kept, so it only takes
+    /// its time once: not for the thread of the audio.
+    pub fn at_rate(this: &Arc<Take>, sr: f32) -> Arc<Take> {
+        if (this.sr - sr).abs() < 0.5 {
+            return this.clone();
+        }
+        let mut rates = this.rates.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(take) = rates.iter().find(|t| t.sr == sr) {
+            return take.clone();
+        }
+        let (mut left, mut right) = (Vec::new(), Vec::new());
+        let mut resampler = Resampler::whole(this.sr as f64 / sr as f64);
+        let frames = this.left.iter().zip(&this.right).map(|(l, r)| [*l, *r]);
+        for frame in frames.chain(std::iter::repeat_n([0.0; 2], resampler.late() as usize + 2)) {
+            resampler.push(frame, |[l, r]| {
+                left.push(l);
+                right.push(r);
+            });
+        }
+        let n = (this.left.len() as f64 * sr as f64 / this.sr as f64).ceil() as usize;
+        for x in [&mut left, &mut right] {
+            x.truncate(n);
+        }
+        let take = Arc::new(Take::new(sr, left, right));
+        rates.push(take.clone());
+        take
+    }
+
+    /// The nearest sample: at the rate of the engine, what was recorded comes
+    /// out untouched.
+    pub fn at(&self, seconds: f64) -> (f32, f32) {
+        // not a half, where a rounding error would repeat one and skip another
+        let i = seconds * self.sr as f64 + 0.5137;
+        if i < 0.0 {
+            return (0.0, 0.0);
+        }
+        let get = |x: &[f32]| x.get(i as usize).copied().unwrap_or(0.0);
+        (get(&self.left), get(&self.right))
     }
 
     /// Between samples it follows a smooth curve through four of them.

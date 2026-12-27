@@ -11,6 +11,7 @@ pub mod file;
 pub mod live;
 pub mod modules;
 pub mod ops;
+pub mod perform;
 pub mod project;
 pub mod take;
 pub mod wav;

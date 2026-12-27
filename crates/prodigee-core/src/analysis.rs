@@ -26,7 +26,9 @@ pub fn render(project: &Project, takes: &Takes, sr: f32, from: f32, steps: f32, 
     let blocks = |samples: f64| (samples / BLOCK as f64).ceil() as usize;
     let mut tracks = BTreeMap::<String, [Vec<f32>; 2]>::new();
     let mut limiting = 1f32;
-    for (n, playing) in [(blocks(song), true), (blocks((tail * sr) as f64), false)] {
+    let wanted = (blocks(song) + blocks((tail * sr) as f64)) * BLOCK;
+    let latency = engine.latency();
+    for (n, playing) in [(blocks(song), true), (blocks((tail * sr) as f64) + latency.div_ceil(BLOCK), false)] {
         if !playing {
             engine.handle(Message::Stop);
         }
@@ -45,7 +47,15 @@ pub fn render(project: &Project, takes: &Takes, sr: f32, from: f32, steps: f32, 
             limiting = limiting.min(gain);
         }
     }
-    Render { sr, limiter_db: -to_db(limiting), tracks }
+    // each one starts when the song does
+    for (id, track) in &mut tracks {
+        let behind = engine.behind(id);
+        for x in track {
+            x.drain(..behind.min(x.len()));
+            x.truncate(wanted);
+        }
+    }
+    Render { sr, limiter_db: (-to_db(limiting)).max(0.0), tracks }
 }
 
 #[derive(Serialize, Debug, Clone)]

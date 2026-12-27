@@ -43,6 +43,7 @@ pub static SPEC: Spec = Spec {
     buses: 0,
     presets: &[],
     sampler: false,
+    latency: 0,
     build: |sr| {
         Box::new(Drums {
             hits: Default::default(),

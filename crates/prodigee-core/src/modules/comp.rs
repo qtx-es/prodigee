@@ -1,20 +1,29 @@
-use crate::catalog::{Place, Track, Spec, audio, lin, log};
-use crate::dsp::{Squash, db, pole};
+use crate::catalog::{Place, Preset, Spec, Track, audio, choice, lin, log};
+use crate::dsp::{Biquad, BiquadState, Dry, db, pole, to_db};
 use crate::engine::{BLOCK, Context, Inputs, Processor, Signal};
 
 crate::params! {
+    style: choice("Style", "Compressor", &["clean", "glue", "opto", "fet"], 0),
     threshold: lin("Threshold", "Compressor", -50.0, 0.0, -18.0, "dB"),
     ratio: log("Ratio", "Compressor", 1.0, 20.0, 3.0, ":1"),
-    attack: log("Attack", "Compressor", 0.0005, 0.2, 0.01, "s"),
+    knee: lin("Knee", "Compressor", 0.0, 24.0, 6.0, "dB"),
+    attack: log("Attack", "Compressor", 0.0001, 0.2, 0.01, "s"),
     release: log("Release", "Compressor", 0.01, 2.0, 0.15, "s"),
-    makeup: lin("Makeup", "Compressor", 0.0, 24.0, 0.0, "dB"),
-    mix: lin("Mix", "Compressor", 0.0, 1.0, 1.0, ""),
+    auto: choice("Auto rel", "Compressor", &["off", "on"], 0),
+    ahead: lin("Ahead", "Detector", 0.0, 1.0, 0.0, "ms"),
+    key_cut: log("Low cut", "Detector", 20.0, 500.0, 20.0, "Hz"),
+    link: lin("Link", "Detector", 0.0, 1.0, 1.0, ""),
+    range: lin("Range", "Detector", 0.0, 40.0, 40.0, "dB"),
+    makeup: lin("Makeup", "Output", -12.0, 24.0, 0.0, "dB"),
+    mix: lin("Mix", "Output", 0.0, 1.0, 1.0, ""),
 }
+
+const AHEAD: usize = 48;
 
 pub static SPEC: Spec = Spec {
     kind: "comp",
     title: "Compressor",
-    about: "Compressor. If something is connected to `sidechain`, that decides when it acts: with drums.kick there, a bass or a pad pumps with the kick.",
+    about: "Compressor. `style`: clean is exact; glue measures power and comes back by itself, for groups; opto is slow and round, for voices and basses; fet is fast and adds harmonics, for drums. `ahead` lets it act before a peak, `key_cut` keeps the bass from moving it, and `mix` under 1 is parallel compression. If something is connected to `sidechain`, that decides when it acts: with drums.kick there, a bass or a pad pumps with the kick.",
     color: [96, 98, 56],
     params: PARAMS,
     inputs: &[audio("in"), audio("sidechain")],
@@ -22,31 +31,109 @@ pub static SPEC: Spec = Spec {
     track: Track::None,
     place: Place::Rack,
     buses: 0,
-    presets: &[],
+    presets: PRESETS,
     sampler: false,
-    build: |_| Box::new(Comp::default()),
+    latency: AHEAD,
+    build: |_| Box::new(Comp { style: 9, dry: Dry::new(AHEAD), key: [[0.0; 2]; 128], at: 0, cut: Default::default(), power: [0.0; 2], held: [0.0; 2], slow: [0.0; 2], down: [0.0; 2] }),
 };
 
-#[derive(Default)]
-struct Comp(Squash);
+const PRESETS: &[Preset] = &[
+    Preset { name: "Voice, even", group: "Tracks", params: "style=opto threshold=-24 ratio=3.5 knee=12 attack=0.01 release=0.25 makeup=7 key_cut=90" },
+    Preset { name: "Bass, firm", group: "Tracks", params: "style=opto threshold=-22 ratio=5 knee=8 attack=0.02 release=0.18 makeup=7" },
+    Preset { name: "Drums, snap", group: "Tracks", params: "style=fet threshold=-20 ratio=4 knee=3 attack=0.02 release=0.08 makeup=6.5" },
+    Preset { name: "Drums, crushed below", group: "Tracks", params: "style=fet threshold=-36 ratio=12 knee=6 attack=0.0005 release=0.12 makeup=12 mix=0.35" },
+    Preset { name: "Pump with the kick", group: "Tracks", params: "threshold=-34 ratio=8 knee=6 attack=0.002 release=0.18 ahead=1" },
+    Preset { name: "Glue", group: "Groups", params: "style=glue threshold=-16 ratio=2 knee=8 attack=0.03 release=0.2 auto=on key_cut=100 makeup=2" },
+    Preset { name: "Master, gentle", group: "Groups", params: "style=clean threshold=-14 ratio=1.5 knee=18 attack=0.03 release=0.3 auto=on key_cut=80 makeup=1" },
+    Preset { name: "Catch peaks", group: "Groups", params: "threshold=-8 ratio=10 knee=2 attack=0.0003 release=0.06 ahead=1" },
+];
+
+struct Comp {
+    style: usize,
+    dry: Dry,
+    /// What it listens to, to be able to hear it before or at the same time.
+    key: [[f32; 2]; 128],
+    at: usize,
+    cut: [BiquadState; 2],
+    power: [f32; 2],
+    /// In dB, for each side: what the release lets go, its slow part, and what
+    /// is being taken away.
+    held: [f32; 2],
+    slow: [f32; 2],
+    down: [f32; 2],
+}
 
 impl Processor for Comp {
     fn process(&mut self, cx: &Context, p: &[f32], inputs: &Inputs, out: &mut [Signal]) {
         let g = |i: P| p[i as usize];
+        let style = g(P::style) as usize;
+        self.style = style;
         let (attack, release) = (pole(g(P::attack), cx.sr), pole(g(P::release), cx.sr));
-        let makeup = db(g(P::makeup));
+        let auto = g(P::auto) > 0.5 || style == 1 || style == 2;
+        // how long it has to be compressing to come back slowly
+        let long = pole(if style == 2 { 2.5 } else { 0.9 }, cx.sr);
+        let rms = pole(if style == 1 { 0.01 } else { 0.004 }, cx.sr);
+        let (threshold, knee, range) = (g(P::threshold), g(P::knee).max(0.01), g(P::range));
+        let ratio = g(P::ratio);
+        // the old ones measure what they give, and not what they get
+        let feedback = style >= 2 && inputs.get(1).is_none();
+        let slope = if feedback { ratio - 1.0 } else { 1.0 - 1.0 / ratio };
+        let (makeup, mix, link) = (db(g(P::makeup)), g(P::mix), g(P::link));
+        let late = ((1.0 - g(P::ahead)) * (0.001 * cx.sr).min(AHEAD as f32)) as usize + AHEAD - (0.001 * cx.sr).min(AHEAD as f32) as usize;
+        let cut = Biquad::highpass(g(P::key_cut), 0.707, cx.sr);
+        let cutting = g(P::key_cut) > 20.5;
         let (l, r) = inputs.audio(0);
         let key = inputs.audio(if inputs.get(1).is_some() { 1 } else { 0 });
         let out = &mut out[0];
         for i in 0..BLOCK {
-            let gain = self.0.tick(key.0[i].abs().max(key.1[i].abs()), g(P::threshold), g(P::ratio), attack, release);
-            let gain = 1.0 + (gain * makeup - 1.0) * g(P::mix);
-            out.l[i] = l[i] * gain;
-            out.r[i] = r[i] * gain;
+            let mut k = [key.0[i], key.1[i]];
+            if cutting {
+                k = [cut.tick(&mut self.cut[0], k[0]), cut.tick(&mut self.cut[1], k[1])];
+            }
+            self.key[self.at] = k;
+            let k = self.key[(self.at + 128 - late) % 128];
+            self.at = (self.at + 1) % 128;
+            let mut level = [0.0; 2];
+            for c in 0..2 {
+                self.power[c] += (k[c] * k[c] - self.power[c]) * rms;
+                level[c] = if style == 1 || style == 2 { to_db((2.0 * self.power[c]).max(0.0).sqrt()) } else { to_db(k[c].abs()) };
+            }
+            let both = level[0].max(level[1]);
+            let x = self.dry.tick(l[i], r[i]);
+            let mut y = x;
+            for c in 0..2 {
+                let level = level[c] + (both - level[c]) * link - if feedback { self.down[c] } else { 0.0 };
+                let over = level - threshold;
+                // the corner of the curve is a parabola as wide as the knee
+                let over = if over <= -knee / 2.0 { 0.0 } else if over < knee / 2.0 { (over + knee / 2.0).powi(2) / (2.0 * knee) } else { over };
+                let want = (over * slope).min(range);
+                // the release first and the attack after it, without corners
+                // (Giannoulis, Massberg and Reiss, 2012)
+                self.slow[c] += (want - self.slow[c]) * long;
+                let floor = if auto { self.slow[c].min(self.held[c]) } else { 0.0 };
+                self.held[c] = want.max(self.held[c] + (floor - self.held[c]) * release);
+                self.down[c] += (self.held[c] - self.down[c]) * attack;
+                let mut wet = x[c] * db_gain(-self.down[c]);
+                let heat = (self.down[c] / 12.0).min(1.0);
+                if style == 3 {
+                    let z = wet.clamp(-1.5, 1.5);
+                    wet -= heat * 0.12 * z * z * z;
+                } else if style == 2 {
+                    let z = wet.clamp(-1.0, 1.0);
+                    wet += heat * 0.03 * (z * z - 0.5 * z.abs());
+                }
+                y[c] = x[c] + (wet * makeup - x[c]) * mix;
+            }
+            (out.l[i], out.r[i]) = (y[0], y[1]);
         }
     }
 
     fn reduction(&self) -> f32 {
-        self.0.down
+        self.down[0].max(self.down[1])
     }
+}
+
+/// Without the floor of `db`, which is silence.
+fn db_gain(x: f32) -> f32 {
+    (x * 0.115_129_25).exp()
 }

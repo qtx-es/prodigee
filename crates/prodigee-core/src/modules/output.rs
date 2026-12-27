@@ -1,5 +1,5 @@
 use crate::catalog::{Place, Spec, Track, audio, choice, lin};
-use crate::dsp::{Ramp, Squash, db, pole};
+use crate::dsp::{Limiter, Ramp, Squash, db, pole};
 use crate::engine::{BLOCK, Context, Inputs, Processor, Signal};
 use crate::modules::channel::SENDS;
 
@@ -28,7 +28,7 @@ crate::params! {
 pub static SPEC: Spec = Spec {
     kind: "output",
     title: "Master Section",
-    about: "The master of the desk, always there with the id `out`. It adds all the channels by itself, plus the returns of the effects, and passes them through the bus compressor, which glues the mix, the master fader and a safety limiter at -0.3 dBFS. A shared effect: out.send1 -> effect.in, effect.out -> out.return1, with the effect at mix 1, and then `send1` of each channel.",
+    about: "The master of the desk, always there with the id `out`. It adds all the channels by itself, plus the returns of the effects, and passes them through the bus compressor, which glues the mix, the master fader and a safety limiter at -0.3 dB of true peak. A shared effect: out.send1 -> effect.in, effect.out -> out.return1, with the effect at mix 1, and then `send1` of each channel. Effects for the whole mix go after the bus compressor: out.insert_send -> effect.in, effect.out -> out.insert_return.",
     color: [58, 60, 66],
     params: PARAMS,
     inputs: &[
@@ -40,6 +40,7 @@ pub static SPEC: Spec = Spec {
         audio("return6"),
         audio("return7"),
         audio("return8"),
+        audio("insert_return"),
     ],
     outputs: &[
         audio("send1"),
@@ -50,6 +51,7 @@ pub static SPEC: Spec = Spec {
         audio("send6"),
         audio("send7"),
         audio("send8"),
+        audio("insert_send"),
     ],
     track: Track::None,
     place: Place::Desk,
@@ -57,22 +59,25 @@ pub static SPEC: Spec = Spec {
     buses: 1,
     presets: &[],
     sampler: false,
-    build: |sr| Box::new(Output { returns: Default::default(), comp: Squash::default(), gain: Ramp::default(), hold: 1.0, release: pole(0.12, sr) }),
+    latency: Limiter::LATE,
+    build: |sr| Box::new(Output { returns: Default::default(), comp: Squash::default(), gain: Ramp::default(), limiter: Limiter::default(), lowest: 1.0, release: [pole(0.06, sr), pole(0.6, sr)] }),
 };
 
 struct Output {
     returns: [Ramp; SENDS],
     comp: Squash,
     gain: Ramp,
-    hold: f32,
-    release: f32,
+    limiter: Limiter,
+    /// Its gain in the last block.
+    lowest: f32,
+    release: [f32; 2],
 }
 
 impl Processor for Output {
     fn process(&mut self, cx: &Context, p: &[f32], inputs: &Inputs, out: &mut [Signal]) {
         const CEILING: f32 = 0.966;
-        let (sends, main) = out.split_at_mut(SENDS);
-        let main = &mut main[0];
+        let (sends, rest) = out.split_at_mut(SENDS);
+        let [insert, main] = rest else { return };
         for x in sends.iter_mut().chain([&mut *main]) {
             x.l.fill(0.0);
             x.r.fill(0.0);
@@ -99,14 +104,21 @@ impl Processor for Output {
         if !on {
             self.comp.down = 0.0;
         }
-        for (i, gain) in self.gain.to(db(p[P::volume as usize]), BLOCK).enumerate() {
+        self.lowest = 1.0;
+        for i in 0..BLOCK {
             let level = main.l[i].abs().max(main.r[i].abs());
             let glue = if on { self.comp.tick(level, threshold, ratio, attack, release) * makeup } else { 1.0 };
-            let (l, r) = (main.l[i] * glue * gain, main.r[i] * glue * gain);
-            self.hold += (1.0 - self.hold) * self.release;
-            self.hold = self.hold.min(CEILING / l.abs().max(r.abs()).max(CEILING));
-            main.l[i] = l * self.hold;
-            main.r[i] = r * self.hold;
+            main.l[i] *= glue;
+            main.r[i] *= glue;
+        }
+        (insert.l, insert.r) = (main.l, main.r);
+        if let Some(back) = inputs.get(SENDS) {
+            (main.l, main.r) = (back.l, back.r);
+        }
+        for (i, gain) in self.gain.to(db(p[P::volume as usize]), BLOCK).enumerate() {
+            let (l, r) = (main.l[i] * gain, main.r[i] * gain);
+            [main.l[i], main.r[i]] = self.limiter.tick([l, r], CEILING, self.release[0], self.release[1]);
+            self.lowest = self.lowest.min(self.limiter.now_gain);
         }
     }
 
@@ -115,6 +127,6 @@ impl Processor for Output {
     }
 
     fn limiting(&self) -> f32 {
-        self.hold
+        self.lowest
     }
 }

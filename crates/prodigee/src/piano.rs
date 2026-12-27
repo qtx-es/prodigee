@@ -14,6 +14,7 @@ const HIGH: [Key; 17] = [
 /// Three octaves and the last C.
 const KEYS: u8 = 37;
 pub const TALL: f32 = 122.0;
+const GRIDS: [(&str, f32); 5] = [("As played", 0.0), ("1/8", 2.0), ("1/8 triplet", 4.0 / 3.0), ("1/16", 1.0), ("1/32", 0.5)];
 
 #[derive(Clone, Copy, PartialEq)]
 enum Finger {
@@ -25,13 +26,15 @@ pub struct Piano {
     pub open: bool,
     base: u8,
     vel: f32,
+    /// Which of `GRIDS` moves what is recorded.
+    grid: usize,
     /// What is being held, and in which track.
     held: Vec<(Finger, String, u8)>,
 }
 
 impl Default for Piano {
     fn default() -> Self {
-        Piano { open: false, base: 48, vel: 0.8, held: Vec::new() }
+        Piano { open: false, base: 48, vel: 0.8, grid: 0, held: Vec::new() }
     }
 }
 
@@ -45,6 +48,11 @@ fn semitone(key: Key) -> Option<u8> {
 }
 
 impl Piano {
+    /// In steps; 0 leaves the notes where they were played.
+    pub fn grid(&self) -> f32 {
+        GRIDS[self.grid].1
+    }
+
     fn press(&mut self, finger: Finger, track: &str, pitch: u8, controller: &mut Controller) {
         self.lift(finger, controller);
         if pitch < 128 {
@@ -129,6 +137,13 @@ impl Piano {
                 self.octave(true);
             }
             ui.add(Slider::new(&mut self.vel, 0.05..=1.0).text("Velocity").max_decimals(2));
+            ui.separator();
+            ui.label(RichText::new("Record").color(DIM));
+            for (i, (name, _)) in GRIDS.iter().enumerate() {
+                if ui.selectable_label(self.grid == i, *name).on_hover_text("Where the notes go when they are recorded").clicked() {
+                    self.grid = i;
+                }
+            }
         });
         let (area, r) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         let whites = (0..KEYS).filter(|n| !black(*n)).count() as f32;

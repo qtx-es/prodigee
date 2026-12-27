@@ -27,13 +27,44 @@ For Claude: `ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platf
 | Ctrl/Cmd Z, Shift Z | undo, redo, also what Claude does |
 | Ctrl/Cmd S, O | save, open |
 
-### Recording
+### Recording notes
+
+Press Record (Ctrl/Cmd Enter) with no audio track armed and play: with the mouse, with the letters or with a MIDI keyboard. All the MIDI keyboards that are plugged in play in the chosen track, with their velocity and their pedal. Each note is written when its key goes up, over what the clip had or in a new one. With the loop on, it goes around and you can play over what you played before. It is a single step of undo.
+
+The time of each note is that of the engine, moved back by the delay of the sound card and of the effects. **Record**, in the keyboard, leaves the notes as they were played or moves them to a grid; a clip can also be quantized later, with a right click.
+
+### Recording audio
 
 Add an Audio Track, turn on its **R** and press Record (Ctrl/Cmd Enter). There is a bar of click before it starts, if Count-in is on, and C keeps the click while it plays. **in** lets you hear the input through the desk: with headphones, or it will howl. Several tracks can record at once, each with the side of the input that it chooses.
 
-What is recorded is moved back by the delay that the sound card declares, so that it falls where it was played. It takes the place of what was there in the track, and undo brings that back. The input is the default one of the system, and it is only open while a track asks for it. The takes are saved inside the `.prodigee` file, which is a zip with the project and its WAVs. They do not stretch if the tempo changes.
+What is recorded is moved back by the delay that the sound card declares, so that it falls where it was played. It takes the place of what was there in the track, and undo brings that back. The menu **Audio** chooses the output, the input and which pair of its channels is heard; the input is only open while a track asks for it. While a track is armed, its meter shows what comes in. The takes are saved inside the `.prodigee` file, which is a zip with the project and its WAVs. They are of 32 bits with decimals, so nothing is lost, and at the rate at which they were recorded they are played sample by sample. If the rate is another one, they are converted with 90 dB of rejection. They do not stretch if the tempo changes.
 
 In macOS the permission for the microphone is asked in the name of the terminal from which the program was started. If it is denied, silence is recorded.
+
+### Export
+
+**File** writes the song in a WAV of 24 bits, or each channel of the desk in its own. With a right click on the name of an instrument, **Turn it into audio** writes what it plays in a new audio track.
+
+### Effects
+
+With a track chosen, an effect of **Add** goes into it already plugged in, and taking it away closes the gap. In the same menu they can be sent to the master instead: they go after its compressor and before its fader. All have presets in their head.
+
+| | |
+|---|---|
+| Equalizer | six bands that follow the analog curves up to 20 kHz (matched filters, after [Vicanek](https://www.vicanek.de/articles/BiquadFits.pdf)), dynamic, in mid/side, over the spectrum of what sounds. Drag its points; the wheel changes the Q |
+| Compressor | clean, glue, opto and fet, with side chain, look-ahead and parallel mix |
+| Multiband | three bands that turn down and lift |
+| Limiter | sees what comes and measures the peaks between samples; the master has one too |
+| Transients | the hit and the tail, apart |
+| Saturator | a 12AX7 stage from Koren's equations, a transformer with the memory of its iron, or a desk |
+| Tape Machine | the hysteresis of Jiles and Atherton as in [Chowdhury, 2019](https://dafx.de/paper-archive/details/Z5Ow_E5YHVxvndTAyeEuzA), the losses of the head, its bump, wow and flutter |
+| Distortion | seven shapes |
+| Modulation | chorus, ensemble, flanger, phaser, vibrato, tremolo |
+| Echo | in time, clean or as an old tape |
+| Reverb | sixteen lines that feed each other through an orthogonal matrix with [diffusion inside](https://arxiv.org/abs/1912.08888), five spaces, a decay for the lows and another for the highs, freeze, shimmer and ducking |
+| Stereo | width, and the lows in the center |
+
+Those that distort work at four times the sample rate. What each one delays is compensated in the whole rack, sends included. `cargo test -p prodigee-core --test effects -- --nocapture` measures them: curves, harmonics, aliasing, true peak, decay and what they cost.
 
 ### Prism
 
@@ -55,11 +86,12 @@ Each channel, from top to bottom: input, compressor with side chain, gate, filte
 | `prodigee-ai` | Claude, in its own thread, with three tools: `edit_rack`, `listen` and `get_rack` |
 | `prodigee` | the window and the sound card |
 
-Three ideas hold it up:
+Four ideas hold it up:
 
 - **There is only one way to change a project**: a list of `Op` (`ops.rs`), applied whole or not at all. The panel and Claude use the same ones, so undo, validation and saving work the same for both.
 - **Modules describe themselves** (`catalog.rs`): parameters, ports and what they are for. The front, the back and what Claude knows come from there.
 - **The audio thread never waits nor allocates.** The panel builds a `Plan` and sends it without locks; the modules that were sounding move into the new one with their voices and echoes.
+- **Everything sounds at its time.** Each kind says how many samples it takes (`latency`), and the `Plan` delays the others to match.
 
 ### Adding a module
 

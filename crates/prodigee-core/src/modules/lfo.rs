@@ -24,6 +24,7 @@ pub static SPEC: Spec = Spec {
     buses: 0,
     presets: &[],
     sampler: false,
+    latency: 0,
     build: |_| Box::new(Lfo { phase: 0.0, random: 0.0, value: 0.0, noise: Noise::new(9) }),
 };
 

@@ -20,6 +20,7 @@ pub static SPEC: Spec = Spec {
     buses: 0,
     presets: &[],
     sampler: false,
+    latency: 0,
     build: |_| Box::new(AudioTrack),
 };
 
@@ -51,7 +52,7 @@ impl Processor for AudioTrack {
                     }
                     let edge = (time.min(clip.len - time) * cx.step_seconds as f64 / FADE).min(1.0) as f32;
                     let inside = clip.cycle.map_or(time, |c| time % c);
-                    let (l, r) = take.read(offset + inside * cx.step_seconds as f64);
+                    let (l, r) = take.at(offset + inside * cx.step_seconds as f64);
                     out.l[span.at + i] += l * gain * edge;
                     out.r[span.at + i] += r * gain * edge;
                 }

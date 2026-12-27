@@ -7,15 +7,16 @@ default-run = "prodigee"
 [features]
 default = ["audio"]
 # without it the program opens and works, in silence
-audio = ["dep:cpal", "dep:rtrb"]
+audio = ["dep:cpal", "dep:midir"]
 
 [dependencies]
 cpal = { version = "0.18.2", optional = true }
 eframe = "0.38.1"
+midir = { version = "0.11.2", optional = true }
 prodigee-ai = { path = "../prodigee-ai" }
 prodigee-core = { path = "../prodigee-core" }
 rfd = "0.18.0"
-rtrb = { version = "0.4.1", optional = true }
+rtrb = "0.4.1"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 

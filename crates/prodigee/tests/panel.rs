@@ -175,9 +175,12 @@ fn the_desk_mixes() {
 #[test]
 fn what_is_recorded_lands_in_its_track() {
     let mut h = open(demo::project(), MockHttpClient::new());
+    // an audio track with its R off has nothing to record
+    h.get_by_label("track voice").click();
+    h.run_steps(2);
     h.get_by_label("Record").click();
     h.run_steps(3);
-    assert!(h.query_by_label_contains("To record, turn on").is_some());
+    assert!(h.query_by_label_contains("To record, choose").is_some());
     h.get_by_label("track voice rec").click();
     h.get_by_label("Count-in").click();
     h.run_steps(3);
@@ -404,4 +407,107 @@ fn clips_are_copied_cut_and_pasted() {
     h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
     h.run_steps(2);
     assert!(h.state().project().module("pad").unwrap().clip(2).is_some());
+}
+
+#[test]
+fn the_keyboard_records_notes() {
+    let mut h = open(demo::project(), MockHttpClient::new());
+    h.get_by_label("Count-in").click();
+    h.get_by_label("track bass").click();
+    h.run_steps(2);
+    let before = h.state().project().clone();
+    let notes = |h: &Harness<App>| -> Vec<_> {
+        h.state().project().module("bass").unwrap().clips.iter().filter(|c| c.start < 64.0).flat_map(|c| match &c.content {
+            Content::Notes(n) => n.clone(),
+            _ => Vec::new(),
+        }).collect()
+    };
+    // the bass comes in at bar 5: here there is nothing yet
+    assert!(notes(&h).is_empty());
+    h.get_by_label("Record").click();
+    h.run_steps(2);
+    // the keyboard opens by itself
+    assert!(h.query_by_label("piano 60").is_some());
+    for key in [Key::Q, Key::W] {
+        std::thread::sleep(Duration::from_millis(150));
+        h.key_down(key);
+        h.run_steps(2);
+        std::thread::sleep(Duration::from_millis(150));
+        h.key_up(key);
+        h.run_steps(2);
+    }
+    h.get_by_label("Stop").click();
+    let limit = Instant::now() + Duration::from_secs(5);
+    while notes(&h).len() < 2 {
+        assert!(Instant::now() < limit, "the notes do not arrive");
+        std::thread::sleep(Duration::from_millis(10));
+        h.step();
+    }
+    let new = notes(&h);
+    assert_eq!(new.iter().map(|n| n.pitch).collect::<Vec<_>>(), [60, 62]);
+    // a step is 121 ms, and here the clock is that of the test
+    assert!((1.0..8.0).contains(&(new[1].step - new[0].step)) && new.iter().all(|n| (0.5..6.0).contains(&n.len)), "{new:?}");
+    shot(&mut h, "played");
+    h.run_steps(5);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run_steps(2);
+    assert_eq!(*h.state().project(), before, "all of it is one step of undo");
+}
+
+#[test]
+fn the_equalizer_is_drawn_and_its_points_move() {
+    let mut p = Project::default();
+    let ops = json!([
+        {"op": "add", "kind": "prism", "id": "lead"},
+        {"op": "add", "kind": "channel", "id": "lead_ch"},
+        {"op": "add", "kind": "equalizer", "id": "tone", "params": {"b1_type": "low cut 24", "b1_freq": 70, "b2_freq": 300, "b2_gain": -5, "b4_freq": 2500, "b4_gain": 3, "b4_range": -9, "b6_gain": 4}},
+        {"op": "clip", "id": "lead", "clip": 1, "start": 0, "len": 64, "notes": [{"step": 0, "pitch": 45, "len": 64}]},
+        {"op": "connect", "from": "lead.out", "to": "tone.in"},
+        {"op": "connect", "from": "tone.out", "to": "lead_ch.in"},
+        {"op": "move", "id": "tone", "index": 0}
+    ]);
+    p.apply(&serde_json::from_value::<Vec<_>>(ops).unwrap()).unwrap();
+    let mut h = open(p, MockHttpClient::new());
+    let get = |h: &Harness<App>, key: &str| h.state().project().module("tone").unwrap().params[key];
+    let at = rect(&h, "tone band 3").center();
+    drag(&mut h, at, at + vec2(80.0, -40.0));
+    assert!(get(&h, "b3_gain") > 4.0 && get(&h, "b3_freq") > 700.0, "{} {}", get(&h, "b3_gain"), get(&h, "b3_freq"));
+    h.key_press(Key::Space);
+    for _ in 0..8 {
+        std::thread::sleep(Duration::from_millis(40));
+        h.step();
+    }
+    shot(&mut h, "equalizer");
+    h.key_press(Key::Space);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run_steps(2);
+    assert_eq!(get(&h, "b3_gain"), 0.0);
+}
+
+#[test]
+fn effects_are_plugged_in_where_they_are_asked() {
+    let mut h = open(demo::project(), MockHttpClient::new());
+    let add = |h: &mut Harness<App>, name: &str| {
+        h.get_by_label("Add").click();
+        h.run_steps(3);
+        h.get_by_label(name).click();
+        h.run_steps(3);
+    };
+    h.get_by_label("track bass").click();
+    h.run_steps(2);
+    add(&mut h, "Tape Machine");
+    let into = |h: &Harness<App>, id: &str, port: &str| h.state().project().cable_to(id, port).unwrap().from.to_string();
+    assert_eq!(into(&h, "bass_ch", "in"), "tape1.out");
+    assert!(h.query_by_label("Saturator").is_none(), "the menu closes");
+    h.get_by_label("Add").click();
+    h.run_steps(3);
+    h.get_by_label("the master").click();
+    h.run_steps(3);
+    shot(&mut h, "add");
+    h.get_by_label("Limiter").click();
+    h.run_steps(3);
+    assert_eq!((into(&h, "out", "insert_return"), into(&h, "limiter1", "in")), ("limiter1.out".into(), "out.insert_send".into()));
+    h.get_by_label("Remove tape1").click();
+    h.run_steps(3);
+    assert_eq!(into(&h, "bass_ch", "in"), "echo.out");
 }

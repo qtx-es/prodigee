@@ -1,5 +1,6 @@
 //! Small pieces that the modules share.
 
+use crate::engine::{BLOCK, Frame};
 use std::f32::consts::{PI, TAU};
 
 pub fn db(value: f32) -> f32 {
@@ -160,57 +161,248 @@ impl Squash {
     }
 }
 
-/// Second order filters from Robert Bristow-Johnson's formulas.
-#[derive(Clone, Copy)]
+/// Second order filters whose response is that of the analog ones up to the end
+/// of the spectrum, without the narrowing of the bilinear transform: the poles
+/// of the analog filter, and the zeros that match its gain at three frequencies.
+/// After Martin Vicanek, "Matched Second Order Digital Filters" (2016).
+#[derive(Clone, Copy, PartialEq)]
 pub struct Biquad {
-    b: [f32; 3],
-    a: [f32; 2],
+    b: [f64; 3],
+    a: [f64; 2],
 }
 
 #[derive(Clone, Copy, Default)]
-pub struct BiquadState([f32; 2]);
+pub struct BiquadState([f64; 2]);
+
+impl Default for Biquad {
+    /// It does nothing.
+    fn default() -> Self {
+        Biquad { b: [1.0, 0.0, 0.0], a: [0.0; 2] }
+    }
+}
+
+/// An analog filter, with its frequencies relative to that of its poles.
+struct Analog {
+    b: [f64; 3],
+    /// That of the middle one; the others are 1.
+    a: f64,
+}
+
+impl Analog {
+    /// Square of the gain.
+    fn power(&self, w: f64) -> f64 {
+        let part = |[a, b, c]: [f64; 3]| (c - a * w * w).powi(2) + (b * w).powi(2);
+        part(self.b) / part([1.0, self.a, 1.0])
+    }
+}
 
 impl Biquad {
-    fn new(b: [f32; 3], a: [f32; 3]) -> Self {
-        Biquad { b: b.map(|x| x / a[0]), a: [a[1] / a[0], a[2] / a[0]] }
+    fn matched(freq: f64, sr: f32, analog: Analog) -> Self {
+        let w = std::f64::consts::TAU * (freq / sr as f64).clamp(1e-5, 0.497);
+        let q = analog.a / 2.0;
+        let turn = if q <= 1.0 { ((1.0 - q * q).sqrt() * w).cos() } else { ((q * q - 1.0).sqrt() * w).cosh() };
+        let a = [-2.0 * (-q * w).exp() * turn, (-2.0 * q * w).exp()];
+        // the square of the gain is a mix of these three curves
+        let curves = |w: f64| {
+            let p = (w / 2.0).sin().powi(2);
+            [1.0 - p, p, 4.0 * p * (1.0 - p)]
+        };
+        let below = [(1.0 + a[0] + a[1]).powi(2), (1.0 - a[0] + a[1]).powi(2), -4.0 * a[1]];
+        let wanted = |x: f64| curves(x).iter().zip(below).map(|(c, a)| c * a).sum::<f64>() * analog.power(x / w);
+        // over it, there is no room to tell this frequency from the end
+        let at = w.min(2.4);
+        let p = curves(at);
+        if analog.b[1] == 0.0 && analog.b[2] == 0.0 {
+            // a high pass needs its two zeros at the bottom
+            let k = (wanted(at) / (16.0 * p[1] * p[1])).sqrt();
+            return Biquad { b: [k, -2.0 * k, k], a };
+        }
+        let (low, high) = (wanted(0.0), wanted(std::f64::consts::PI));
+        let middle = (wanted(at) - low * p[0] - high * p[1]) / p[2];
+        let side = (low.sqrt() + high.sqrt()) / 2.0;
+        let b0 = (side + (side * side + middle).max(0.0).sqrt()) / 2.0;
+        Biquad { b: [b0, (low.sqrt() - high.sqrt()) / 2.0, -middle / (4.0 * b0)], a }
     }
 
     pub fn highpass(freq: f32, q: f32, sr: f32) -> Self {
-        let (sin, cos) = (TAU * freq / sr).sin_cos();
-        let alpha = sin / (2.0 * q);
-        Self::new([(1.0 + cos) / 2.0, -(1.0 + cos), (1.0 + cos) / 2.0], [1.0 + alpha, -2.0 * cos, 1.0 - alpha])
+        Self::matched(freq as f64, sr, Analog { b: [1.0, 0.0, 0.0], a: 1.0 / q as f64 })
     }
 
     pub fn lowpass(freq: f32, q: f32, sr: f32) -> Self {
-        let (sin, cos) = (TAU * (freq / sr).min(0.49)).sin_cos();
-        let alpha = sin / (2.0 * q);
-        Self::new([(1.0 - cos) / 2.0, 1.0 - cos, (1.0 - cos) / 2.0], [1.0 + alpha, -2.0 * cos, 1.0 - alpha])
+        Self::matched(freq as f64, sr, Analog { b: [0.0, 0.0, 1.0], a: 1.0 / q as f64 })
+    }
+
+    /// Only what is around `freq`, at 0 dB.
+    pub fn band(freq: f32, q: f32, sr: f32) -> Self {
+        let a = 1.0 / q as f64;
+        Self::matched(freq as f64, sr, Analog { b: [0.0, a, 0.0], a })
+    }
+
+    /// The opposite.
+    pub fn notch(freq: f32, q: f32, sr: f32) -> Self {
+        Self::matched(freq as f64, sr, Analog { b: [1.0, 0.0, 1.0], a: 1.0 / q as f64 })
+    }
+
+    /// The one that undoes it, and a gain. Boosts match much better than cuts, so
+    /// cuts are boosts the other way around.
+    fn inverse(self, gain: f64) -> Self {
+        let [a, b, c] = self.b;
+        Biquad { b: [gain / a, gain * self.a[0] / a, gain * self.a[1] / a], a: [b / a, c / a] }
     }
 
     pub fn peak(freq: f32, q: f32, gain_db: f32, sr: f32) -> Self {
-        let (sin, cos) = (TAU * freq / sr).sin_cos();
-        let (alpha, a) = (sin / (2.0 * q), 10f32.powf(gain_db / 40.0));
-        Self::new([1.0 + alpha * a, -2.0 * cos, 1.0 - alpha * a], [1.0 + alpha / a, -2.0 * cos, 1.0 - alpha / a])
+        let (a, q) = (10f64.powf(gain_db.abs() as f64 / 40.0), q as f64);
+        let boost = Self::matched(freq as f64, sr, Analog { b: [1.0, a / q, 1.0], a: 1.0 / (a * q) });
+        if gain_db < 0.0 { boost.inverse(1.0) } else { boost }
     }
 
     /// `side` is 1 for the low shelf and -1 for the high one.
     pub fn shelf(side: f32, freq: f32, gain_db: f32, sr: f32) -> Self {
-        let (sin, cos) = (TAU * freq / sr).sin_cos();
-        let cos = cos * side;
-        let a = 10f32.powf(gain_db / 40.0);
-        let r = 2.0 * a.sqrt() * sin / 2f32.sqrt();
-        let (p, m) = (a + 1.0, a - 1.0);
-        Self::new(
-            [a * (p - m * cos + r), side * 2.0 * a * (m - p * cos), a * (p - m * cos - r)],
-            [p + m * cos + r, side * -2.0 * (m + p * cos), p + m * cos - r],
-        )
+        Self::shelf_q(side, freq, std::f32::consts::FRAC_1_SQRT_2, gain_db, sr)
+    }
+
+    /// With more `q` it is steeper, and over 0.7 it goes past. Up to 1.4.
+    pub fn shelf_q(side: f32, freq: f32, q: f32, gain_db: f32, sr: f32) -> Self {
+        let a = 10f64.powf(gain_db.abs() as f64 / 40.0);
+        let q = q.min(1.4) as f64;
+        // the poles of a shelf are to a side of its middle
+        let low = Self::matched(freq as f64 / a.sqrt(), sr, Analog { b: [1.0, a / q, a * a], a: 1.0 / q });
+        let scaled = |k: f64| Biquad { b: low.b.map(|b| b * k), a: low.a };
+        // a high shelf is a gain without its low shelf
+        match (side > 0.0, gain_db >= 0.0) {
+            (true, true) => low,
+            (true, false) => low.inverse(1.0),
+            (false, true) => low.inverse(a * a),
+            (false, false) => scaled(1.0 / (a * a)),
+        }
     }
 
     pub fn tick(&self, s: &mut BiquadState, x: f32) -> f32 {
+        let x = x as f64;
         let y = self.b[0] * x + s.0[0];
         s.0[0] = self.b[1] * x - self.a[0] * y + s.0[1];
         s.0[1] = self.b[2] * x - self.a[1] * y;
-        y
+        y as f32
+    }
+
+    /// Gain at a frequency.
+    pub fn gain(&self, freq: f32, sr: f32) -> f32 {
+        let (sin, cos) = (std::f64::consts::TAU * freq as f64 / sr as f64).sin_cos();
+        let part = |[a, b, c]: [f64; 3]| ((a + c) * cos + b).powi(2) + ((a - c) * sin).powi(2);
+        (part(self.b) / part([1.0, self.a[0], self.a[1]])).sqrt() as f32
+    }
+}
+
+/// Passes a block through a curve at four times the rate, so that the harmonics
+/// that do not fit do not fold back. The filters are of linear phase: all that
+/// it adds is `Quad::LATE` samples.
+pub struct Quad {
+    up: [Half<47>; 2],
+    /// For the second step, which has more room.
+    up2: [Half<11>; 2],
+    down: [Half<47>; 2],
+    down2: [Half<11>; 2],
+    /// So that the delay is a whole number of samples.
+    pad: [f32; 2],
+}
+
+pub type Fine = [[f32; BLOCK * 4]; 2];
+
+/// Half of the band. `SIDE` samples at each side of the middle one, at the
+/// higher rate; every other one is zero.
+struct Half<const SIDE: usize> {
+    taps: Vec<f32>,
+    /// The last ones, twice.
+    even: Vec<f32>,
+    odd: Vec<f32>,
+    at: usize,
+}
+
+impl<const SIDE: usize> Half<SIDE> {
+    fn new() -> Self {
+        let n = SIDE + 1;
+        let row: Vec<f64> = (0..n).map(|i| (2 * i) as f64 - SIDE as f64).map(|x| sinc(x, 0.25) * kaiser(x / (SIDE + 1) as f64, 9.6)).collect();
+        let sum: f64 = row.iter().sum();
+        Half { taps: row.iter().map(|x| (x / sum) as f32).collect(), even: vec![0.0; 2 * n], odd: vec![0.0; 2 * n], at: 0 }
+    }
+
+    fn store(line: &mut [f32], at: usize, x: f32) {
+        let n = line.len() / 2;
+        line[at] = x;
+        line[at + n] = x;
+    }
+
+    fn sum(&self, line: &[f32]) -> f32 {
+        let n = SIDE + 1;
+        line[self.at..self.at + n].iter().zip(&self.taps).map(|(x, k)| x * k).sum()
+    }
+
+    /// Two for each one.
+    fn up(&mut self, x: f32) -> [f32; 2] {
+        let n = SIDE + 1;
+        Self::store(&mut self.even, self.at, x);
+        self.at = (self.at + 1) % n;
+        // the middle one passes as it is
+        [self.sum(&self.even), self.even[self.at + n / 2]]
+    }
+
+    fn down(&mut self, [a, b]: [f32; 2]) -> f32 {
+        let n = SIDE + 1;
+        Self::store(&mut self.even, self.at, a);
+        Self::store(&mut self.odd, self.at, b);
+        self.at = (self.at + 1) % n;
+        0.5 * (self.sum(&self.even) + self.odd[self.at + n / 2 - 1])
+    }
+}
+
+impl Default for Quad {
+    fn default() -> Self {
+        Quad { up: [Half::new(), Half::new()], up2: [Half::new(), Half::new()], down: [Half::new(), Half::new()], down2: [Half::new(), Half::new()], pad: [0.0; 2] }
+    }
+}
+
+impl Quad {
+    pub const LATE: usize = 53;
+
+    pub fn up(&mut self, l: &[f32; BLOCK], r: &[f32; BLOCK]) -> Fine {
+        let mut fine = [[0.0; BLOCK * 4]; 2];
+        for (c, x) in [l, r].into_iter().enumerate() {
+            for (x, four) in x.iter().zip(fine[c].as_chunks_mut::<4>().0) {
+                let [a, b] = self.up[c].up(*x);
+                [[four[0], four[1]], [four[2], four[3]]] = [self.up2[c].up(a), self.up2[c].up(b)];
+            }
+        }
+        fine
+    }
+
+    pub fn down(&mut self, fine: &Fine) -> [[f32; BLOCK]; 2] {
+        let mut out = [[0.0; BLOCK]; 2];
+        for c in 0..2 {
+            for (y, four) in out[c].iter_mut().zip(fine[c].as_chunks::<4>().0) {
+                let a = self.down2[c].down([four[0], four[1]]);
+                let b = self.down2[c].down([four[2], four[3]]);
+                *y = self.down[c].down([std::mem::replace(&mut self.pad[c], b), a]);
+            }
+        }
+        out
+    }
+}
+
+/// The sound as it came in, late to be mixed with what an effect made of it.
+pub struct Dry {
+    line: Vec<Frame>,
+    at: usize,
+}
+
+impl Dry {
+    pub fn new(late: usize) -> Self {
+        Dry { line: vec![[0.0; 2]; late.max(1)], at: 0 }
+    }
+
+    pub fn tick(&mut self, l: f32, r: f32) -> Frame {
+        let old = std::mem::replace(&mut self.line[self.at], [l, r]);
+        self.at = (self.at + 1) % self.line.len();
+        old
     }
 }
 
@@ -256,6 +448,96 @@ impl Delay {
     }
 }
 
+/// Bessel function of the window of Kaiser.
+fn bessel(x: f64) -> f64 {
+    let (mut sum, mut term) = (1.0, 1.0);
+    for k in 1..40 {
+        term *= (x / (2.0 * k as f64)).powi(2);
+        sum += term;
+    }
+    sum
+}
+
+/// `at` goes from -1 to 1.
+fn kaiser(at: f64, beta: f64) -> f64 {
+    bessel(beta * (1.0 - at * at).max(0.0).sqrt()) / bessel(beta)
+}
+
+/// A low pass cut to a finite length: `cut` is a fraction of the sample rate.
+fn sinc(at: f64, cut: f64) -> f64 {
+    let x = 2.0 * std::f64::consts::PI * cut * at;
+    if x.abs() < 1e-9 { 2.0 * cut } else { 2.0 * cut * x.sin() / x }
+}
+
+/// From a sample rate to another, with 90 dB of silence where there was nothing.
+pub struct Resampler {
+    ratio: f64,
+    /// Where the next frame falls after the one in the middle.
+    at: f64,
+    half: usize,
+    /// For each of the 512 places between two samples, and the next one.
+    table: Vec<f32>,
+    /// Twice the same, so that it can always be read in a row.
+    last: Vec<Frame>,
+    place: usize,
+}
+
+const PLACES: usize = 512;
+
+impl Resampler {
+    /// Frames that come in for each one that goes out.
+    pub fn new(ratio: f64) -> Self {
+        let half = (32.0 * ratio.max(1.0)).ceil() as usize;
+        let cut = 0.5 * 0.955 / ratio.max(1.0);
+        let taps = 2 * half;
+        let mut table = Vec::with_capacity((PLACES + 1) * taps);
+        for place in 0..=PLACES {
+            let t = place as f64 / PLACES as f64;
+            let row: Vec<f64> = (0..taps).map(|i| i as f64 - (half - 1) as f64 - t).map(|x| sinc(x, cut) * kaiser(x / half as f64, 9.0)).collect();
+            let sum: f64 = row.iter().sum();
+            table.extend(row.iter().map(|x| (x / sum) as f32));
+        }
+        Resampler { ratio, at: 0.0, half, table, last: vec![[0.0; 2]; 2 * taps], place: 0 }
+    }
+
+    /// For a sound that is known whole: what comes out starts when it does.
+    pub fn whole(ratio: f64) -> Self {
+        let mut new = Self::new(ratio);
+        new.at = new.late();
+        new
+    }
+
+    /// Frames of the input that it needs to see after each one.
+    pub fn late(&self) -> f64 {
+        if self.ratio == 1.0 { 0.0 } else { self.half as f64 }
+    }
+
+    pub fn push(&mut self, frame: Frame, mut out: impl FnMut(Frame)) {
+        if self.ratio == 1.0 {
+            return out(frame);
+        }
+        let taps = 2 * self.half;
+        self.last[self.place] = frame;
+        self.last[self.place + taps] = frame;
+        self.place = (self.place + 1) % taps;
+        let last = &self.last[self.place..self.place + taps];
+        while self.at < 1.0 {
+            let x = self.at * PLACES as f64;
+            let (row, t) = (x as usize * taps, x.fract() as f32);
+            let (a, b) = (&self.table[row..row + taps], &self.table[row + taps..row + 2 * taps]);
+            let mut sum = [0.0; 2];
+            for ((frame, a), b) in last.iter().zip(a).zip(b) {
+                let k = a + (b - a) * t;
+                sum[0] += frame[0] * k;
+                sum[1] += frame[1] * k;
+            }
+            out(sum);
+            self.at += self.ratio;
+        }
+        self.at -= 1.0;
+    }
+}
+
 /// In place, for lengths that are a power of two.
 pub fn fft(re: &mut [f32], im: &mut [f32]) {
     let n = re.len();
@@ -285,5 +567,230 @@ pub fn fft(re: &mut [f32], im: &mut [f32]) {
             }
         }
         len *= 2;
+    }
+}
+
+/// First order antialiasing of a curve, by means of its integral: what it gives
+/// is the mean of the curve between a sample and the last one.
+#[derive(Default, Clone, Copy)]
+pub struct Smooth {
+    x: f64,
+    whole: f64,
+}
+
+impl Smooth {
+    pub fn tick(&mut self, x: f64, curve: impl Fn(f64) -> f64, integral: impl Fn(f64) -> f64) -> f64 {
+        let (old, whole) = (self.x, integral(x));
+        let y = if (x - old).abs() < 1e-4 { curve((x + old) * 0.5) } else { (whole - self.whole) / (x - old) };
+        (self.x, self.whole) = (x, whole);
+        y
+    }
+}
+
+/// Takes away what does not move.
+#[derive(Default, Clone, Copy)]
+pub struct Still {
+    x: f64,
+    y: f64,
+}
+
+impl Still {
+    /// `k` is near 1: what stays of the last output.
+    pub fn tick(&mut self, x: f64, k: f64) -> f64 {
+        self.y = x - self.x + k * self.y;
+        self.x = x;
+        self.y
+    }
+}
+
+/// The function of Langevin and its derivative, already made: they are asked for
+/// more than a million times per second.
+pub struct Langevin(Vec<[f64; 2]>);
+
+impl Langevin {
+    const TOP: f64 = 16.0;
+    const STEPS: f64 = 256.0;
+
+    /// The first time it has to be made: not in the thread of the audio.
+    pub fn get() -> &'static Langevin {
+        static TABLE: std::sync::OnceLock<Langevin> = std::sync::OnceLock::new();
+        TABLE.get_or_init(|| {
+            Langevin((0..=(Self::TOP * Self::STEPS) as usize + 1).map(|i| i as f64 / Self::STEPS).map(|q| {
+                if q < 0.05 {
+                    return [q / 3.0 - q * q * q / 45.0, 1.0 / 3.0 - q * q / 15.0];
+                }
+                let coth = 1.0 / q.tanh();
+                [coth - 1.0 / q, 1.0 / (q * q) - coth * coth + 1.0]
+            }).collect())
+        })
+    }
+
+    fn at(&self, q: f64) -> (f64, f64) {
+        let far = q.abs();
+        if far >= Self::TOP {
+            return ((1.0 - 1.0 / far).copysign(q), 1.0 / (q * q));
+        }
+        let (i, t) = ((far * Self::STEPS) as usize, (far * Self::STEPS).fract());
+        let ([a, da], [b, db]) = (self.0[i], self.0[i + 1]);
+        ((a + (b - a) * t).copysign(q), da + (db - da) * t)
+    }
+}
+
+/// How a magnetic material answers to a field, with its memory: the model of
+/// Jiles and Atherton, solved as in Chowdhury, "Real-time Physical Modelling for
+/// Analog Tape Machines" (DAFx 2019). In units in which a small signal passes
+/// as it is and the material is full at 1.
+#[derive(Default, Clone, Copy)]
+pub struct Magnet {
+    m: f64,
+    h: f64,
+    dh: f64,
+}
+
+impl Magnet {
+    /// `free`: from 0 to 1, how much of it goes back by itself. A tape with
+    /// enough bias is near 1; without it, the signal has to drag the domains.
+    pub fn tick(&mut self, h: f64, free: f64, table: &Langevin) -> f64 {
+        const A: f64 = 1.0 / 3.0;
+        const K: f64 = 0.35;
+        const ALPHA: f64 = 1.6e-3;
+        let slope = |m: f64, h: f64, dh: f64| {
+            let q = (h + ALPHA * m) / A;
+            let (l, dl) = table.at(q);
+            let far = l - m;
+            let drag = if (dh >= 0.0) == (far >= 0.0) { (1.0 - free) * far / ((1.0 - free) * K * dh.signum() - ALPHA * far) } else { 0.0 };
+            let back = free / A * dl;
+            (drag + back) / (1.0 - ALPHA * back) * dh
+        };
+        let dh = h - self.h;
+        let half = self.h + 0.5 * dh;
+        let a = slope(self.m, self.h, dh);
+        let b = slope(self.m + 0.5 * a, half, dh);
+        let c = slope(self.m + 0.5 * b, half, dh);
+        let d = slope(self.m + c, h, dh);
+        self.m = (self.m + (a + 2.0 * b + 2.0 * c + d) / 6.0).clamp(-1.2, 1.2);
+        (self.h, self.dh) = (h, dh);
+        self.m
+    }
+}
+
+/// How high the sound gets between the samples, as in ITU BS.1770 but with
+/// longer filters. It is `TruePeak::LATE` samples late.
+#[derive(Clone)]
+pub struct TruePeak {
+    taps: [[f32; 24]; 3],
+    last: [f32; 48],
+    at: usize,
+    /// The two before, at the higher rate.
+    a: f32,
+    b: f32,
+}
+
+impl Default for TruePeak {
+    fn default() -> Self {
+        let taps = [0.25, 0.5, 0.75].map(|t| {
+            let row: [f64; 24] = std::array::from_fn(|i| i as f64 - 11.0 - t).map(|x| sinc(x, 0.5) * kaiser(x / 12.0, 6.0));
+            let sum: f64 = row.iter().sum();
+            row.map(|x| (x / sum) as f32)
+        });
+        TruePeak { taps, last: [0.0; 48], at: 0, a: 0.0, b: 0.0 }
+    }
+}
+
+impl TruePeak {
+    pub const LATE: usize = 13;
+
+    pub fn tick(&mut self, x: f32) -> f32 {
+        self.last[self.at] = x;
+        self.last[self.at + 24] = x;
+        self.at = (self.at + 1) % 24;
+        let last = &self.last[self.at..self.at + 24];
+        let between = self.taps.each_ref().map(|t| t.iter().zip(last).map(|(k, x)| k * x).sum::<f32>());
+        let mut most = 0f32;
+        for c in [last[11], between[0], between[1], between[2]] {
+            let (a, b) = (self.a, self.b);
+            // the top of the parabola through three of them
+            let bend = a - 2.0 * b + c;
+            let top = if (b - a) * (b - c) > 0.0 && bend.abs() > 1e-9 { b - (a - c) * (a - c) / (8.0 * bend) } else { b };
+            most = most.max(top.abs()).max(c.abs());
+            (self.a, self.b) = (b, c);
+        }
+        most
+    }
+}
+
+/// A limiter that sees what comes, also between samples: its gain gets where it
+/// has to before the peak does, and nothing goes over the ceiling.
+pub struct Limiter {
+    peaks: [TruePeak; 2],
+    line: Dry,
+    /// The lowest gain of the last ones: each with when it leaves.
+    low: [(f32, u32); Self::AHEAD],
+    first: usize,
+    count: usize,
+    now: u32,
+    gain: f32,
+    /// What it has been doing for a while, from which it comes back slowly.
+    deep: f32,
+    boxes: [(usize, f64); 2],
+    old: [[f32; 33]; 2],
+    /// The gain of the last sample.
+    pub now_gain: f32,
+}
+
+impl Default for Limiter {
+    fn default() -> Self {
+        Limiter {
+            peaks: Default::default(),
+            line: Dry::new(Self::LATE),
+            low: [(1.0, 0); Self::AHEAD],
+            first: 0,
+            count: 0,
+            now: 0,
+            gain: 1.0,
+            deep: 1.0,
+            boxes: [(0, 33.0), (0, 32.0)],
+            old: [[1.0; 33]; 2],
+            now_gain: 1.0,
+        }
+    }
+}
+
+impl Limiter {
+    const AHEAD: usize = 64;
+    pub const LATE: usize = TruePeak::LATE + Self::AHEAD - 1;
+
+    /// `fast` and `slow` are the poles of its two releases.
+    pub fn tick(&mut self, [l, r]: Frame, ceiling: f32, fast: f32, slow: f32) -> Frame {
+        let peak = self.peaks[0].tick(l).max(self.peaks[1].tick(r));
+        // what the filters of the peaks do not see of the last octave
+        let safe = ceiling * 0.976;
+        let need = safe / peak.max(safe);
+        self.now = self.now.wrapping_add(1);
+        // the smallest of a window: those that can no longer be it are dropped
+        while self.count > 0 && self.low[(self.first + self.count - 1) % Self::AHEAD].0 >= need {
+            self.count -= 1;
+        }
+        if self.count > 0 && self.now.wrapping_sub(self.low[self.first].1) >= Self::AHEAD as u32 {
+            self.first = (self.first + 1) % Self::AHEAD;
+            self.count -= 1;
+        }
+        self.low[(self.first + self.count) % Self::AHEAD] = (need, self.now);
+        self.count += 1;
+        let low = self.low[self.first].0;
+        self.deep += (low - self.deep) * slow;
+        // a short peak comes back at once; after a long one, little by little
+        let back = self.gain + (self.deep.max(self.gain).max(0.0) - self.gain) * fast + (1.0 - self.gain) * slow;
+        self.gain = back.min(low);
+        // two means in a row that last as long as the window: no corners
+        let mut x = self.gain;
+        for (((at, sum), old), n) in self.boxes.iter_mut().zip(&mut self.old).zip([33usize, 32]) {
+            *sum += (x - old[*at]) as f64;
+            old[*at] = x;
+            *at = (*at + 1) % n;
+            x = (*sum / n as f64) as f32;
+        }
+        self.now_gain = x;
+        self.line.tick(l, r).map(|y| (y * x).clamp(-ceiling, ceiling))
     }
 }

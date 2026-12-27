@@ -42,6 +42,9 @@ fn catalog_is_sane() {
         keys.sort();
         keys.dedup();
         assert_eq!(keys.len(), s.params.len(), "{} repeats a parameter", s.kind);
+        for p in s.presets {
+            assert!(s.preset(p.name).is_ok(), "{}: {:?}", s.kind, s.preset(p.name).err());
+        }
         for p in s.params {
             assert!(p.min < p.max && p.default >= p.min && p.default <= p.max && !p.key.is_empty(), "{}.{}", s.kind, p.key);
             let back = p.from_knob(p.to_knob(p.default));
@@ -187,8 +190,10 @@ fn the_loop_keeps_the_time() {
     let x = play(&mut player, (RIM_STEP * 59.5) as usize);
     let hits = hits(&x);
     assert_eq!(hits.len(), 60);
+    // live, the song comes out as late as its effects, here only the limiter
+    let late = prodigee_core::dsp::Limiter::LATE as f64;
     for (n, hit) in hits.iter().enumerate() {
-        assert!((hit - n as f64 * RIM_STEP).abs() < 12.0, "hit {n} at {hit}");
+        assert!((hit - late - n as f64 * RIM_STEP).abs() < 12.0, "hit {n} at {hit}");
     }
     assert!((3.0..=10.0).contains(&control.step()));
 }
@@ -369,7 +374,7 @@ fn recording_keeps_what_comes_in() {
     control.seek(32.0);
     run(&mut player, 480);
     // a bar of click before
-    control.record(16.0);
+    control.record(16.0, true);
     assert!(control.recording());
     let bar = (48000.0 * 60.0 / 124.0 * 4.0) as usize;
     run(&mut player, bar / 480 * 480);
@@ -672,4 +677,141 @@ fn keys_play_by_hand() {
     control.key("syn", 67, 0.0);
     play(&mut player, 24000);
     assert!(peak(&play(&mut player, 4800)) < 1e-3, "it hangs");
+}
+
+/// What is played over the song falls where it was played, also around the loop.
+#[test]
+fn what_is_played_by_hand_becomes_notes() {
+    let mut p = project(serde_json::json!([
+        {"op": "tempo", "bpm": 120},
+        {"op": "add", "kind": "synth", "id": "syn"},
+        {"op": "add", "kind": "channel", "id": "syn_ch"},
+        {"op": "connect", "from": "syn.out", "to": "syn_ch.in"},
+        {"op": "loop", "on": true, "start": 0, "end": 16}
+    ]));
+    let (mut control, mut player) = live::pair(&p, &Takes::new(), 48000.0);
+    let mut midi = control.open_keyboard().unwrap();
+    control.aim(Some("syn"));
+    control.record(0.0, false);
+    // a step is 6000 samples: on the panel at 2, on the MIDI keyboard at 14, held around the end
+    play(&mut player, 12000);
+    control.key("syn", 60, 0.7);
+    play(&mut player, 6000);
+    control.key("syn", 60, 0.0);
+    play(&mut player, 66000);
+    midi.push([0x90, 64, 127]).unwrap();
+    play(&mut player, 6000);
+    // the pedal keeps it after the key goes up
+    midi.push([0xb0, 64, 127]).unwrap();
+    midi.push([0x80, 64, 0]).unwrap();
+    play(&mut player, 12000);
+    midi.push([0xb0, 64, 0]).unwrap();
+    play(&mut player, 960);
+    assert!(control.step() < 2.0, "the loop turns");
+    control.stop();
+    play(&mut player, 480);
+    let played = control.performed();
+    assert!(control.recorded().is_some());
+    assert_eq!(played.len(), 2, "{played:?}");
+    let late = 128.0 / 6000.0;
+    for ((id, n), (start, len, pitch)) in played.iter().zip([(2.0, 1.0, 60), (14.0, 3.0, 64)]) {
+        assert!(id == "syn" && n.pitch == pitch && (n.start - start).abs() < late && (n.len - len).abs() < late, "{n:?}");
+    }
+    let mut made = Default::default();
+    for (id, n) in &played {
+        let ops = p.ops_to_play(id, std::slice::from_ref(n), &mut made);
+        p.apply(&ops).unwrap();
+    }
+    let clips = &p.module("syn").unwrap().clips;
+    assert_eq!((clips.len(), clips[0].start, clips[0].len), (1, 0.0, 16.0));
+    p.apply(&p.ops_to_quantize("syn", 1, 1.0)).unwrap();
+    let Content::Notes(notes) = &p.module("syn").unwrap().clips[0].content else { panic!() };
+    assert_eq!(notes.iter().map(|n| n.step).collect::<Vec<_>>(), [2.0, 14.0]);
+}
+
+#[test]
+fn takes_keep_every_bit_and_change_rate_cleanly() {
+    let x: Vec<f32> = (0..44100).map(|i| 1.7 * (i as f32 * 0.3).sin()).collect();
+    let mut data = Vec::new();
+    prodigee_core::wav::write(&mut data, 44100, &x, &x, prodigee_core::wav::Format::Float).unwrap();
+    assert_eq!(prodigee_core::wav::read(&data).unwrap().left, x, "also over 0 dB");
+    // at another rate: the same tone, and nothing else over -90 dB
+    for (sr, to, freq) in [(44100.0, 48000.0, 9000.0), (96000.0, 48000.0, 9000.0), (96000.0, 48000.0, 30000.0)] {
+        let x: Vec<f32> = (0..sr as usize).map(|i| (std::f64::consts::TAU * freq * i as f64 / sr as f64).sin() as f32).collect();
+        let take = Take::at_rate(&Arc::new(Take::new(sr, x.clone(), x)), to);
+        assert!(take.left.len().abs_diff(to as usize) <= 1);
+        let wrong = (2000..46000).map(|i| {
+            let want = if freq < 24000.0 { (std::f64::consts::TAU * freq * i as f64 / to as f64).sin() as f32 } else { 0.0 };
+            (take.left[i] - want).abs()
+        }).fold(0f32, f32::max);
+        assert!(20.0 * wrong.log10() < -80.0, "{sr} to {to}: {} dB", 20.0 * wrong.log10());
+    }
+}
+
+#[test]
+fn effects_go_in_and_out_of_a_track() {
+    let mut p = demo::project();
+    let before = p.cable_to("bass_ch", "in").unwrap().from.clone();
+    p.apply(&p.ops_to_insert("tape", "bass")).unwrap();
+    assert_eq!(p.cable_to("bass_ch", "in").unwrap().from.module, "tape1");
+    assert_eq!(p.cable_to("tape1", "in").unwrap().from, before);
+    p.apply(&p.ops_to_insert("comp", "bass")).unwrap();
+    assert_eq!(p.cable_to("comp1", "in").unwrap().from.module, "tape1", "the last one goes at the end");
+    p.apply(&p.ops_to_remove("tape1")).unwrap();
+    assert_eq!(p.cable_to("comp1", "in").unwrap().from, before);
+    p.apply(&p.ops_to_remove("comp1")).unwrap();
+    assert_eq!(p.cable_to("bass_ch", "in").unwrap().from, before);
+    assert!(p.module("bass_ch").is_some());
+    assert!(p.ops_to_insert("synth", "bass").is_empty() && p.ops_to_insert("comp", "hall").is_empty());
+}
+
+/// An effect in a send, and others in the channels: all sound at once.
+#[test]
+fn everything_arrives_together_also_from_the_sends() {
+    let mut p = project(serde_json::json!([
+        {"op": "tempo", "bpm": 120},
+        {"op": "add", "kind": "audio", "id": "a"}, {"op": "add", "kind": "audio", "id": "b"},
+        {"op": "clip", "id": "a", "clip": 1, "start": 0, "len": 8, "audio": {"take": "t"}},
+        {"op": "clip", "id": "b", "clip": 1, "start": 0, "len": 8, "audio": {"take": "t"}},
+        {"op": "add", "kind": "channel", "id": "a_ch", "params": {"send1": 0}}, {"op": "add", "kind": "channel", "id": "b_ch"},
+        {"op": "add", "kind": "tape", "id": "slow", "params": {"mix": 0}},
+        {"op": "add", "kind": "limiter", "id": "par", "params": {}},
+        {"op": "connect", "from": "a.out", "to": "slow.in"}, {"op": "connect", "from": "slow.out", "to": "a_ch.in"},
+        {"op": "connect", "from": "b.out", "to": "b_ch.in"},
+        {"op": "connect", "from": "out.send1", "to": "par.in"}, {"op": "connect", "from": "par.out", "to": "out.return1"}
+    ]));
+    let mut click = vec![0.0; 24000];
+    click[6000] = 0.2;
+    let takes: Takes = [("t".to_string(), Arc::new(Take::new(48000.0, click.clone(), click)))].into();
+    let [l, _] = sound(&p, &takes, 8.0, "out");
+    // three times the same, in the same sample, with only the ripple of a filter around
+    let top = l.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)).unwrap();
+    assert_eq!(top.0, 6000, "{top:?}");
+    assert!((top.1 - 0.6).abs() < 0.05, "{top:?}");
+    assert!(l[..5940].iter().chain(&l[6060..]).all(|x| x.abs() < 1e-3));
+    p.apply(&p.ops_to_remove("par")).unwrap();
+    assert!((peak(&sound(&p, &takes, 8.0, "out")[0]) - 0.4).abs() < 0.01);
+}
+
+/// Effects over the whole mix, with others that are late in a channel and in a send.
+#[test]
+fn the_master_takes_inserts() {
+    let mut p = demo::project();
+    let plain = sound(&p, &Takes::new(), 32.0, "out");
+    // what goes through the insert goes through nothing: all is the same, and in time
+    p.apply(&p.ops_to_insert("tape", "out")).unwrap();
+    p.apply(&ops(serde_json::json!([{"op": "set", "id": "tape1", "params": {"mix": 0}}]))).unwrap();
+    p.apply(&p.ops_to_insert("comp", "bass")).unwrap();
+    p.apply(&ops(serde_json::json!([{"op": "set", "id": "comp1", "params": {"mix": 0}}]))).unwrap();
+    assert_eq!(p.cable_to("tape1", "in").unwrap().from.to_string(), "out.insert_send");
+    let with = sound(&p, &Takes::new(), 32.0, "out");
+    let far = plain[0].iter().zip(&with[0]).skip(200).map(|(a, b)| (a - b).abs()).fold(0f32, f32::max);
+    assert!(far < 2e-3, "{far}");
+    p.apply(&p.ops_to_insert("limiter", "out")).unwrap();
+    assert_eq!(p.cable_to("limiter1", "in").unwrap().from.module, "tape1");
+    p.apply(&p.ops_to_remove("limiter1")).unwrap();
+    p.apply(&p.ops_to_remove("tape1")).unwrap();
+    p.apply(&p.ops_to_remove("comp1")).unwrap();
+    let after = sound(&p, &Takes::new(), 32.0, "out");
+    assert!(plain[0].iter().zip(&after[0]).skip(200).all(|(a, b)| (a - b).abs() < 2e-3), "the cable from the master to itself is not left");
 }

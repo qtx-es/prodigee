@@ -26,6 +26,7 @@ pub static SPEC: Spec = Spec {
     buses: 0,
     presets: &[],
     sampler: false,
+    latency: 0,
     build: |_| Box::new(Eq::default()),
 };
 
@@ -36,7 +37,8 @@ impl Processor for Eq {
     fn process(&mut self, cx: &Context, p: &[f32], inputs: &Inputs, out: &mut [Signal]) {
         let g = |i: P| p[i as usize];
         let bands = [
-            Biquad::highpass(g(P::low_cut), 0.707, cx.sr),
+            // at its minimum it is not there, nor what it turns the phase
+            if g(P::low_cut) > 10.1 { Biquad::highpass(g(P::low_cut), 0.707, cx.sr) } else { Biquad::default() },
             Biquad::shelf(1.0, g(P::low_freq), g(P::low), cx.sr),
             Biquad::peak(g(P::mid_freq), g(P::mid_q), g(P::mid), cx.sr),
             Biquad::shelf(-1.0, g(P::high_freq), g(P::high), cx.sr),

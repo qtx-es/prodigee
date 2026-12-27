@@ -1,6 +1,7 @@
 //! The bridge between the panel and the audio thread, without locks.
 
-use crate::engine::{BLOCK, Engine, Frame, Garbage, Message, Meter, Plan};
+use crate::engine::{BLOCK, Engine, Frame, Garbage, Hit, Message, Meter, OVER, Plan};
+use crate::perform::{Performer, Played};
 use crate::modules::audio::choose;
 use crate::project::Project;
 use crate::take::{Take, Takes};
@@ -19,14 +20,20 @@ pub struct Shared {
     pub output_delay: AtomicU32,
     pub input_delay: AtomicU32,
     backlog: AtomicU32,
+    /// Seconds that the effects hold the song.
+    latency: AtomicU32,
+    /// The loudest that comes in.
+    heard: AtomicU32,
 }
 
 struct Recording {
     /// Where the song was, in steps.
     start: f32,
-    writer: JoinHandle<Vec<Frame>>,
+    /// If there is a track of audio that wants it.
+    writer: Option<JoinHandle<Vec<Frame>>>,
     /// What there is so far, to draw it.
     peaks: Arc<Mutex<Vec<f32>>>,
+    keys: Performer,
     delay: f32,
     /// To end without waiting for the engine.
     stop: Arc<AtomicBool>,
@@ -64,6 +71,12 @@ pub struct Controller {
     pub shared: Arc<Shared>,
     pub sr: f32,
     playing: bool,
+    hits: Consumer<Hit>,
+    /// The modules that were played by hand: a tag is a place here.
+    tags: Vec<String>,
+    aim: Option<String>,
+    /// The notes that were played, until somebody takes them.
+    performed: Vec<(String, Played)>,
     recording: Option<Recording>,
     /// The recording is over, but its last sound is still on its way.
     ending: bool,
@@ -80,6 +93,7 @@ pub struct Player {
 pub fn pair(project: &Project, takes: &Takes, sr: f32) -> (Controller, Player) {
     let (messages, messages_out) = RingBuffer::new(4096);
     let (garbage_in, garbage) = RingBuffer::new(32);
+    let (hits_in, hits) = RingBuffer::new(1024);
     let mut meters = HashMap::new();
     let plan = plan(project, takes, sr, &mut meters);
     let shared = Arc::new(Shared::default());
@@ -92,11 +106,17 @@ pub fn pair(project: &Project, takes: &Takes, sr: f32) -> (Controller, Player) {
         shared: shared.clone(),
         sr,
         playing: false,
+        hits,
+        tags: Vec::new(),
+        aim: None,
+        performed: Vec::new(),
         recording: None,
         ending: false,
         click: false,
     };
-    (controller, Player { engine: Engine::new(plan, sr), messages: messages_out, garbage: garbage_in, shared })
+    let mut engine = Engine::new(plan, sr);
+    engine.hits = Some(hits_in);
+    (controller, Player { engine, messages: messages_out, garbage: garbage_in, shared })
 }
 
 fn plan(project: &Project, takes: &Takes, sr: f32, meters: &mut HashMap<String, Meter>) -> Box<Plan> {
@@ -201,19 +221,22 @@ impl Controller {
     }
 
     /// `count_in`: steps of click before starting, if the song is stopped.
-    pub fn record(&mut self, count_in: f32) {
+    /// `audio`: also what comes in. Without it the loop goes on turning, to
+    /// play over what was played before.
+    pub fn record(&mut self, count_in: f32, audio: bool) {
         if self.recording.is_some() {
             return;
         }
-        let (sink, source) = RingBuffer::new(self.sr as usize * 10);
+        let (sink, source) = if audio { RingBuffer::new(self.sr as usize * 10) } else { RingBuffer::new(1) };
+        self.hear_hits();
         let start = self.step();
         let wait = if self.playing { 0.0 } else { count_in as f64 };
-        if self.send(Message::Record { sink, wait }) {
+        if self.send(Message::Record { sink: audio.then_some(sink), wait }) {
             self.playing = true;
             let peaks = Arc::new(Mutex::new(Vec::new()));
             let stop = Arc::new(AtomicBool::new(false));
-            let writer = write_down(source, peaks.clone(), stop.clone());
-            self.recording = Some(Recording { start, writer, peaks, delay: 0.0, stop });
+            let writer = audio.then(|| write_down(source, peaks.clone(), stop.clone()));
+            self.recording = Some(Recording { start, writer, peaks, keys: Performer::default(), delay: 0.0, stop });
         }
     }
 
@@ -221,6 +244,59 @@ impl Controller {
         if self.recording() && self.send(Message::PunchOut) {
             self.ending = true;
         }
+    }
+
+    /// The notes that were played by hand while recording, each one when its key
+    /// goes up, with the module that they are for.
+    pub fn performed(&mut self) -> Vec<(String, Played)> {
+        self.hear_hits();
+        std::mem::take(&mut self.performed)
+    }
+
+    fn hear_hits(&mut self) {
+        let get = |x: &AtomicU32| f32::from_bits(x.load(Relaxed));
+        // who plays follows what comes out of the speakers
+        let delay = (get(&self.shared.output_delay) + get(&self.shared.latency)).clamp(0.0, 0.5) * self.sent.tempo / 15.0;
+        while let Ok(hit) = self.hits.pop() {
+            let Some(recording) = &mut self.recording else { continue };
+            let looping = Some(self.sent.looping).filter(|l| l.on && recording.writer.is_none() && recording.start < l.end);
+            for (tag, played) in recording.keys.hear(hit, recording.start, delay, looping) {
+                if let Some(id) = self.tags.get(tag as usize) {
+                    self.performed.push((id.clone(), played));
+                }
+            }
+        }
+    }
+
+    fn tag(&mut self, module: &str) -> u16 {
+        let at = self.tags.iter().position(|t| t == module).unwrap_or_else(|| {
+            self.tags.push(module.into());
+            self.tags.len() - 1
+        });
+        at.min(OVER as usize - 1) as u16
+    }
+
+    /// Which module the MIDI keyboard plays. To be called on every frame.
+    pub fn aim(&mut self, module: Option<&str>) {
+        if self.aim.as_deref() == module {
+            return;
+        }
+        let to = module.and_then(|m| Some((*self.places.get(m)?, self.tag(m))));
+        if self.send(Message::Aim(to)) {
+            // one that the engine does not know yet is tried again
+            self.aim = to.and(module).map(Into::into);
+        }
+    }
+
+    /// Returns where to leave the messages of the MIDI keyboard.
+    pub fn open_keyboard(&mut self) -> Option<Producer<[u8; 3]>> {
+        let (producer, consumer) = RingBuffer::new(1024);
+        self.send(Message::Keyboard(Some(consumer))).then_some(producer)
+    }
+
+    /// From 0 to 1, how loud is what comes in.
+    pub fn heard(&self) -> f32 {
+        f32::from_bits(self.shared.heard.load(Relaxed))
     }
 
     pub fn recording(&self) -> bool {
@@ -236,17 +312,18 @@ impl Controller {
     /// The recording, once it is complete.
     pub fn recorded(&mut self) -> Option<Recorded> {
         while self.garbage.pop().is_ok() {}
+        self.hear_hits();
         let recording = self.recording.as_mut()?;
         if !self.ending {
             let get = |x: &AtomicU32| f32::from_bits(x.load(Relaxed));
-            recording.delay = get(&self.shared.output_delay) + get(&self.shared.input_delay) + get(&self.shared.backlog);
+            recording.delay = get(&self.shared.output_delay) + get(&self.shared.input_delay) + get(&self.shared.backlog) + get(&self.shared.latency);
         }
-        if !recording.writer.is_finished() {
+        if !recording.keys.over || recording.writer.as_ref().is_some_and(|w| !w.is_finished()) {
             return None;
         }
         self.ending = false;
         let r = self.recording.take()?;
-        let frames = r.writer.join().unwrap_or_default();
+        let frames = r.writer.and_then(|w| w.join().ok()).unwrap_or_default();
         Some(Recorded { start: r.start, delay: r.delay.clamp(0.0, 1.0), sr: self.sr, frames })
     }
 
@@ -255,7 +332,7 @@ impl Controller {
     pub fn cut(&mut self) -> Option<Recorded> {
         let recording = self.recording.take()?;
         recording.stop.store(true, Relaxed);
-        let frames = recording.writer.join().unwrap_or_default();
+        let frames = recording.writer.and_then(|w| w.join().ok()).unwrap_or_default();
         Some(Recorded { start: recording.start, delay: recording.delay.clamp(0.0, 1.0), sr: self.sr, frames })
     }
 
@@ -288,7 +365,8 @@ impl Controller {
     /// Presses a key of a module, or lets it go with a velocity of 0.
     pub fn key(&mut self, module: &str, pitch: u8, vel: f32) {
         if let Some(&node) = self.places.get(module) {
-            self.send(Message::Key { node, pitch, vel });
+            let tag = self.tag(module);
+            self.send(Message::Key { node, tag, pitch, vel });
         }
     }
 
@@ -299,6 +377,11 @@ impl Controller {
 
     pub fn level(&self, module: &str) -> f32 {
         self.meters.get(module).map_or(0.0, |m| m.peak())
+    }
+
+    /// What it gave in the last moments, to draw its spectrum.
+    pub fn sound(&self, module: &str) -> Vec<f32> {
+        self.meters.get(module).map_or(Vec::new(), |m| m.sound())
     }
 
     /// Decibels that its compressor and its gate are taking away.
@@ -322,6 +405,8 @@ impl Player {
                 }
             }
             shared.step.store((engine.step as f32).to_bits(), Relaxed);
+            shared.latency.store((engine.latency() as f32 / sr).to_bits(), Relaxed);
+            shared.heard.store(engine.heard.to_bits(), Relaxed);
             shared.backlog.store((engine.backlog().saturating_sub(BLOCK) as f32 / sr).to_bits(), Relaxed);
         });
     }

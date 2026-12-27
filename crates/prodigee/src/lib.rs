@@ -1,8 +1,10 @@
 pub mod app;
 mod audio;
 mod chat;
+mod curve;
 mod desk;
 mod grid;
+mod midi;
 mod piano;
 mod rack;
 mod sequencer;

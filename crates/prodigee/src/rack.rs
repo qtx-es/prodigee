@@ -1,6 +1,7 @@
 //! The rack: knobs on the front, cables on the back. Everything is drawn from
 //! the catalog, so a new module needs nothing here.
 
+use crate::curve;
 use crate::widgets::*;
 use eframe::egui::epaint::CubicBezierShape;
 use eframe::egui::*;
@@ -24,6 +25,8 @@ pub enum Action {
     /// Joins the previous one until the mouse is released.
     Drag(String, Vec<Op>),
     Preview(String, u8),
+    /// Turn what a module plays into audio.
+    Bounce(String),
     /// Choose a WAV for a sampler, or this one that was dropped on it.
     Sample(String, Option<std::path::PathBuf>),
 }
@@ -55,7 +58,8 @@ fn layout(spec: &Spec) -> (Vec<Group>, f32) {
     if ranges.len() >= 6 && wide >= CELL.x {
         let tall = ranges.iter().map(|r| r.len()).max().unwrap_or(0) as f32 * CELL.y + GROUP_HEAD;
         let groups = ranges.into_iter().enumerate().map(|(i, params)| Group { params, rect: Rect::from_min_size(pos2(i as f32 * wide, 0.0), vec2(wide - 4.0, tall)) });
-        return (groups.collect(), tall);
+        let above = curve::height(spec);
+        return (groups.map(|g| Group { rect: g.rect.translate(vec2(0.0, above)), ..g }).collect(), tall + above);
     }
     let (mut x, mut y) = (0.0, 0.0);
     let tall = CELL.y + GROUP_HEAD;
@@ -114,7 +118,7 @@ impl Rack {
                 if self.back {
                     jacks_of(ui, face, module, &mut jacks);
                 } else {
-                    self.front(ui, face, module, &mut actions);
+                    self.front(ui, face, module, controller, &mut actions);
                 }
             }
             if self.back {
@@ -155,6 +159,11 @@ impl Rack {
         }
         if spec.outputs.first().is_none_or(|p| p.signal != SignalKind::Cv) {
             meter(ui, Rect::from_center_size(head.right_center() - vec2(150.0, 0.0), vec2(120.0, 7.0)), controller.level(id));
+            // what a compressor is taking away
+            let down = controller.reduction(id);
+            if down > 0.1 {
+                text(ui, head.right_center() - vec2(216.0, 0.0), Align2::RIGHT_CENTER, format!("−{down:.1} dB"), 10.0, LIT);
+            }
         }
         let button = |n: f32, icon: &[[f32; 2]], name: &str, enabled: bool| {
             let rect = Rect::from_center_size(head.right_center() - vec2(14.0 + n * 22.0, 0.0), Vec2::splat(18.0));
@@ -177,10 +186,14 @@ impl Rack {
         face.shrink(GAP)
     }
 
-    fn front(&self, ui: &mut Ui, face: Rect, module: &Module, actions: &mut Vec<Action>) {
+    fn front(&self, ui: &mut Ui, face: Rect, module: &Module, controller: &Controller, actions: &mut Vec<Action>) {
         let spec = module.spec();
         if spec.place == Place::Desk {
             return;
+        }
+        let above = curve::height(spec);
+        if above > 0.0 {
+            curve::show(ui, face.with_max_y(face.top() + above - GAP), module, controller, actions);
         }
         let (groups, _) = layout(spec);
         for group in groups {

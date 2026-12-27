@@ -1,19 +1,22 @@
-use crate::audio::{self, Audio};
+use crate::audio::{self, Audio, Choice};
 use crate::chat::Chat;
 use crate::desk::Desk;
+use crate::midi::Midi;
 use crate::piano::{self, Piano};
 use crate::rack::{Action, Rack};
 use crate::sequencer::{Ask, Sequencer};
 use crate::widgets::*;
 use eframe::egui::*;
 use prodigee_ai::Assistant;
-use prodigee_core::catalog::{CATALOG, Track};
+use prodigee_core::catalog::{CATALOG, Spec, Track};
 use prodigee_core::document::Document;
 use prodigee_core::ops::{Op, Value};
 use prodigee_core::live::Recorded;
 use prodigee_core::project::{OUT, Project, Sound};
 use prodigee_core::take::{Take, Takes};
 use prodigee_core::{analysis, file, wav};
+use prodigee_core::perform::{Played, quantize};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::{Receiver, channel};
@@ -27,8 +30,18 @@ pub struct App {
     desk: Desk,
     sequencer: Sequencer,
     piano: Piano,
+    midi: Midi,
+    /// The outputs and the inputs that there are, since the menu was opened.
+    devices: [Vec<String>; 2],
+    /// Notes that were played and are not in their clips yet, and the clip that
+    /// this recording made in each track.
+    played: Vec<(String, Played)>,
+    made: HashMap<String, u32>,
+    bounce: Option<Receiver<(String, Take)>>,
     /// In the middle, the desk or the rack.
     mixing: bool,
+    /// The effects that are added go to the whole mix.
+    to_master: bool,
     /// Below, the sequencer.
     arranging: bool,
     /// A bar of click before recording.
@@ -47,9 +60,23 @@ pub fn export(project: &Project, takes: &Takes, path: &Path, bars: Option<f32>) 
         return Err("the song is empty".into());
     }
     let render = analysis::render(project, takes, 48000.0, 0.0, steps, 2.5, &[OUT]);
-    let [l, r] = &render.tracks[OUT];
+    write(&render.tracks[OUT], path, wav::Format::Bits24)
+}
+
+fn write([l, r]: &[Vec<f32>; 2], path: &Path, format: wav::Format) -> Result<(), String> {
     let mut data = Vec::new();
-    wav::write(&mut data, 48000, l, r).and_then(|()| std::fs::write(path, data)).map_err(|e| format!("{}: {e}", path.display()))
+    wav::write(&mut data, 48000, l, r, format).and_then(|()| std::fs::write(path, data)).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Each channel of the desk in its own file, to mix them in another place: all
+/// start at the same time.
+pub fn export_stems(project: &Project, takes: &Takes, folder: &Path) -> Result<(), String> {
+    let channels: Vec<&str> = project.modules.iter().filter(|m| m.kind == "channel").map(|m| m.id.as_str()).collect();
+    if channels.is_empty() || project.end() <= 0.0 {
+        return Err("the song is empty".into());
+    }
+    let render = analysis::render(project, takes, 48000.0, 0.0, project.end(), 2.5, &channels);
+    render.tracks.iter().try_for_each(|(id, track)| write(track, &folder.join(format!("{id}.wav")), wav::Format::Float))
 }
 
 pub fn load(path: &Path) -> Result<(Project, Takes), String> {
@@ -92,7 +119,9 @@ impl App {
             style.visuals.selection.bg_fill = shade(LIT, 0.55);
         });
         let project = disarmed(project);
-        let audio = audio::start(&project, &takes);
+        let mut audio = audio::start(&project, &takes, &Choice::default());
+        let mut midi = Midi::default();
+        midi.attach(&mut audio.controller);
         App {
             notice: audio.problem.clone(),
             audio,
@@ -102,7 +131,13 @@ impl App {
             desk: Desk::default(),
             sequencer: Sequencer::default(),
             piano: Piano::default(),
+            midi,
+            devices: Default::default(),
+            played: Vec::new(),
+            made: HashMap::new(),
+            bounce: None,
             mixing: false,
+            to_master: false,
             arranging: true,
             count_in: true,
             chat,
@@ -170,12 +205,14 @@ impl App {
         }
     }
 
-    fn export(&mut self, ctx: &Context) {
-        let Some(path) = rfd::FileDialog::new().add_filter("WAV", &["wav"]).set_file_name("song.wav").save_file() else { return };
+    fn export(&mut self, ctx: &Context, stems: bool) {
+        let dialog = rfd::FileDialog::new();
+        let path = if stems { dialog.pick_folder() } else { dialog.add_filter("WAV", &["wav"]).set_file_name("song.wav").save_file() };
+        let Some(path) = path else { return };
         let (sender, receiver) = channel();
         let (project, takes, ctx) = (self.project().clone(), self.document.takes().clone(), ctx.clone());
         std::thread::spawn(move || {
-            let _ = sender.send(export(&project, &takes, &path, None));
+            let _ = sender.send(if stems { export_stems(&project, &takes, &path) } else { export(&project, &takes, &path, None) });
             ctx.request_repaint();
         });
         self.export = Some(receiver);
@@ -254,11 +291,63 @@ impl App {
         }
     }
 
+    /// What a module gives by itself, before the desk, to a new audio track.
+    fn bounce(&mut self, ctx: &Context, id: &str) {
+        let (sender, receiver) = channel();
+        let (project, takes, ctx, id, sr) = (self.project().clone(), self.document.takes().clone(), ctx.clone(), id.to_string(), self.audio.controller.sr);
+        self.notice = Some(format!("Turning {id} into audio…"));
+        std::thread::spawn(move || {
+            let mut render = analysis::render(&project, &takes, sr, 0.0, project.end(), 2.5, &[&id]);
+            if let Some([l, r]) = render.tracks.remove(&id) {
+                let _ = sender.send((id, Take::new(sr, l, r)));
+            }
+            ctx.request_repaint();
+        });
+        self.bounce = Some(receiver);
+    }
+
+    fn keep_bounce(&mut self, id: &str, take: Take) {
+        let mut ops = self.project().ops_to_add("audio");
+        ops.push(Op::Move { id: OUT.into(), index: usize::MAX });
+        let Some(Op::Add { id: track, .. }) = ops.first().cloned() else { return };
+        let len = take.seconds() * self.project().tempo / 15.0;
+        let sound = Sound { take: self.document.add_take(take), offset: 0.0, gain: 0.0 };
+        ops.push(Op::Clip { id: track.clone(), clip: 1, start: Some(0.0), len: Some(len), cycle: None, notes: None, audio: Some(sound) });
+        self.edit(&format!("Turn {id} into audio"), &ops);
+        self.notice = Some(format!("{id} is now also in {track}: mute one of them"));
+    }
+
+    /// Puts in the clips the notes that the song has already left behind: before,
+    /// it would play them again over the finger.
+    fn write_played(&mut self) {
+        let recording = self.audio.controller.recording();
+        self.played.extend(self.audio.controller.performed());
+        let (step, grid) = (self.audio.controller.step(), self.piano.grid());
+        let mut ready = Vec::new();
+        self.played.retain(|(id, p)| {
+            let p = Played { start: quantize(p.start, grid), ..*p };
+            let past = !recording || step > p.start + 0.5 || step < p.start - 4.0;
+            if past {
+                ready.push((id.clone(), p));
+            }
+            !past
+        });
+        for (id, p) in ready {
+            let ops = self.document.project().ops_to_play(&id, &[p], &mut self.made);
+            if let Err(e) = self.document.drag("Record notes", &ops) {
+                self.notice = Some(e);
+            }
+        }
+    }
+
     fn armed(&self) -> Vec<String> {
         self.project().modules.iter().filter(|m| m.kind == "audio" && on(self.project(), &m.id, "rec")).map(|m| m.id.clone()).collect()
     }
 
     fn keep(&mut self, recorded: &Recorded) {
+        if recorded.seconds() == 0.0 {
+            return;
+        }
         let takes: Vec<_> = self.armed().into_iter().map(|id| {
             let input = self.project().module(&id).and_then(|m| m.params.get("input").copied()).unwrap_or(0.0);
             (id, recorded.take(input))
@@ -277,10 +366,23 @@ impl App {
     fn toggle_record(&mut self) {
         if self.audio.controller.recording() {
             self.audio.controller.punch_out();
-        } else if self.armed().is_empty() {
-            self.notice = Some("To record, turn on the R of an audio track (Add, Audio Track)".into());
         } else {
-            self.audio.controller.record(if self.count_in { 16.0 } else { 0.0 });
+            let audio = !self.armed().is_empty();
+            let track = self.sequencer.track(self.document.project()).map(|m| m.id.clone());
+            if !audio && track.is_none() {
+                self.notice = Some("To record, choose the track of an instrument, or turn on the R of an audio track".into());
+                return;
+            }
+            if !audio && !self.piano.open && self.midi.names.is_empty() {
+                self.piano.toggle(&mut self.audio.controller);
+            }
+            self.notice = Some(match track {
+                Some(track) if !audio => format!("Recording what you play in {track}"),
+                _ => "Recording".into(),
+            });
+            self.document.seal();
+            self.made.clear();
+            self.audio.controller.record(if self.count_in { 16.0 } else { 0.0 }, audio);
         }
     }
 
@@ -289,7 +391,21 @@ impl App {
         self.edit("Loop", &[Op::Loop { on: !l.on, start: l.start, end: l.end }]);
     }
 
+    /// The name of where an effect that is added goes.
+    fn target(&self) -> Option<String> {
+        if self.to_master { Some(OUT.into()) } else { self.sequencer.chosen.clone().filter(|id| self.project().channel_of(id).is_some()) }
+    }
+
     fn add(&mut self, kind: &str) {
+        // an effect goes to the track that is chosen, already plugged in
+        if let Some(track) = self.target() {
+            let ops = self.project().ops_to_insert(kind, &track);
+            if let Some(Op::Add { id, .. }) = ops.first() {
+                self.notice = Some(if track == OUT { format!("{id} is in the master, after its compressor") } else { format!("{id} is in {track}, before the desk") });
+                self.edit(&format!("Add {kind} to {track}"), &ops);
+                return;
+            }
+        }
         let mut ops = self.project().ops_to_add(kind);
         // the output likes to be the last one
         ops.push(Op::Move { id: OUT.into(), index: usize::MAX });
@@ -351,6 +467,46 @@ impl App {
         }
     }
 
+    fn audio_menu(&mut self, ui: &mut Ui) {
+        let mut choice = self.audio.choice.clone();
+        for (title, names, chosen) in [("Output", &self.devices[0], &mut choice.output), ("Input", &self.devices[1], &mut choice.input)] {
+            ui.label(RichText::new(title).color(DIM).size(11.0));
+            if ui.selectable_label(chosen.is_none(), "The one of the system").clicked() {
+                *chosen = None;
+            }
+            for name in names {
+                if ui.selectable_label(chosen.as_ref() == Some(name), name).clicked() {
+                    *chosen = Some(name.clone());
+                }
+            }
+            ui.separator();
+        }
+        ui.menu_button(format!("Channels {} and {} of the input", choice.first + 1, choice.first + 2), |ui| {
+            for first in (0..16).step_by(2) {
+                if ui.selectable_label(choice.first == first, format!("{} and {}", first + 1, first + 2)).clicked() {
+                    choice.first = first;
+                }
+            }
+        });
+        ui.separator();
+        ui.label(RichText::new("MIDI keyboards").color(DIM).size(11.0));
+        if self.midi.names.is_empty() {
+            ui.label("none is plugged in");
+        }
+        for name in &self.midi.names {
+            ui.label(name);
+        }
+        if choice != self.audio.choice && !self.audio.controller.recording() {
+            let output = choice.output != self.audio.choice.output;
+            self.audio.choice = choice;
+            if output {
+                self.audio.lost.store(true, Relaxed);
+            } else {
+                self.audio.listen_again();
+            }
+        }
+    }
+
     fn bar(&mut self, ui: &mut Ui) {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().button_padding = vec2(9.0, 5.0);
@@ -372,16 +528,44 @@ impl App {
                     self.import();
                 }
                 if ui.button("Export WAV…").on_hover_text("The whole song").clicked() {
-                    self.export(ui.ctx());
+                    self.export(ui.ctx(), false);
+                }
+                if ui.button("Export the channels…").on_hover_text("Each one in its WAV, to mix them in another place").clicked() {
+                    self.export(ui.ctx(), true);
                 }
             });
-            ui.menu_button("Add", |ui| {
-                for spec in CATALOG.iter().filter(|s| s.kind != "output") {
-                    if ui.button(spec.title).on_hover_text(spec.about).clicked() {
+            // it stays open while where the effects go is chosen
+            let stay = containers::menu::MenuConfig::new().close_behavior(PopupCloseBehavior::CloseOnClickOutside);
+            containers::menu::MenuButton::new("Add").config(stay).ui(ui, |ui| {
+                let effect = |s: &&Spec| s.track == Track::None && s.inputs.iter().any(|p| p.key == "in") && s.outputs.iter().any(|p| p.key == "out");
+                let button = |ui: &mut Ui, spec: &Spec| ui.button(spec.title).on_hover_text(spec.about).clicked();
+                for spec in CATALOG.iter().copied().filter(|s| s.kind != "output" && !effect(s)) {
+                    if button(ui, spec) {
                         self.add(spec.kind);
+                        ui.close();
+                    }
+                }
+                ui.separator();
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Effects to").color(DIM).size(11.0));
+                    let track = self.sequencer.chosen.as_deref().unwrap_or("no track");
+                    for (name, master) in [(track, false), ("the master", true)] {
+                        if ui.selectable_label(self.to_master == master, name).on_hover_text("Choose a track by its name in the sequencer").clicked() {
+                            self.to_master = master;
+                        }
+                    }
+                });
+                for spec in CATALOG.iter().copied().filter(effect) {
+                    if button(ui, spec) {
+                        self.add(spec.kind);
+                        ui.close();
                     }
                 }
             });
+            let menu = ui.menu_button("Audio", |ui| self.audio_menu(ui));
+            if menu.response.clicked() {
+                self.devices = audio::devices();
+            }
             for (name, this, key) in [("Mixer", true, "F5"), ("Rack", false, "F6")] {
                 if ui.add(Button::new(name).selected(self.mixing == this)).on_hover_text(key).clicked() {
                     self.mixing = this;
@@ -403,7 +587,7 @@ impl App {
             }
             let recording = self.audio.controller.recording();
             let record = Button::new(RichText::new("Record").color(if recording { PIT } else { INK })).fill(if recording { Color32::from_rgb(240, 60, 50) } else { Color32::from_rgb(92, 36, 34) });
-            if ui.add(record).on_hover_text("In the audio tracks with their R on (Ctrl Enter)").clicked() {
+            if ui.add(record).on_hover_text("What you play in the chosen track, and what comes in to the audio tracks with their R on (Ctrl Enter)").clicked() {
                 self.toggle_record();
             }
             let looping = self.project().looping.on;
@@ -458,7 +642,10 @@ impl eframe::App for App {
             }
             self.piano.silence(&mut self.audio.controller);
             let cut = self.audio.controller.cut();
-            self.audio = audio::start(self.document.project(), self.document.takes());
+            self.write_played();
+            let choice = self.audio.choice.clone();
+            self.audio = audio::start(self.document.project(), self.document.takes(), &choice);
+            self.midi.attach(&mut self.audio.controller);
             self.audio.controller.seek(step);
             self.audio.controller.set_click(click);
             if playing && cut.is_none() {
@@ -468,6 +655,16 @@ impl eframe::App for App {
             if let Some(recorded) = cut {
                 self.keep(&recorded);
             }
+        }
+        if let Some(news) = self.midi.look() {
+            self.notice = Some(news);
+        }
+        let track = self.sequencer.track(self.document.project()).map(|m| m.id.clone());
+        self.audio.controller.aim(track.as_deref());
+        self.write_played();
+        if let Some(Ok((id, take))) = self.bounce.as_ref().map(|b| b.try_recv()) {
+            self.keep_bounce(&id, take);
+            self.bounce = None;
         }
         if let Some(recorded) = self.audio.controller.recorded() {
             self.keep(&recorded);
@@ -517,10 +714,12 @@ impl eframe::App for App {
                     }
                 }
                 Action::Sample(id, path) => self.sample(&id, path),
+                Action::Bounce(id) => self.bounce(ui.ctx(), &id),
                 Action::Preview(id, pitch) => self.audio.controller.preview(&id, pitch),
             }
         }
-        if ui.input(|i| i.pointer.any_released()) {
+        // what is played in a recording is one step of undo
+        if ui.input(|i| i.pointer.any_released()) && !self.audio.controller.recording() {
             self.document.seal();
         }
         self.audio.controller.sync(self.document.project(), self.document.takes());

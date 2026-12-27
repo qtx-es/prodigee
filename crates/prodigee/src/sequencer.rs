@@ -40,7 +40,7 @@ pub struct Sequencer {
     follow: bool,
     pub selected: Option<(String, u32)>,
     /// The track that was touched last: there the keyboard plays and what is copied goes.
-    chosen: Option<String>,
+    pub chosen: Option<String>,
     copied: Option<Copied>,
     editing: Option<(String, u32)>,
     grab: Option<Grab>,
@@ -323,6 +323,13 @@ impl Sequencer {
                     if r.clicked() {
                         self.chosen = Some(module.id.clone());
                     }
+                    if module.spec().track == Track::Notes {
+                        r.context_menu(|ui| {
+                            if ui.button("Turn it into audio").on_hover_text("What it plays, before the desk, in a new audio track").clicked() {
+                                actions.push(Action::Bounce(module.id.clone()));
+                            }
+                        });
+                    }
                     let chosen = self.chosen.as_ref() == Some(&module.id);
                     name(ui, head, project, module, chosen, controller, actions);
                     let lane = row.with_min_x(lanes.left());
@@ -485,6 +492,15 @@ impl Sequencer {
                 if !audio && ui.button("Edit the notes").clicked() {
                     self.editing = Some((id.clone(), clip.clip));
                 }
+                if !audio {
+                    ui.menu_button("Quantize", |ui| {
+                        for (name, grid) in [("1/4", 4.0), ("1/8", 2.0), ("1/8 triplet", 4.0 / 3.0), ("1/16", 1.0), ("1/32", 0.5)] {
+                            if ui.button(name).clicked() {
+                                actions.push(Action::Edit(format!("Quantize in {id}"), project.ops_to_quantize(id, clip.clip, grid)));
+                            }
+                        }
+                    });
+                }
                 let split = project.ops_to_split(id, clip.clip, controller.step());
                 if ui.add_enabled(!split.is_empty(), Button::new("Split where the song is")).clicked() {
                     actions.push(Action::Edit(format!("Split a clip of {id}"), split));
@@ -528,7 +544,9 @@ fn name(ui: &mut Ui, rect: Rect, project: &Project, module: &Module, chosen: boo
     ui.painter().rect_filled(rect, 2.0, Color32::from_gray(if chosen { 66 } else { 44 }));
     ui.painter().rect_filled(rect.with_max_x(rect.left() + 5.0), 2.0, Color32::from_rgb(r, g, b));
     ui.painter().with_clip_rect(rect.with_max_x(rect.right() - 4.0)).text(rect.min + vec2(12.0, 4.0), Align2::LEFT_TOP, &module.id, FontId::proportional(13.0), INK);
-    meter(ui, Rect::from_min_size(rect.min + vec2(12.0, rect.height() - 11.0), vec2(70.0, 5.0)), controller.level(&module.id));
+    // while it waits to record, what matters is what comes in
+    let armed = module.spec().param("rec").is_some_and(|p| module.get(p) > 0.5);
+    meter(ui, Rect::from_min_size(rect.min + vec2(12.0, rect.height() - 11.0), vec2(70.0, 5.0)), if armed { controller.heard() } else { controller.level(&module.id) });
     let mut x = rect.right() - 4.0;
     let mut switch = |ui: &mut Ui, of: &Module, key: &str, letter: &str, color: Color32| {
         let Some(p) = of.spec().param(key) else { return };

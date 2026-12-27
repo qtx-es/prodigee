@@ -1,25 +1,50 @@
+use crate::dsp::Noise;
 use crate::take::Take;
 use std::io::{self, Write};
 
-/// Stereo, 24 bits.
-pub fn write(out: &mut impl Write, sr: u32, left: &[f32], right: &[f32]) -> io::Result<()> {
-    let size = left.len() as u32 * 6;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Format {
+    /// Whole numbers, with the noise that hides their steps.
+    Bits16,
+    Bits24,
+    /// As it is inside, also over 0 dB.
+    Float,
+}
+
+/// Stereo.
+pub fn write(out: &mut impl Write, sr: u32, left: &[f32], right: &[f32], format: Format) -> io::Result<()> {
+    let bytes = match format {
+        Format::Bits16 => 2,
+        Format::Bits24 => 3,
+        Format::Float => 4,
+    };
+    let frame = bytes * 2;
+    let size = u32::try_from(left.len() as u64 * frame as u64).map_err(|_| io::Error::other("it does not fit in a WAV"))?;
     out.write_all(b"RIFF")?;
     out.write_all(&(36 + size).to_le_bytes())?;
     out.write_all(b"WAVEfmt ")?;
     out.write_all(&16u32.to_le_bytes())?;
-    out.write_all(&1u16.to_le_bytes())?;
+    out.write_all(&(if format == Format::Float { 3u16 } else { 1 }).to_le_bytes())?;
     out.write_all(&2u16.to_le_bytes())?;
     out.write_all(&sr.to_le_bytes())?;
-    out.write_all(&(sr * 6).to_le_bytes())?;
-    out.write_all(&6u16.to_le_bytes())?;
-    out.write_all(&24u16.to_le_bytes())?;
+    out.write_all(&(sr * frame).to_le_bytes())?;
+    out.write_all(&(frame as u16).to_le_bytes())?;
+    out.write_all(&(bytes as u16 * 8).to_le_bytes())?;
     out.write_all(b"data")?;
     out.write_all(&size.to_le_bytes())?;
+    let mut noise = Noise::new(0x5eed);
+    let mut whole = |x: f32, top: f64| {
+        let dither = (noise.tick() + noise.tick()) as f64 * 0.5;
+        // silence stays silent
+        if x == 0.0 { 0 } else { (x as f64 * top + dither).round().clamp(-top, top) as i32 }
+    };
     for (l, r) in left.iter().zip(right) {
-        for x in [l, r] {
-            let x = (x.clamp(-1.0, 1.0) * 8_388_607.0) as i32;
-            out.write_all(&x.to_le_bytes()[..3])?;
+        for x in [*l, *r] {
+            match format {
+                Format::Bits16 => out.write_all(&(whole(x, 32_767.0) as i16).to_le_bytes())?,
+                Format::Bits24 => out.write_all(&whole(x, 8_388_607.0).to_le_bytes()[..3])?,
+                Format::Float => out.write_all(&x.to_le_bytes())?,
+            }
         }
     }
     Ok(())

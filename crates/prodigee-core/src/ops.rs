@@ -249,9 +249,48 @@ impl Project {
         ops
     }
 
-    /// Takes with it its channel, if nothing else uses it.
+    /// Adds an effect at the end of what a track goes through, just before its
+    /// channel. With `out`, at the end of the insert of the master. Nothing if it
+    /// is not an effect or the track has no channel.
+    pub fn ops_to_insert(&self, kind: &str, track: &str) -> Vec<Op> {
+        let effect = |s: &catalog::Spec| {
+            let first = |ports: &[catalog::Port], key| ports.iter().any(|p| p.key == key && p.signal == catalog::SignalKind::Audio);
+            s.track == Track::None && s.place == catalog::Place::Rack && first(s.inputs, "in") && first(s.outputs, "out")
+        };
+        if !catalog::spec(kind).is_some_and(effect) {
+            return Vec::new();
+        }
+        let cable = if track == OUT {
+            let to = PortRef::new(OUT, "insert_return");
+            Some(self.cable_to(OUT, "insert_return").cloned().unwrap_or(Cable { from: PortRef::new(OUT, "insert_send"), to }))
+        } else {
+            self.channel_of(track).and_then(|c| self.cable_to(&c.id, "in")).cloned()
+        };
+        let Some(cable) = cable else { return Vec::new() };
+        let mut ops = self.ops_to_add(kind);
+        let Some(Op::Add { id, .. }) = ops.first() else { return Vec::new() };
+        let id = id.clone();
+        ops.push(Op::connect(cable.from.clone(), PortRef::new(&id, "in")));
+        ops.push(Op::connect(PortRef::new(&id, "out"), cable.to.clone()));
+        if let Some(at) = self.modules.iter().position(|m| m.id == cable.from.module) {
+            // those of the master, over it
+            ops.push(Op::Move { id, index: if cable.from.module == OUT { at } else { at + 1 } });
+        }
+        ops
+    }
+
+    /// Takes with it its channel, if nothing else uses it. When it is an effect,
+    /// what came in goes on to where it went.
     pub fn ops_to_remove(&self, id: &str) -> Vec<Op> {
         let mut ops = vec![Op::Remove { id: id.into() }];
+        if let Some(source) = self.cable_to(id, "in") {
+            let next = self.cables.iter().filter(|c| c.from == PortRef::new(id, "out") && c.to.module != source.from.module);
+            let healed: Vec<Op> = next.map(|c| Op::connect(source.from.clone(), c.to.clone())).collect();
+            if !healed.is_empty() {
+                ops.extend(healed);
+                return ops;
+            }
+        }
         for c in self.cables.iter().filter(|c| c.from.module == id && c.to.port == "in") {
             if self.module(&c.to.module).is_some_and(|m| m.kind == "channel") {
                 ops.push(Op::Remove { id: c.to.module.clone() });

@@ -8,7 +8,26 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::Duration;
 
+/// The devices that the person chose, by name; the ones of the system if there
+/// are none.
+#[derive(Clone, Default, PartialEq)]
+pub struct Choice {
+    pub output: Option<String>,
+    pub input: Option<String>,
+    /// First channel of the input that is heard: 0, 2, 4…
+    pub first: usize,
+}
+
+/// The names of the outputs and of the inputs that there are.
+pub fn devices() -> [Vec<String>; 2] {
+    #[cfg(feature = "audio")]
+    return card::devices();
+    #[cfg(not(feature = "audio"))]
+    Default::default()
+}
+
 pub struct Audio {
+    pub choice: Choice,
     pub controller: Controller,
     /// Why it does not sound, if it does not.
     pub problem: Option<String>,
@@ -29,6 +48,11 @@ impl Drop for Audio {
 }
 
 impl Audio {
+    /// With another device.
+    pub fn listen_again(&mut self) {
+        self.listening = false;
+    }
+
     /// Opens the microphone only while a track wants it. To be called on every
     /// frame: it tries once each time that it is wanted.
     pub fn listen(&mut self, wanted: bool) -> Result<(), String> {
@@ -40,7 +64,7 @@ impl Audio {
         {
             self.input = None;
             if wanted {
-                let input = card::listen(&mut self.controller, self.lost.clone()).map_err(|e| format!("Nothing to record from: {e}"))?;
+                let input = card::listen(&mut self.controller, &self.choice, self.lost.clone()).map_err(|e| format!("Nothing to record from: {e}"))?;
                 self.input = Some(input);
                 return Ok(());
             }
@@ -64,6 +88,7 @@ fn silent(project: &Project, takes: &Takes, problem: String) -> Audio {
         }
     });
     Audio {
+        choice: Choice::default(),
         controller,
         problem: Some(problem),
         lost: Arc::default(),
@@ -77,53 +102,21 @@ fn silent(project: &Project, takes: &Takes, problem: String) -> Audio {
 }
 
 #[cfg(not(feature = "audio"))]
-pub fn start(project: &Project, takes: &Takes) -> Audio {
+pub fn start(project: &Project, takes: &Takes, choice: &Choice) -> Audio {
+    let _ = choice;
     silent(project, takes, "Compiled without audio".into())
 }
 
 #[cfg(feature = "audio")]
-pub fn start(project: &Project, takes: &Takes) -> Audio {
-    card::open(project, takes).unwrap_or_else(|e| silent(project, takes, format!("No sound: {e}")))
-}
-
-/// From the rate of the microphone to that of the engine, when they differ.
-#[cfg_attr(not(feature = "audio"), allow(dead_code))]
-struct Resampler {
-    ratio: f64,
-    /// Where the next frame falls, between the second and the third.
-    at: f64,
-    last: [[f32; 2]; 4],
-}
-
-#[cfg_attr(not(feature = "audio"), allow(dead_code))]
-impl Resampler {
-    /// Frames that come in for each one that goes out.
-    fn new(ratio: f64) -> Self {
-        Resampler { ratio, at: 0.0, last: [[0.0; 2]; 4] }
-    }
-
-    fn push(&mut self, frame: [f32; 2], mut out: impl FnMut([f32; 2])) {
-        if self.ratio == 1.0 {
-            return out(frame);
-        }
-        self.last.rotate_left(1);
-        self.last[3] = frame;
-        while self.at < 1.0 {
-            let t = self.at as f32;
-            let [a, b, c, d] = self.last;
-            out(std::array::from_fn(|i| {
-                let (a, b, c, d) = (a[i], b[i], c[i], d[i]);
-                b + 0.5 * t * (c - a + t * (2.0 * a - 5.0 * b + 4.0 * c - d + t * (3.0 * (b - c) + d - a)))
-            }));
-            self.at += self.ratio;
-        }
-        self.at -= 1.0;
-    }
+pub fn start(project: &Project, takes: &Takes, choice: &Choice) -> Audio {
+    let mut audio = card::open(project, takes, choice).unwrap_or_else(|e| silent(project, takes, format!("No sound: {e}")));
+    audio.choice = choice.clone();
+    audio
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use prodigee_core::dsp::Resampler;
 
     #[test]
     fn the_microphone_keeps_its_pitch() {
@@ -133,12 +126,12 @@ mod tests {
             let x = (std::f32::consts::TAU * 440.0 * i as f32 / 44100.0).sin();
             resampler.push([x, -x], |f| out.push(f));
         }
-        assert!(out.len().abs_diff(48000) <= 1, "{}", out.len());
-        // two frames late, those that it needs to look at both sides
-        let late = 2.0 / 44100.0;
-        for (i, [l, r]) in out.iter().enumerate().skip(100) {
-            let x = (std::f32::consts::TAU * 440.0 * (i as f32 / 48000.0 - late)).sin();
-            assert!((l - x).abs() < 0.01 && *r == -l, "{i}: {l} {x}");
+        assert!(out.len().abs_diff(48000) <= 2, "{}", out.len());
+        // late by those that it needs to look at both sides
+        let late = resampler.late() / 44100.0;
+        for (i, [l, r]) in out.iter().enumerate().skip(200) {
+            let x = (std::f32::consts::TAU * 440.0 * ((i as f64 / 48000.0 - late) as f32)).sin();
+            assert!((l - x).abs() < 0.001 && *r == -l, "{i}: {l} {x}");
         }
     }
 }
@@ -147,12 +140,34 @@ mod tests {
 mod card {
     use super::*;
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+    use prodigee_core::dsp::Resampler;
     use prodigee_core::engine::Frame;
     use prodigee_core::live::{Player, Shared};
     use cpal::{ErrorKind, FromSample, Sample, SampleFormat, SizedSample, StreamConfig};
 
-    pub fn open(project: &Project, takes: &Takes) -> Result<Audio, String> {
-        let device = cpal::default_host().default_output_device().ok_or("there is no output device")?;
+    fn name(device: &cpal::Device) -> Option<String> {
+        device.description().ok().map(|d| d.name().to_string())
+    }
+
+    pub fn devices() -> [Vec<String>; 2] {
+        let host = cpal::default_host();
+        let names = |all: &mut dyn Iterator<Item = cpal::Device>| {
+            let mut names: Vec<_> = all.filter_map(|d| name(&d)).collect();
+            names.sort();
+            names.dedup();
+            names
+        };
+        [
+            host.output_devices().map(|mut d| names(&mut d)).unwrap_or_default(),
+            host.input_devices().map(|mut d| names(&mut d)).unwrap_or_default(),
+        ]
+    }
+
+    pub fn open(project: &Project, takes: &Takes, choice: &Choice) -> Result<Audio, String> {
+        let host = cpal::default_host();
+        // the one that was chosen can be unplugged
+        let chosen = choice.output.as_ref().and_then(|n| host.output_devices().ok()?.find(|d| name(d).as_ref() == Some(n)));
+        let device = chosen.or_else(|| host.default_output_device()).ok_or("there is no output device")?;
         let config = device.default_output_config().map_err(|e| e.to_string())?;
         let format = config.sample_format();
         let config: StreamConfig = config.into();
@@ -169,7 +184,7 @@ mod card {
             other => return Err(format!("the device wants samples of type {other}")),
         }
         .map_err(|e| e.to_string())?;
-        Ok(Audio { controller, problem: None, lost, _stream: Some(stream), input: None, listening: false, alive: Arc::default() })
+        Ok(Audio { choice: Choice::default(), controller, problem: None, lost, _stream: Some(stream), input: None, listening: false, alive: Arc::default() })
     }
 
     fn run<T: SizedSample + FromSample<f32>>(device: &cpal::Device, config: StreamConfig, mut player: Player, shared: Arc<Shared>, lost: Arc<AtomicBool>) -> Result<cpal::Stream, cpal::Error> {
@@ -214,8 +229,10 @@ mod card {
     }
 
     /// The microphone, at the rate of the engine.
-    pub fn listen(controller: &mut Controller, lost: Arc<AtomicBool>) -> Result<cpal::Stream, String> {
-        let device = cpal::default_host().default_input_device().ok_or("there is no input device")?;
+    pub fn listen(controller: &mut Controller, choice: &Choice, lost: Arc<AtomicBool>) -> Result<cpal::Stream, String> {
+        let host = cpal::default_host();
+        let chosen = choice.input.as_ref().and_then(|n| host.input_devices().ok()?.find(|d| name(d).as_ref() == Some(n)));
+        let device = chosen.or_else(|| host.default_input_device()).ok_or("there is no input device")?;
         let config = device.default_input_config().map_err(|e| e.to_string())?;
         let same = device.supported_input_configs().ok().and_then(|mut all| {
             all.find_map(|c| (c.channels() == config.channels() && c.sample_format() == config.sample_format()).then(|| c.try_with_sample_rate(controller.sr as u32)).flatten())
@@ -227,31 +244,33 @@ mod card {
         let shared = controller.shared.clone();
         let ratio = config.sample_rate as f64 / controller.sr as f64;
         match format {
-            SampleFormat::F32 => hear::<f32>(&device, config, sink, ratio, shared, lost),
-            SampleFormat::F64 => hear::<f64>(&device, config, sink, ratio, shared, lost),
-            SampleFormat::I16 => hear::<i16>(&device, config, sink, ratio, shared, lost),
-            SampleFormat::U16 => hear::<u16>(&device, config, sink, ratio, shared, lost),
-            SampleFormat::I24 => hear::<cpal::I24>(&device, config, sink, ratio, shared, lost),
-            SampleFormat::I32 => hear::<i32>(&device, config, sink, ratio, shared, lost),
+            SampleFormat::F32 => hear::<f32>(&device, config, choice.first, sink, ratio, shared, lost),
+            SampleFormat::F64 => hear::<f64>(&device, config, choice.first, sink, ratio, shared, lost),
+            SampleFormat::I16 => hear::<i16>(&device, config, choice.first, sink, ratio, shared, lost),
+            SampleFormat::U16 => hear::<u16>(&device, config, choice.first, sink, ratio, shared, lost),
+            SampleFormat::I24 => hear::<cpal::I24>(&device, config, choice.first, sink, ratio, shared, lost),
+            SampleFormat::I32 => hear::<i32>(&device, config, choice.first, sink, ratio, shared, lost),
             other => return Err(format!("the input gives samples of type {other}")),
         }
         .map_err(|e| e.to_string())
     }
 
-    fn hear<T: SizedSample>(device: &cpal::Device, config: StreamConfig, mut sink: rtrb::Producer<Frame>, ratio: f64, shared: Arc<Shared>, lost: Arc<AtomicBool>) -> Result<cpal::Stream, cpal::Error>
+    fn hear<T: SizedSample>(device: &cpal::Device, config: StreamConfig, first: usize, mut sink: rtrb::Producer<Frame>, ratio: f64, shared: Arc<Shared>, lost: Arc<AtomicBool>) -> Result<cpal::Stream, cpal::Error>
     where
         f32: FromSample<T>,
     {
         let channels = config.channels as usize;
+        let first = if first < channels { first } else { 0 };
         let mut resampler = Resampler::new(ratio);
+        let late = resampler.late() as f32 / config.sample_rate as f32;
         let stream = device.build_input_stream(
             config,
             move |data: &[T], info: &cpal::InputCallbackInfo| {
                 let time = info.timestamp();
-                shared.input_delay.store(time.callback.duration_since(time.capture).as_secs_f32().to_bits(), Relaxed);
+                shared.input_delay.store((time.callback.duration_since(time.capture).as_secs_f32() + late).to_bits(), Relaxed);
                 for frame in data.chunks_exact(channels) {
-                    let l = f32::from_sample(frame[0]);
-                    let r = frame.get(1).map_or(l, |r| f32::from_sample(*r));
+                    let l = f32::from_sample(frame[first]);
+                    let r = frame.get(first + 1).map_or(l, |r| f32::from_sample(*r));
                     // if the engine does not read, what is lost is the newest
                     resampler.push([l, r], |frame| {
                         let _ = sink.push(frame);

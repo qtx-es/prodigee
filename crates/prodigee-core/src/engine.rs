@@ -5,13 +5,13 @@
 //! with their voices and echoes. Nothing here allocates while it plays.
 
 use crate::catalog::{Scale, Track};
-use crate::dsp::pole;
-use crate::modules::channel;
+use crate::dsp::{Delay, pole};
+use crate::modules::channel::{self, SENDS};
 use crate::project::{Content, Loop, Note, OUT, Project};
 use crate::take::{Take, Takes};
 use rtrb::{Consumer, Producer};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering::Relaxed};
+use std::sync::{Arc, OnceLock};
 
 pub const BLOCK: usize = 64;
 const MAX_EVENTS: usize = 256;
@@ -98,6 +98,7 @@ pub struct Inputs<'a> {
     after: &'a [Node],
     wires: &'a [Option<(usize, usize)>],
     channels: &'a [usize],
+    late: &'a [Option<Late>],
 }
 
 impl<'a> Inputs<'a> {
@@ -108,6 +109,9 @@ impl<'a> Inputs<'a> {
 
     /// A cable that goes back up closes a loop: it brings the previous block.
     pub fn get(&self, port: usize) -> Option<&'a Signal> {
+        if let Some(late) = &self.late[port] {
+            return Some(&late.out);
+        }
         let (node, out) = self.wires[port]?;
         Some(&self.node(node).outs[out])
     }
@@ -123,8 +127,12 @@ impl<'a> Inputs<'a> {
     }
 
     /// Only for the master: what each channel of the desk gives, and its sends.
-    pub fn channels(&self) -> impl Iterator<Item = &'a [Signal]> {
-        self.channels.iter().map(|&n| &self.node(n).outs[..])
+    pub fn channels(&self) -> impl Iterator<Item = [&'a Signal; 1 + SENDS]> {
+        let (first, late) = (self.wires.len(), self.late);
+        self.channels.iter().enumerate().map(move |(c, &n)| {
+            let outs = &self.node(n).outs;
+            std::array::from_fn(|i| late[first + c * (1 + SENDS) + i].as_ref().map_or(&outs[i], |l| &l.out))
+        })
     }
 }
 
@@ -133,7 +141,13 @@ impl<'a> Inputs<'a> {
 pub struct Gauge {
     peak: AtomicU32,
     reduction: AtomicU32,
+    /// Its last sound, only if somebody asked for it.
+    scope: OnceLock<Box<[AtomicU32]>>,
+    at: AtomicUsize,
 }
+
+/// Samples that the panel can see.
+pub const SEEN: usize = 4096;
 
 pub type Meter = Arc<Gauge>;
 
@@ -144,6 +158,35 @@ impl Gauge {
     }
     pub fn reduction(&self) -> f32 {
         f32::from_bits(self.reduction.load(Relaxed))
+    }
+    /// The last `SEEN` samples, both sides together. The first time there is
+    /// only silence.
+    pub fn sound(&self) -> Vec<f32> {
+        let scope = self.scope.get_or_init(|| (0..SEEN).map(|_| AtomicU32::new(0)).collect());
+        let at = self.at.load(Relaxed);
+        (0..SEEN).map(|i| f32::from_bits(scope[(at + i) % SEEN].load(Relaxed))).collect()
+    }
+}
+
+/// A signal that waits for others that take longer to arrive.
+struct Late {
+    /// In samples, at least 1.
+    by: usize,
+    line: Vec<[f32; 2]>,
+    at: usize,
+    out: Signal,
+}
+
+impl Late {
+    fn new(by: usize) -> Option<Late> {
+        (by > 0).then(|| Late { by, line: vec![[0.0; 2]; by], at: 0, out: SILENCE })
+    }
+
+    fn pass(&mut self, x: &Signal) {
+        for i in 0..BLOCK {
+            [self.out.l[i], self.out.r[i]] = std::mem::replace(&mut self.line[self.at], [x.l[i], x.r[i]]);
+            self.at = (self.at + 1) % self.by;
+        }
     }
 }
 
@@ -163,6 +206,10 @@ struct Node {
     steps: Vec<bool>,
     wires: Vec<Option<(usize, usize)>>,
     channels: Vec<usize>,
+    /// For each wire, and after them for each output of each channel.
+    late: Vec<Option<Late>>,
+    /// Samples that its sound is behind the song.
+    behind: usize,
     clips: Vec<PlanClip>,
     sample: Option<Arc<Take>>,
     held: Vec<Held>,
@@ -268,6 +315,8 @@ pub struct Plan {
     tempo: f32,
     swing: f32,
     looping: Loop,
+    /// Samples that the song comes out late.
+    latency: usize,
 }
 
 impl Plan {
@@ -275,7 +324,7 @@ impl Plan {
         let order = order(project);
         let place = |id: &str| order.iter().position(|&m| project.modules[m].id == id);
         let channels: Vec<usize> = (0..order.len()).filter(|&i| project.modules[order[i]].kind == "channel").collect();
-        let nodes: Vec<Node> = order
+        let mut nodes: Vec<Node> = order
             .iter()
             .map(|&m| {
                 let module = &project.modules[m];
@@ -293,7 +342,7 @@ impl Plan {
                     cycle: c.cycle.map(f64::from),
                     sound: match &c.content {
                         Content::Notes(notes) => Sound::Notes(notes.clone()),
-                        Content::Audio(s) => Sound::Audio { take: takes.get(&s.take).cloned(), offset: s.offset as f64, gain: crate::dsp::db(s.gain) },
+                        Content::Audio(s) => Sound::Audio { take: takes.get(&s.take).map(|t| Take::at_rate(t, sr)), offset: s.offset as f64, gain: crate::dsp::db(s.gain) },
                     },
                 };
                 Node {
@@ -305,6 +354,8 @@ impl Plan {
                     steps: spec.params.iter().map(|p| matches!(p.scale, Scale::Choice(_))).collect(),
                     wires: spec.inputs.iter().map(|p| wire(p.key)).collect(),
                     channels: if module.id == OUT { channels.clone() } else { Vec::new() },
+                    late: Vec::new(),
+                    behind: 0,
                     clips: module.clips.iter().map(clip).collect(),
                     sample: module.sample.as_ref().and_then(|s| takes.get(s)).inspect(|t| t.prepare()).cloned(),
                     held: Vec::with_capacity(MAX_HELD),
@@ -318,12 +369,69 @@ impl Plan {
             })
             .collect();
         let out = nodes.iter().position(|n| n.id == OUT).expect("every project has an output");
-        Plan { nodes, out, tempo: project.tempo, swing: project.swing, looping: project.looping }
+        let latency = align(&mut nodes, out);
+        Plan { nodes, out, tempo: project.tempo, swing: project.swing, looping: project.looping, latency }
     }
 
     pub fn find(&self, id: &str) -> Option<usize> {
         self.nodes.iter().position(|n| n.id == id)
     }
+}
+
+/// Delays what arrives early, so that everything that is added was played at the
+/// same time. Returns how late the song comes out.
+fn align(nodes: &mut [Node], out: usize) -> usize {
+    let latency = |n: &Node| crate::catalog::spec(n.kind).map_or(0, |s| s.latency);
+    // what comes from the sends of the master went through the desk already, and
+    // what comes from its insert, also through the returns
+    let mut round = vec![0; nodes.len()];
+    for i in (0..nodes.len()).filter(|&i| i != out) {
+        round[i] = nodes[i].wires.iter().flatten().map(|&(from, port)| match port {
+            _ if from == out => if port < SENDS { 1 } else { 2 },
+            _ if from < i => round[from],
+            _ => 0,
+        }).max().unwrap_or(0);
+    }
+    // how late what each one gives is
+    let mut gives = vec![0; nodes.len()];
+    let arrive = |nodes: &mut [Node], gives: &mut [usize], i: usize, desk: usize, mix: usize| {
+        // other cables that go back up are left as they are
+        let from: Vec<Option<usize>> = nodes[i].wires.iter().map(|w| match *w {
+            Some((from, port)) if from == out => Some(BLOCK + if port < SENDS { desk } else { mix }),
+            Some((from, _)) if from < i => Some(gives[from]),
+            _ => None,
+        }).collect();
+        let last = from.iter().flatten().copied().max().unwrap_or(0);
+        nodes[i].late = from.iter().map(|f| f.and_then(|f| Late::new(last - f))).collect();
+        gives[i] = last + latency(&nodes[i]);
+        nodes[i].behind = gives[i];
+    };
+    let channels = nodes[out].channels.clone();
+    let (mut desk, mut mix) = (0, 0);
+    for now in 0..3 {
+        for i in (0..nodes.len()).filter(|&i| i != out && round[i] == now) {
+            arrive(nodes, &mut gives, i, desk, mix);
+        }
+        let all = channels.iter().filter(|&&c| round[c] <= now).map(|&c| gives[c]).max().unwrap_or(0);
+        if now == 0 {
+            desk = all;
+        } else if now == 1 {
+            let returns = nodes[out].wires[..SENDS].iter().flatten().filter(|w| w.0 < out && round[w.0] < 2).map(|w| gives[w.0]);
+            mix = returns.max().unwrap_or(0).max(all);
+        }
+    }
+    let mut late: Vec<Option<Late>> = nodes[out].wires.iter().enumerate().map(|(port, w)| {
+        let (from, _) = (*w)?;
+        if port < SENDS && from < out { Late::new(mix.saturating_sub(gives[from])) } else { None }
+    }).collect();
+    for c in channels {
+        late.push(Late::new(mix.saturating_sub(gives[c])));
+        late.extend((0..SENDS).map(|_| Late::new(desk.saturating_sub(gives[c]))));
+    }
+    let insert = nodes[out].wires[SENDS].filter(|w| w.0 < out).map(|w| gives[w.0]);
+    nodes[out].late = late;
+    nodes[out].behind = insert.unwrap_or(mix).max(mix) + latency(&nodes[out]);
+    nodes[out].behind
 }
 
 /// Each module after those that feed it, except where the cables make a loop.
@@ -362,7 +470,8 @@ pub enum Message {
     Stop,
     Seek(f64),
     /// Plays and gives what comes in, after waiting for some steps with the click.
-    Record { sink: Producer<Frame>, wait: f64 },
+    /// Without a sink, only the keys are told, and the loop goes on turning.
+    Record { sink: Option<Producer<Frame>>, wait: f64 },
     /// Goes on playing, without recording.
     PunchOut,
     Click(bool),
@@ -370,7 +479,10 @@ pub enum Message {
     Input(Option<Consumer<Frame>>),
     Preview { node: usize, pitch: u8 },
     /// A key that somebody presses, or lets go with a velocity of 0.
-    Key { node: usize, pitch: u8, vel: f32 },
+    Key { node: usize, tag: u16, pitch: u8, vel: f32 },
+    /// A MIDI keyboard, and which module it plays.
+    Keyboard(Option<Consumer<[u8; 3]>>),
+    Aim(Option<(usize, u16)>),
 }
 
 /// What the engine no longer needs, to be freed in another thread.
@@ -378,7 +490,21 @@ pub enum Garbage {
     Plan(Box<Plan>),
     Sink(Producer<Frame>),
     Input(Consumer<Frame>),
+    Keyboard(Consumer<[u8; 3]>),
 }
+
+/// A key that was played by hand while recording, and when.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hit {
+    /// The one that came with the message or the aim.
+    pub tag: u16,
+    pub pitch: u8,
+    pub vel: f32,
+    pub step: f64,
+}
+
+/// As the tag of a hit: the recording is over.
+pub const OVER: u16 = u16::MAX;
 
 /// The metronome.
 struct Click {
@@ -412,6 +538,18 @@ pub struct Engine {
     /// Steps left before it starts to record.
     wait: f64,
     sink: Option<Producer<Frame>>,
+    recording: bool,
+    /// Where to tell the keys that are played.
+    pub hits: Option<Producer<Hit>>,
+    keyboard: Option<Consumer<[u8; 3]>>,
+    aim: Option<(usize, u16)>,
+    /// Keys of the MIDI keyboard that sound, and those that only the pedal holds.
+    down: [bool; 128],
+    held: [bool; 128],
+    pedal: bool,
+    /// The loudest that came in, which falls slowly.
+    pub heard: f32,
+    ticks: Delay,
     source: Option<Consumer<Frame>>,
     /// It has enough stored not to run out at once.
     primed: bool,
@@ -435,6 +573,15 @@ impl Engine {
             step: 0.0,
             wait: 0.0,
             sink: None,
+            recording: false,
+            hits: None,
+            keyboard: None,
+            aim: None,
+            down: [false; 128],
+            held: [false; 128],
+            pedal: false,
+            heard: 0.0,
+            ticks: Delay::new(1 << 14),
             source: None,
             primed: false,
             input: SILENCE,
@@ -447,6 +594,85 @@ impl Engine {
 
     pub fn sr(&self) -> f32 {
         self.sr
+    }
+
+    /// Samples that the song comes out late.
+    pub fn latency(&self) -> usize {
+        self.plan.latency
+    }
+
+    /// The same for a module.
+    pub fn behind(&self, id: &str) -> usize {
+        self.plan.nodes.iter().find(|n| n.id == id).map_or(0, |n| n.behind)
+    }
+
+    fn tell(&mut self, tag: u16, pitch: u8, vel: f32) {
+        if self.recording && let Some(hits) = &mut self.hits {
+            let _ = hits.push(Hit { tag, pitch, vel, step: self.step - self.wait.max(0.0) });
+        }
+    }
+
+    fn end_recording(&mut self) -> Option<Garbage> {
+        self.tell(OVER, 0, 0.0);
+        self.recording = false;
+        self.sink.take().map(Garbage::Sink)
+    }
+
+    fn key(&mut self, node: usize, tag: u16, pitch: u8, vel: f32) {
+        if let Some(node) = self.plan.nodes.get_mut(node)
+            && node.keys.len() < node.keys.capacity()
+        {
+            node.keys.push((pitch, vel));
+            self.tell(tag, pitch, vel);
+        }
+    }
+
+    /// What was played in the MIDI keyboard since the last block.
+    fn read_keyboard(&mut self) {
+        while let Some(Ok([status, a, b])) = self.keyboard.as_mut().map(|k| k.pop()) {
+            let pitch = a as usize & 127;
+            match (status & 0xf0, b) {
+                (0x90, 1..) => {
+                    self.held[pitch] = false;
+                    if std::mem::replace(&mut self.down[pitch], true) {
+                        self.played(a, 0.0);
+                    }
+                    self.played(a, b as f32 / 127.0);
+                }
+                (0x80 | 0x90, _) if self.pedal => self.held[pitch] = true,
+                (0x80 | 0x90, _) => self.lift(pitch),
+                (0xb0, _) if a == 64 => {
+                    self.pedal = b >= 64;
+                    if !self.pedal {
+                        for pitch in 0..128 {
+                            if self.held[pitch] {
+                                self.lift(pitch);
+                            }
+                        }
+                    }
+                }
+                (0xb0, _) if a == 123 || a == 120 => self.lift_all(),
+                _ => {}
+            }
+        }
+    }
+
+    fn played(&mut self, pitch: u8, vel: f32) {
+        if let Some((node, tag)) = self.aim {
+            self.key(node, tag, pitch & 127, vel);
+        }
+    }
+
+    fn lift(&mut self, pitch: usize) {
+        self.held[pitch] = false;
+        if std::mem::take(&mut self.down[pitch]) {
+            self.played(pitch as u8, 0.0);
+        }
+    }
+
+    fn lift_all(&mut self) {
+        self.pedal = false;
+        (0..128).for_each(|pitch| self.lift(pitch));
     }
 
     /// Frames of the input that are waiting: part of the delay of a recording.
@@ -464,6 +690,7 @@ impl Engine {
     pub fn handle(&mut self, message: Message) -> Option<Garbage> {
         match message {
             Message::Plan(mut plan) => {
+                self.aim = self.aim.and_then(|(node, tag)| Some((plan.find(&self.plan.nodes.get(node)?.id)?, tag)));
                 for new in &mut plan.nodes {
                     if let Some(old) = self.plan.nodes.iter_mut().find(|n| n.id == new.id && n.kind == new.kind) {
                         std::mem::swap(&mut new.proc, &mut old.proc);
@@ -472,6 +699,11 @@ impl Engine {
                         std::mem::swap(&mut new.held, &mut old.held);
                         std::mem::swap(&mut new.keys, &mut old.keys);
                         new.preview = old.preview;
+                        for (new, old) in new.late.iter_mut().zip(&mut old.late) {
+                            if let (Some(new), Some(old)) = (new, old) && new.by == old.by {
+                                std::mem::swap(new, old);
+                            }
+                        }
                     }
                 }
                 std::mem::swap(&mut self.plan, &mut plan);
@@ -490,8 +722,9 @@ impl Engine {
             Message::Play => self.playing = true,
             Message::Stop => {
                 self.playing = false;
+                let sink = self.end_recording();
                 self.wait = 0.0;
-                return self.sink.take().map(Garbage::Sink);
+                return sink;
             }
             Message::Seek(step) => {
                 self.step = step.max(0.0);
@@ -500,20 +733,23 @@ impl Engine {
             Message::Record { sink, wait } => {
                 self.playing = true;
                 self.wait = wait;
-                return self.sink.replace(sink).map(Garbage::Sink);
+                self.recording = true;
+                return std::mem::replace(&mut self.sink, sink).map(Garbage::Sink);
             }
-            Message::PunchOut => return self.sink.take().map(Garbage::Sink),
+            Message::PunchOut => return self.end_recording(),
             Message::Click(on) => self.click.on = on,
             Message::Input(source) => {
                 self.primed = false;
                 return std::mem::replace(&mut self.source, source).map(Garbage::Input);
             }
-            Message::Key { node, pitch, vel } => {
-                if let Some(node) = self.plan.nodes.get_mut(node)
-                    && node.keys.len() < node.keys.capacity()
-                {
-                    node.keys.push((pitch, vel));
-                }
+            Message::Key { node, tag, pitch, vel } => self.key(node, tag, pitch, vel),
+            Message::Keyboard(keyboard) => {
+                self.lift_all();
+                return std::mem::replace(&mut self.keyboard, keyboard).map(Garbage::Keyboard);
+            }
+            Message::Aim(aim) => {
+                self.lift_all();
+                self.aim = aim;
             }
             Message::Preview { node, pitch } => {
                 if let Some(node) = self.plan.nodes.get_mut(node) {
@@ -543,10 +779,14 @@ impl Engine {
         for (l, r) in self.input.l.iter_mut().zip(&mut self.input.r) {
             [*l, *r] = source.pop().unwrap_or_default();
         }
+        let peak = self.input.l.iter().chain(&self.input.r).fold(0f32, |m, x| m.max(x.abs()));
+        self.heard = peak.max(self.heard * self.fall);
     }
 
     fn block(&mut self) {
+        self.heard = if self.source.is_some() { self.heard } else { 0.0 };
         self.read_input();
+        self.read_keyboard();
         let per_sample = self.plan.tempo as f64 * 4.0 / 60.0 / self.sr as f64;
         let ahead = per_sample * BLOCK as f64;
         let from = self.step;
@@ -603,7 +843,22 @@ impl Engine {
                 input: (&self.input.l, &self.input.r),
                 soloing,
             };
-            let inputs = Inputs { before, after, wires: &node.wires, channels: &node.channels };
+            let source = |(from, out): (usize, usize)| &if from < i { &before[from] } else { &after[from - i - 1] }.outs[out];
+            let wires = node.wires.len();
+            let (inputs, desk) = node.late.split_at_mut(wires);
+            for (late, wire) in inputs.iter_mut().zip(&node.wires) {
+                if let (Some(late), Some(wire)) = (late, wire) {
+                    late.pass(source(*wire));
+                }
+            }
+            for (late, &channel) in desk.as_chunks_mut::<{ 1 + SENDS }>().0.iter_mut().zip(&node.channels) {
+                for (out, late) in late.iter_mut().enumerate() {
+                    if let Some(late) = late {
+                        late.pass(source((channel, out)));
+                    }
+                }
+            }
+            let inputs = Inputs { before, after, wires: &node.wires, channels: &node.channels, late: &node.late };
             node.proc.process(&cx, &node.smooth, &inputs, &mut node.outs);
 
             let main = &node.outs[node.main];
@@ -614,6 +869,13 @@ impl Engine {
             } else {
                 node.meter.peak.store(peak.max(node.meter.peak() * self.fall).to_bits(), Relaxed);
                 node.meter.reduction.store(node.proc.reduction().to_bits(), Relaxed);
+                if let Some(scope) = node.meter.scope.get() {
+                    let at = node.meter.at.load(Relaxed);
+                    for (i, (l, r)) in main.l.iter().zip(&main.r).enumerate() {
+                        scope[(at + i) % SEEN].store(((l + r) * 0.5).to_bits(), Relaxed);
+                    }
+                    node.meter.at.store((at + BLOCK) % SEEN, Relaxed);
+                }
             }
         }
     }
@@ -630,7 +892,10 @@ impl Engine {
             let i = BLOCK - self.spare;
             let node = &self.plan.nodes[self.plan.out];
             let out = &node.outs[node.main];
-            (*l, *r) = (out.l[i] + self.click.out[i], out.r[i] + self.click.out[i]);
+            // the click waits for the song
+            self.ticks.push(self.click.out[i]);
+            let tick = self.ticks.read(self.plan.latency as f32);
+            (*l, *r) = (out.l[i] + tick, out.r[i] + tick);
             self.spare -= 1;
         }
     }

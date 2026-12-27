@@ -18,7 +18,7 @@ pub fn save(project: &Project, takes: &Takes) -> Result<Vec<u8>, String> {
     add("project.json".into(), project.to_json().as_bytes())?;
     for (name, take) in used(project, takes) {
         let mut data = Vec::new();
-        wav::write(&mut data, take.sr as u32, &take.left, &take.right).map_err(|e| e.to_string())?;
+        wav::write(&mut data, take.sr as u32, &take.left, &take.right, wav::Format::Float).map_err(|e| e.to_string())?;
         add(format!("takes/{name}.wav"), &data)?;
     }
     Ok(zip.finish().map_err(|e| e.to_string())?.into_inner())
