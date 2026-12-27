@@ -1,5 +1,6 @@
 //! The notes of a clip: rows of pads for drums, piano roll for the rest.
 
+use crate::keys::{self, Do};
 use crate::rack::Action;
 use crate::widgets::*;
 use eframe::egui::*;
@@ -158,7 +159,7 @@ impl Grids {
         if ui.ctx().text_edit_focused() {
             return;
         }
-        if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::A)) {
+        if keys::hit(ui.ctx(), Do::All) {
             self.chosen = notes.to_vec();
             self.select = true;
         }
@@ -190,7 +191,7 @@ impl Grids {
         if pasted {
             return self.paste(id, clip, notes, step, actions);
         }
-        let gone = cut || ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Delete) || i.consume_key(Modifiers::NONE, Key::Backspace));
+        let gone = cut || keys::hit(ui.ctx(), Do::Remove);
         let mut new: Vec<Note> = notes.to_vec();
         if gone {
             new.retain(|n| !self.chosen.contains(n));

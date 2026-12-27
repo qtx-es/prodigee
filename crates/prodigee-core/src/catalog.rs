@@ -387,7 +387,19 @@ pub struct Missing(crate::project::Plugin);
 
 struct Through;
 
+/// The notes as they came.
+pub fn pass(cx: &crate::engine::Context, out: &mut Vec<crate::engine::NoteEvent>) {
+    let room = out.capacity() - out.len();
+    out.extend(cx.notes.iter().take(room));
+}
+
+/// What one that goes before an instrument gives.
+pub const PLAYS: &[Port] = &[notes("notes")];
+
 impl Processor for Through {
+    fn play(&mut self, cx: &crate::engine::Context, _: &[f64], out: &mut Vec<crate::engine::NoteEvent>) {
+        pass(cx, out);
+    }
     fn process(&mut self, _: &crate::engine::Context, _: &[f64], inputs: &crate::engine::Inputs, outs: &mut [crate::engine::Signal]) {
         for (i, out) in outs.iter_mut().enumerate() {
             if i == 0 && inputs.ports() > 0 {
@@ -422,9 +434,9 @@ pub fn missing(module: &Module, card: &crate::project::Plugin) -> &'static Spec 
         about: "This plugin is not in this computer. What it had is kept.",
         color: [90, 60, 60],
         params: module.params.iter().map(knob).collect::<Vec<_>>().leak(),
-        inputs: plugin_inputs(card.inputs, card.notes),
-        outputs: plugin_outputs(card.outputs),
-        track: if card.notes { Track::Notes } else { Track::None },
+        inputs: if card.player { plugin_inputs(0, true) } else { plugin_inputs(card.inputs, card.notes) },
+        outputs: if card.player { PLAYS } else { plugin_outputs(card.outputs) },
+        track: if card.notes && !card.player { Track::Notes } else { Track::None },
         place: Place::Rack,
         buses: 0,
         presets: &[],

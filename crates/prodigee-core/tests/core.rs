@@ -1,4 +1,5 @@
 use prodigee_core::analysis::{listen, measure, render};
+use prodigee_core::engine::{Engine, Plan};
 use prodigee_core::catalog::{self, CATALOG, Param, SignalKind, Spec, Track};
 use prodigee_core::document::Document;
 use prodigee_core::ops::Op;
@@ -393,7 +394,7 @@ fn recording_keeps_what_comes_in() {
     control.seek(32.0);
     run(&mut player, 480);
     // a bar of click before
-    control.record(16.0, true);
+    control.record(16.0, &[None]);
     assert!(control.recording());
     let bar = (48000.0 * 60.0 / 124.0 * 4.0) as usize;
     run(&mut player, bar / 480 * 480);
@@ -411,11 +412,11 @@ fn recording_keeps_what_comes_in() {
         std::thread::sleep(std::time::Duration::from_millis(5));
     };
     assert_eq!(recorded.start, 32.0);
-    assert!((recorded.seconds() - 3.0).abs() < 0.03, "{}", recorded.seconds());
-    let take = recorded.take(0.0);
+    assert!((recorded.sounds[0].seconds() - 3.0).abs() < 0.03, "{}", recorded.sounds[0].seconds());
+    let take = recorded.sounds[0].take(0.0);
     assert!(take.left.windows(2).all(|w| w[1] == w[0] + 1.0), "there are holes");
     assert_eq!(take.right[10], -take.left[10]);
-    assert_eq!(recorded.take(1.0).right[10], take.left[10]);
+    assert_eq!(recorded.sounds[0].take(1.0).right[10], take.left[10]);
     assert!(control.recorded().is_none() && !control.recording());
 }
 
@@ -712,7 +713,7 @@ fn what_is_played_by_hand_becomes_notes() {
     let (mut control, mut player) = live::pair(&p, &Takes::new(), 48000.0);
     let mut midi = control.open_keyboard().unwrap();
     control.aim(Some("syn"));
-    control.record(0.0, false);
+    control.record(0.0, &[]);
     // a step is 6000 samples: on the panel at 2, on the MIDI keyboard at 14, held around the end
     play(&mut player, 12000);
     control.key("syn", 60, 0.7);
@@ -834,4 +835,200 @@ fn the_master_takes_inserts() {
     p.apply(&p.ops_to_remove("comp1")).unwrap();
     let after = sound(&p, &Takes::new(), 32.0, "out");
     assert!(plain[0].iter().zip(&after[0]).skip(200).all(|(a, b)| (a - b).abs() < 2e-3), "the cable from the master to itself is not left");
+}
+
+/// A machine that sends its clock with a jitter of up to two milliseconds, and a
+/// sound card that asks for 512 samples each time.
+struct Outside {
+    pulses: rtrb::Producer<prodigee_core::follow::Pulse>,
+    player: live::Player,
+    made: usize,
+    /// When its next tick goes out, and how many there were since it started.
+    next: f64,
+    ticks: i64,
+    bpm: f64,
+    running: bool,
+    noise: prodigee_core::dsp::Noise,
+    out: Vec<f32>,
+}
+
+impl Outside {
+    fn now(&self) -> f64 {
+        10.0 + self.made as f64 / 48000.0
+    }
+
+    fn say(&mut self, beat: prodigee_core::follow::Beat) {
+        self.pulses.push(prodigee_core::follow::Pulse { at: self.now(), beat }).unwrap();
+    }
+
+    fn run(&mut self, seconds: f64) {
+        let end = self.now() + seconds;
+        while self.now() < end {
+            while self.next <= self.now() {
+                let at = self.next + self.noise.tick().abs() * 0.002;
+                self.pulses.push(prodigee_core::follow::Pulse { at, beat: prodigee_core::follow::Beat::Tick }).unwrap();
+                self.next += 60.0 / self.bpm / 24.0;
+                self.ticks += self.running as i64;
+            }
+            self.player.wake(self.now() + self.noise.tick().abs() * 0.001);
+            let (mut l, mut r) = ([0f32; 512], [0f32; 512]);
+            self.player.render(&mut l.iter_mut().zip(&mut r));
+            self.out.extend(l);
+            self.made += 512;
+        }
+    }
+
+    /// The step where it is now.
+    fn step(&self) -> f64 {
+        (self.ticks - 1) as f64 / 6.0 + (self.now() - (self.next - 60.0 / self.bpm / 24.0)) * self.bpm / 15.0
+    }
+}
+
+#[test]
+fn it_follows_the_clock_of_another_machine() {
+    use prodigee_core::follow::Beat;
+    let mut p = Project::default();
+    p.apply(&serde_json::from_value::<Vec<Op>>(serde_json::json!([
+        {"op": "add", "kind": "synth", "id": "s", "params": {"a_attack": 0.002}}, {"op": "add", "kind": "channel", "id": "c"}, {"op": "connect", "from": "s.out", "to": "c.in"},
+        {"op": "tempo", "bpm": 90},
+        {"op": "clip", "id": "s", "clip": 1, "start": 0, "len": 64, "cycle": 4, "notes": [{"step": 0, "pitch": 60, "len": 1}]}
+    ])).unwrap()).unwrap();
+    let (mut control, player) = live::pair(&p, &Takes::new(), 48000.0);
+    let pulses = control.follow().unwrap();
+    // what is played is heard 20 ms later
+    control.shared.output_delay.store(0.02f32.to_bits(), std::sync::atomic::Ordering::Relaxed);
+    let mut o = Outside { pulses, player, made: 0, next: 10.0, ticks: 0, bpm: 126.0, running: false, noise: prodigee_core::dsp::Noise::new(5), out: Vec::new() };
+    let sync = |c: &mut live::Controller| c.sync(&p, &Takes::new());
+    o.run(1.5);
+    sync(&mut control);
+    assert!(!control.playing() && (control.outside().unwrap() - 126.0).abs() < 0.11, "{:?}", control.outside());
+    // the button of play does nothing by itself, and what is recorded waits
+    control.play();
+    control.record(0.0, &[None, Some("nobody".into())]);
+    o.run(0.1);
+    sync(&mut control);
+    assert!(!control.playing() && control.recording() && control.step() == 0.0);
+
+    let before = o.out.len();
+    o.say(Beat::Start);
+    (o.running, o.ticks) = (true, 0);
+    o.run(0.2);
+    sync(&mut control);
+    assert!(control.playing());
+    // the first note is not lost
+    assert!(o.out[before..].iter().any(|x| x.abs() > 0.01));
+    o.run(2.0);
+    // what is heard now left the engine 20 ms ago
+    let error = |o: &Outside, c: &live::Controller| (c.step() as f64 - o.step()) * 15.0 / o.bpm - 0.02;
+    for _ in 0..40 {
+        o.run(0.1);
+        assert!(error(&o, &control).abs() < 0.004, "{} s at {}", error(&o, &control), control.step());
+    }
+    // it changes a little, and a lot
+    for bpm in [128.0, 170.0, 80.0] {
+        o.bpm = bpm;
+        // here time goes faster than for who writes it down
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        o.run(4.0);
+        sync(&mut control);
+        assert!((control.outside().unwrap() as f64 - bpm).abs() < 0.11, "{:?}", control.outside());
+        assert!(error(&o, &control).abs() < 0.004, "{bpm}: {} s", error(&o, &control));
+    }
+    // it stops, and what was recorded is there
+    o.say(Beat::Stop);
+    o.running = false;
+    o.run(0.1);
+    sync(&mut control);
+    assert!(!control.playing() && !control.recording());
+    let limit = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let recorded = loop {
+        if let Some(r) = control.recorded() {
+            break r;
+        }
+        assert!(std::time::Instant::now() < limit);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    };
+    assert_eq!((recorded.start, recorded.sounds.len()), (0.0, 2));
+    assert!(recorded.sounds.iter().all(|s| s.turns.is_empty() && (s.seconds() - 18.47).abs() < 0.03), "{}", recorded.sounds[0].seconds());
+    // from another place
+    o.say(Beat::Place(48));
+    o.say(Beat::Continue);
+    (o.running, o.ticks) = (true, 48 * 6);
+    o.run(2.0);
+    sync(&mut control);
+    assert!(control.playing() && error(&o, &control).abs() < 0.004, "{}", error(&o, &control));
+    // stopped here, it waits until the other starts again
+    control.stop();
+    o.run(0.5);
+    sync(&mut control);
+    assert!(!control.playing());
+    control.play();
+    o.run(1.5);
+    sync(&mut control);
+    assert!(control.playing() && error(&o, &control).abs() < 0.004);
+    // the cable is pulled
+    o.next = f64::INFINITY;
+    o.run(1.0);
+    sync(&mut control);
+    assert!(!control.playing());
+    control.follow_nobody();
+    control.play();
+    o.run(0.1);
+    assert!(control.playing() && control.outside().is_none());
+}
+
+/// A track of audio records what a channel gives, in its place although an
+/// effect takes long.
+#[test]
+fn a_channel_is_recorded_while_it_plays() {
+    let mut p = Project::default();
+    p.apply(&serde_json::from_value::<Vec<Op>>(serde_json::json!([
+        {"op": "add", "kind": "synth", "id": "s"}, {"op": "add", "kind": "equalizer", "id": "e", "params": {"phase": "linear", "b1_on": "on", "b1_gain": 4}},
+        {"op": "add", "kind": "channel", "id": "c", "params": {"level": -3, "pan": 0.4}}, {"op": "connect", "from": "s.out", "to": "e.in"}, {"op": "connect", "from": "e.out", "to": "c.in"},
+        {"op": "add", "kind": "audio", "id": "a", "params": {"rec": "on"}}, {"op": "add", "kind": "channel", "id": "a_ch"}, {"op": "connect", "from": "a.out", "to": "a_ch.in"},
+        {"op": "add", "kind": "audio", "id": "all"}, {"op": "connect", "from": "out.insert_send", "to": "all.in"},
+        {"op": "clip", "id": "s", "clip": 1, "start": 0, "len": 32, "notes": [{"step": 0, "pitch": 60, "len": 3}, {"step": 9, "pitch": 48, "len": 6}]}
+    ])).unwrap()).unwrap();
+    let mut without = p.clone();
+    without.apply(&serde_json::from_value::<Vec<Op>>(serde_json::json!([{"op": "connect", "from": "c.out", "to": "a.in"}])).unwrap()).unwrap();
+    std::mem::swap(&mut p, &mut without);
+    // the tracks that listen do not make the song later
+    let latency = |p: &Project| Engine::new(Box::new(Plan::new(p, &Takes::new(), 48000.0, |_| Default::default())), 48000.0).latency();
+    assert!(latency(&p) > 1000 && latency(&p) == latency(&without));
+    let (mut control, mut player) = live::pair(&p, &Takes::new(), 48000.0);
+    control.record(0.0, &[Some("a".into()), Some("all".into())]);
+    play(&mut player, 48000);
+    // another plan comes in the middle
+    let mut q = p.clone();
+    q.apply(&q.ops_to_add("lfo")).unwrap();
+    control.sync(&q, &Takes::new());
+    play(&mut player, 48000);
+    control.stop();
+    play(&mut player, 960);
+    let limit = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let recorded = loop {
+        if let Some(r) = control.recorded() {
+            break r;
+        }
+        assert!(std::time::Instant::now() < limit);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    };
+    let r = render(&p, &Takes::new(), 48000.0, 0.0, 16.0, 0.0, &["c"]);
+    let c = &r.tracks["c"];
+    let part = recorded.of("a").unwrap();
+    assert_eq!(part.from.as_deref(), Some("a"));
+    let (take, skip) = (part.take(0.0), (part.delay * 48000.0).round() as usize);
+    let top = c[0].iter().fold(0f64, |m, x| m.max(x.abs()));
+    assert!(top > 0.02);
+    for i in 0..88000 {
+        for (side, new) in [&take.left, &take.right].into_iter().enumerate() {
+            assert!((new[skip + i] as f64 - c[side][i]).abs() < top * 1e-3, "{side} {i}: {} {}", new[skip + i], c[side][i]);
+        }
+    }
+    // the only sound of the mix is that one
+    let all = recorded.of("all").unwrap();
+    let mix = all.take(0.0);
+    let late = (all.delay * 48000.0).round() as usize;
+    assert!((1000..88000).any(|i| mix.left[late + i].abs() > 0.01));
+    assert!((0..88000).all(|i| (mix.left[late + i] as f64 - c[0][i]).abs() < top * 1e-3));
 }

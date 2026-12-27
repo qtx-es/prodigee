@@ -195,6 +195,9 @@ pub struct Plugin {
     /// Pairs of sound that go in and out.
     pub inputs: u8,
     pub outputs: u8,
+    /// It gives notes, and goes before an instrument.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub player: bool,
     /// All that it keeps, as it gives it, in base 64. Empty is as it comes. It
     /// can be long, and undo has many projects: they share it.
     #[serde(skip_serializing_if = "str::is_empty")]
@@ -703,7 +706,9 @@ impl Project {
         let mut at = id;
         // no longer than the rack, in case the cables go in circles
         for _ in 0..self.modules.len() {
-            let mut next = self.cables.iter().filter(|c| c.from.module == at && c.to.port != "sidechain").map(|c| &c.to);
+            // one that is only being recorded does not go there
+            let recorded = |to: &PortRef| self.module(&to.module).is_some_and(|m| m.kind == "audio");
+            let mut next = self.cables.iter().filter(|c| c.from.module == at && c.to.port != "sidechain" && !recorded(&c.to)).map(|c| &c.to);
             let to = next.find(|to| matches!(self.signal(to, false), Ok(SignalKind::Audio | SignalKind::Notes)))?;
             let module = self.module(&to.module)?;
             if module.kind == "channel" {

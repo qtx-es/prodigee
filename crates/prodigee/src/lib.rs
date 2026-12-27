@@ -4,6 +4,7 @@ mod chat;
 mod desk;
 mod grid;
 mod hand;
+mod keys;
 mod midi;
 mod piano;
 mod rack;

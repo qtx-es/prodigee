@@ -80,7 +80,7 @@ pub fn keys(ctx: &Context, project: &Project, actions: &mut Vec<Action>) {
     if view.chosen.is_empty() || ctx.text_edit_focused() {
         return;
     }
-    if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Delete) || i.consume_key(Modifiers::NONE, Key::Backspace)) {
+    if crate::keys::hit(ctx, crate::keys::Do::Remove) {
         actions.push(Action::Edit(format!("Remove bands of {id}"), view.chosen.drain(..).map(|b| Op::set(&id, param(b, 0).key, 0.0)).collect()));
         ctx.data_mut(|d| d.insert_temp(view_id, view));
     }

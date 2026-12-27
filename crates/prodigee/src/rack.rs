@@ -2,6 +2,7 @@
 //! the catalog, so a new module needs nothing here.
 
 use crate::hand::{self, Now};
+use crate::room;
 use crate::screen;
 use crate::widgets::*;
 use eframe::egui::epaint::CubicBezierShape;
@@ -38,6 +39,8 @@ pub enum Action {
     Bounce(String),
     /// Make another sound of that of a clip.
     Rework(String, u32, crate::sequencer::Rework),
+    /// The equalizer of a channel over the desk, which is added if it has none.
+    Equalizer(String),
     /// Open or close the window of a plugin.
     Window(String),
     /// Keep in a file the chain of a module, or put one that was kept.
@@ -292,7 +295,7 @@ impl Rack {
         r.on_hover_text("Right click: name, fold, duplicate, keep in a file");
 
         if spec.place == Place::Desk && !self.back {
-            text(ui, head.left_center() + vec2(230.0, 1.0), Align2::LEFT_CENTER, "its controls are in the desk (F5)", 10.0, shade(DIM, 0.75));
+            text(ui, head.left_center() + vec2(230.0, 1.0), Align2::LEFT_CENTER, "its controls are in the desk", 10.0, shade(DIM, 0.75));
         }
         if spec.outputs.first().is_none_or(|p| p.signal == SignalKind::Audio) {
             meter(ui, Rect::from_center_size(head.right_center() - vec2(150.0, 0.0), vec2(120.0, 7.0)), controller.level(id));
@@ -489,6 +492,33 @@ fn menus(ui: &mut Ui, rect: Rect, module: &Module, project: &Project, takes: &Ta
         ui.painter().with_clip_rect(r.shrink(2.0)).text(r.left_center() + vec2(46.0, 0.0), Align2::LEFT_CENTER, shown, FontId::proportional(11.0), LIT);
         response
     };
+    if module.kind == "audio" {
+        let from = project.cable_to(id, "in").map(|c| &c.from);
+        let whole = PortRef::new(OUT, "insert_send");
+        let shown = match from {
+            None => "the sound card".into(),
+            Some(from) if *from == whole => "the whole mix".into(),
+            Some(from) => project.module(&from.module).map_or(String::new(), |m| if m.kind == "channel" { room::title(project, m) } else { m.id.clone() }),
+        };
+        let button = screen(ui, 270.0, 190.0, "records", "Records", &shown).on_hover_text("What it records with its R on: what comes in, or what something of the song gives while it plays");
+        Popup::menu(&button).show(|ui| {
+            let connect = |from: PortRef| vec![Op::connect(from, PortRef::new(id, "in"))];
+            if ui.selectable_label(from.is_none(), "The sound card").clicked() && from.is_some() {
+                actions.push(Action::Edit(format!("What {id} records"), vec![Op::Disconnect { to: PortRef::new(id, "in") }]));
+            }
+            if ui.selectable_label(from == Some(&whole), "The whole mix").clicked() {
+                actions.push(Action::Edit(format!("What {id} records"), connect(whole.clone())));
+            }
+            ui.separator();
+            let own = project.channel_of(id).map(|m| &m.id);
+            for m in project.modules.iter().filter(|m| m.kind == "channel" && Some(&m.id) != own) {
+                let port = PortRef::new(&m.id, "out");
+                if ui.selectable_label(from == Some(&port), room::title(project, m)).clicked() {
+                    actions.push(Action::Edit(format!("What {id} records"), connect(port)));
+                }
+            }
+        });
+    }
     if !spec.presets.is_empty() {
         let now = module.preset();
         let button = screen(ui, 270.0, 160.0, "preset", "Preset", now.unwrap_or("—"));

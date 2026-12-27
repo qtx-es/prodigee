@@ -589,6 +589,7 @@ pub fn make(path: &Path, id: &str) -> Result<Box<dyn Plugin>, String> {
         };
         let (inputs, outputs) = (channels(kInput), channels(kOutput));
         let played = component.getBusCount(kEvent as _, kInput as _) > 0;
+        let gives = played && component.getBusCount(kEvent as _, kOutput as _) > 0;
 
         // its knobs have to know how the sound starts
         if apart {
@@ -655,7 +656,7 @@ pub fn make(path: &Path, id: &str) -> Result<Box<dyn Plugin>, String> {
             outs: row(outputs.len()),
             waiting: Vec::new(),
         };
-        let found = Found { format: Format::Vst3, path: path.into(), id: id.into(), name, vendor, notes: played && (inputs.is_empty() || kinds.contains("Instrument")), inputs, outputs, knobs, window };
+        let found = Found { format: Format::Vst3, path: path.into(), id: id.into(), name, vendor, notes: played && (inputs.is_empty() || kinds.contains("Instrument")), sends: gives && !outputs.is_empty(), player: gives && outputs.is_empty(), inputs, outputs, knobs, window };
         let room = ids.len() + 8;
         Ok(Box::new(Vst3 {
             component,
@@ -712,7 +713,7 @@ impl Plugin for Vst3 {
             if self.processor.setupProcessing(&mut setup) != kResultOk {
                 return Err("it cannot sound like this".into());
             }
-            for (media, dir) in [(kAudio, kInput), (kAudio, kOutput), (kEvent, kInput)] {
+            for (media, dir) in [(kAudio, kInput), (kAudio, kOutput), (kEvent, kInput), (kEvent, kOutput)] {
                 for i in 0..self.component.getBusCount(media as _, dir as _) {
                     self.component.activateBus(media as _, dir as _, i, 1);
                 }
@@ -813,6 +814,19 @@ impl Plugin for Vst3 {
         };
         // SAFETY: all that it points to is alive until it ends
         unsafe { self.processor.process(&mut data) };
+        for e in self.events[1].list().iter() {
+            let at = e.sampleOffset as i64;
+            // SAFETY: each kind has its own
+            let kind = e.r#type as EventTypes;
+            match () {
+                _ if kind == kNoteOnEvent => {
+                    let n = unsafe { e.__field0.noteOn };
+                    crate::give(block.given, at, n.pitch as i64, n.velocity as f64);
+                }
+                _ if kind == kNoteOffEvent => crate::give(block.given, at, unsafe { e.__field0.noteOff }.pitch as i64, 0.0),
+                _ => {}
+            }
+        }
         match &s.buffers {
             Buffers::Half(_, b) => b.give(block.outs),
             Buffers::Full(_, b) => b.give(block.outs),

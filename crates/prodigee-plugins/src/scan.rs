@@ -76,7 +76,7 @@ pub fn look(format: Format, path: &Path) -> Result<Vec<Found>, String> {
     let all: Vec<_> = ids.iter().map(look).collect();
     // of a file with many, those that work
     match all.iter().find(|a| a.is_ok()) {
-        None => all.into_iter().next().unwrap_or(Ok(Found { format, path: path.into(), id: String::new(), name: String::new(), vendor: String::new(), notes: false, inputs: vec![], outputs: vec![], knobs: vec![], window: false })).map(|_| Vec::new()),
+        None => all.into_iter().next().unwrap_or(Ok(Found { format, path: path.into(), id: String::new(), name: String::new(), vendor: String::new(), notes: false, sends: false, player: false, inputs: vec![], outputs: vec![], knobs: vec![], window: false })).map(|_| Vec::new()),
         Some(_) => Ok(all.into_iter().flatten().collect()),
     }
 }
@@ -146,7 +146,7 @@ fn time(path: &Path) -> u64 {
 
 fn memory() -> Option<PathBuf> {
     let base = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).or_else(|| Some(std::env::home_dir()?.join(".cache")))?;
-    Some(base.join("prodigee/plugins-1.json"))
+    Some(base.join("prodigee/plugins-2.json"))
 }
 
 fn remembered() -> Vec<Entry> {
@@ -264,6 +264,14 @@ fn param(k: &Knob) -> Param {
 
 /// Makes it a module of the catalog.
 pub fn register(found: &Found) -> &'static Spec {
+    if found.sends && !found.player {
+        // the same one can also go before an instrument
+        register_one(&Found { player: true, ..found.clone() });
+    }
+    register_one(found)
+}
+
+fn register_one(found: &Found) -> &'static Spec {
     static KNOWN: Mutex<Vec<(Arc<Found>, &'static Spec)>> = Mutex::new(Vec::new());
     let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
     let kind = found.kind();
@@ -272,8 +280,12 @@ pub fn register(found: &Found) -> &'static Spec {
     }
     known.retain(|(f, _)| f.kind() != kind);
     let kind = leak(&kind);
-    let params: &'static [Param] = found.knobs.iter().map(param).collect::<Vec<_>>().leak();
-    let what = if found.notes { "Instrument" } else { "Effect" };
+    let mut params: Vec<Param> = found.knobs.iter().map(param).collect();
+    if found.player && params.iter().all(|p| p.key != "on") {
+        params.push(choice("On", "Notes", &["off", "on"], 1).key("on"));
+    }
+    let params: &'static [Param] = params.leak();
+    let what = if found.player { "Changes the notes that go to an instrument, or makes others" } else if found.notes { "Instrument" } else { "Effect" };
     let by = if found.vendor.is_empty() { String::new() } else { format!(" by {}", found.vendor) };
     const COLORS: [[u8; 3]; 8] = [[62, 74, 92], [84, 66, 58], [58, 84, 72], [82, 60, 84], [88, 80, 56], [56, 80, 88], [92, 62, 70], [70, 70, 76]];
     let color = COLORS[found.vendor.bytes().chain(found.name.bytes()).fold(7usize, |a, b| a.wrapping_mul(31).wrapping_add(b as usize)) % 8];
@@ -285,9 +297,9 @@ pub fn register(found: &Found) -> &'static Spec {
         about: leak(&format!("{what}{by}, a {} plugin of this computer", found.format.title())),
         color,
         params,
-        inputs: catalog::plugin_inputs(found.inputs.len().min(2) as u8, found.notes),
-        outputs: catalog::plugin_outputs(found.outputs.len().min(PLUGIN_OUTS as usize) as u8),
-        track: if found.notes { Track::Notes } else { Track::None },
+        inputs: if found.player { catalog::plugin_inputs(0, true) } else { catalog::plugin_inputs(found.inputs.len().min(2) as u8, found.notes) },
+        outputs: if found.player { catalog::PLAYS } else { catalog::plugin_outputs(found.outputs.len().min(PLUGIN_OUTS as usize) as u8) },
+        track: if found.notes && !found.player { Track::Notes } else { Track::None },
         place: Place::Rack,
         buses: 0,
         presets: &[],

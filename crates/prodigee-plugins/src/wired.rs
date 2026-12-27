@@ -19,6 +19,8 @@ pub trait Kind: 'static {
     /// Before and after sounding, for those that have more than sound.
     fn before(&self, _: &Block) {}
     fn after(&self, _: *mut c_void) {}
+    /// The notes of the block that has just sounded.
+    fn give(&self, _: &mut Vec<prodigee_core::engine::NoteEvent>) {}
     /// Before it is started, `true` if it is for a file.
     fn mode(&self, _: bool) {}
     fn save(&self, _: *mut c_void) -> Vec<u8> {
@@ -174,6 +176,7 @@ impl<K: Kind> Plugin for Wired<K> {
         if let Some(h) = unsafe { &*self.handles.as_ptr() }.first() {
             self.kind.after(*h);
         }
+        self.kind.give(block.given);
         b.give(block.outs);
     }
 

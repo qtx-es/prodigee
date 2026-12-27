@@ -3,6 +3,7 @@
 
 use crate::grid::{self, Grids, change};
 use crate::hand::MOVED;
+use crate::keys::{self, Do};
 use crate::rack::Action;
 use crate::widgets::*;
 use eframe::egui::*;
@@ -303,16 +304,16 @@ impl Sequencer {
             actions.push(Action::Edit(format!("Cut a clip of {id}"), gone(&all)));
             return None;
         }
-        if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Delete) || i.consume_key(Modifiers::NONE, Key::Backspace)) {
+        if keys::hit(ui.ctx(), Do::Remove) {
             actions.push(Action::Edit(if all.len() > 1 { "Remove clips".into() } else { format!("Remove a clip of {id}") }, gone(&all)));
-        } else if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::J)) {
+        } else if keys::hit(ui.ctx(), Do::Join) {
             actions.push(Action::Edit(format!("Join in {id}"), self.join(project)));
-        } else if ui.input_mut(|i| i.consume_key(Modifiers::SHIFT, Key::M)) {
+        } else if keys::hit(ui.ctx(), Do::Mute) {
             let mute = !clip.mute;
             actions.push(Action::Edit("Mute clips".into(), all.iter().map(|(m, c)| Op::Mark { id: m.id.clone(), clip: c.clip, name: None, color: None, mute: Some(mute) }).collect()));
-        } else if all.len() > 1 && ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::D)) {
+        } else if all.len() > 1 && keys::hit(ui.ctx(), Do::Duplicate) {
             actions.push(Action::Edit("Duplicate clips".into(), self.duplicated(project)));
-        } else if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::D)) {
+        } else if keys::hit(ui.ctx(), Do::Duplicate) {
             self.selected = Some((id, module.free_clip()));
             actions.push(duplicate(module, clip));
         }
@@ -940,7 +941,7 @@ impl Sequencer {
         }
         let armed = spec.param("rec").is_some_and(|p| module.get(p) > 0.5);
         if armed {
-            controller.recording_shape(|start, peaks| {
+            controller.recording_shape(&module.id, |start, peaks| {
                 let steps = project.steps_of(start, (peaks.len() * PEAK) as f32 / controller.sr);
                 let rect = Rect::from_x_y_ranges(x_of(start)..=x_of(start + steps), lane.y_range()).shrink2(vec2(0.0, 1.0));
                 ui.painter().rect_filled(rect, 2.0, Color32::from_rgb(130, 40, 36));
@@ -959,7 +960,11 @@ fn name(ui: &mut Ui, rect: Rect, project: &Project, module: &Module, chosen: boo
     ui.painter().with_clip_rect(rect.with_max_x(rect.right() - 4.0)).text(rect.min + vec2(12.0, 4.0), Align2::LEFT_TOP, module.title(), FontId::proportional(13.0), INK);
     // while it waits to record, what matters is what comes in
     let armed = module.spec().param("rec").is_some_and(|p| module.get(p) > 0.5);
-    meter(ui, Rect::from_min_size(rect.min + vec2(12.0, rect.height() - 11.0), vec2(70.0, 5.0)), if armed { controller.heard() } else { controller.level(&module.id) });
+    meter(ui, Rect::from_min_size(rect.min + vec2(12.0, rect.height() - 11.0), vec2(70.0, 5.0)), match project.cable_to(&module.id, "in") {
+        Some(from) if armed => controller.level(&from.from.module),
+        None if armed => controller.heard(),
+        _ => controller.level(&module.id),
+    });
     let mut x = rect.right() - 4.0;
     let mut switch = |ui: &mut Ui, of: &Module, key: &str, letter: &str, color: Color32| {
         let Some(p) = of.spec().param(key) else { return };

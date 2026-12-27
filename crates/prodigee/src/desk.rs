@@ -215,6 +215,17 @@ impl Desk {
         let arrow = if module.route.is_some() { " >" } else { "" };
         ui.painter().with_clip_rect(line).text(line.center(), Align2::CENTER_CENTER, format!("{name}{arrow}"), FontId::proportional(12.0), INK);
         if master {
+            // what goes for all of the mix
+            let r = ui.interact(line, Id::unique(("strip name", id)), Sense::click());
+            r.widget_info(|| WidgetInfo::labeled(Role::Button, true, "out strip"));
+            Popup::menu(&r).show(|ui| {
+                if ui.button("Record it in a new track").on_hover_text("An audio track with its R on that listens to the whole mix, before its last effects").clicked() {
+                    actions.push(Action::Edit("Record the mix".into(), project.ops_to_record_from(OUT)));
+                }
+                if ui.button(if project.equalizer_of(OUT).is_some() { "Its equalizer" } else { "Add an equalizer" }).clicked() {
+                    actions.push(Action::Equalizer(OUT.into()));
+                }
+            });
             return;
         }
         let r = ui.interact(line, Id::unique(("strip name", id)), Sense::click());
@@ -269,6 +280,14 @@ impl Desk {
                     Op::Route { id: new, to: module.route.clone() },
                 ]));
             }
+            ui.close();
+        }
+        if ui.button("Record it in a new track").on_hover_text("An audio track with its R on that listens to this channel: press Record").clicked() {
+            actions.push(Action::Edit(format!("Record {id}"), project.ops_to_record_from(id)));
+            ui.close();
+        }
+        if ui.button(if project.equalizer_of(id).is_some() { "Its equalizer" } else { "Add an equalizer" }).on_hover_text("The big one, over the desk").clicked() {
+            actions.push(Action::Equalizer(id.clone()));
             ui.close();
         }
         ui.separator();

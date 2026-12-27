@@ -82,6 +82,7 @@ fn silent(project: &Project, takes: &Takes, problem: String) -> Audio {
         let (mut l, mut r) = ([0.0; 480], [0.0; 480]);
         let mut next = std::time::Instant::now();
         while running.load(Relaxed) {
+            player.wake(live::now());
             player.render(&mut l.iter_mut().zip(&mut r));
             next += Duration::from_millis(10);
             std::thread::sleep(next.saturating_duration_since(std::time::Instant::now()));
@@ -196,6 +197,7 @@ mod card {
             move |data: &mut [T], info: &cpal::OutputCallbackInfo| {
                 let time = info.timestamp();
                 shared.output_delay.store(time.playback.duration_since(time.callback).as_secs_f32().to_bits(), Relaxed);
+                player.wake(live::now());
                 for part in data.chunks_mut(PART / channels * channels) {
                     let sound = &mut sound[..part.len()];
                     player.render_all(sound, channels);

@@ -492,6 +492,42 @@ impl Project {
         ops
     }
 
+    /// A new audio track that is ready to record what a channel gives.
+    pub fn ops_to_record_from(&self, channel: &str) -> Vec<Op> {
+        let mut ops = self.ops_to_add("audio");
+        let Some(Op::Add { id, .. }) = ops.first().cloned() else { return Vec::new() };
+        ops.push(Op::connect(if channel == OUT { PortRef::new(OUT, "insert_send") } else { PortRef::new(channel, "out") }, PortRef::new(&id, "in")));
+        ops.push(Op::set(&id, "rec", 1.0));
+        ops.push(Op::Move { id: OUT.into(), index: usize::MAX });
+        ops
+    }
+
+    /// The last equalizer that a channel has before it.
+    pub fn equalizer_of(&self, channel: &str) -> Option<&Module> {
+        let mut at = self.module(channel)?;
+        for _ in 0..self.modules.len() {
+            let port = if at.id == OUT { "insert_return" } else { "in" };
+            at = self.module(&self.cable_to(&at.id, port)?.from.module)?;
+            if at.kind == "equalizer" {
+                return Some(at);
+            }
+        }
+        None
+    }
+
+    /// An equalizer just before a channel, or in the master.
+    pub fn ops_to_equalize(&self, channel: &str) -> Vec<Op> {
+        if channel == OUT {
+            return self.ops_to_insert("equalizer", OUT);
+        }
+        let Some(from) = self.cable_to(channel, "in").map(|c| c.from.clone()) else { return Vec::new() };
+        let mut ops = self.ops_to_add("equalizer");
+        let Some(Op::Add { id, .. }) = ops.first().cloned() else { return Vec::new() };
+        let at = self.modules.iter().position(|m| m.id == from.module).map_or(usize::MAX, |i| i + 1);
+        ops.extend([Op::connect(from, PortRef::new(&id, "in")), Op::connect(PortRef::new(&id, "out"), PortRef::new(channel, "in")), Op::Move { id, index: at }]);
+        ops
+    }
+
     /// Adds a player just before an instrument, after the others that it has.
     fn ops_to_play_through(&self, kind: &str, track: &str) -> Vec<Op> {
         let Some(instrument) = self.instrument_of(track) else { return Vec::new() };

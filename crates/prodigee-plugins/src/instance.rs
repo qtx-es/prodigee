@@ -4,8 +4,8 @@
 use crate::home::{at_home, every, leave, send_home};
 use crate::{Block, Format, Found, Moment, Moved, Plugin, What, make, window};
 use base64::prelude::{BASE64_STANDARD, Engine as _};
-use prodigee_core::catalog::{Maker, Param, PLUGIN_OUTS};
-use prodigee_core::engine::{BLOCK, Context, Inputs, Processor, Signal};
+use prodigee_core::catalog::{self, Maker, Param, PLUGIN_OUTS};
+use prodigee_core::engine::{BLOCK, Context, Inputs, NoteEvent, Processor, Signal};
 use prodigee_core::ops::Op;
 use prodigee_core::project::{Module, Project};
 use std::cell::RefCell;
@@ -43,6 +43,7 @@ struct Side {
     events: Vec<(usize, What)>,
     wheels: [f64; 3],
     steady: i64,
+    given: Vec<NoteEvent>,
 }
 
 fn open_gate(gate: &Mutex<Side>) -> MutexGuard<'_, Side> {
@@ -64,6 +65,7 @@ impl Instance {
             events: Vec::with_capacity(2048),
             wheels: [0.0; 3],
             steady: 0,
+            given: Vec::with_capacity(crate::GIVEN),
         };
         Ok(Arc::new(Instance { initial: plugin.save(), moved: plugin.moved().clone(), latency: AtomicUsize::new(0), gate: Mutex::new(side), plugin: Both(plugin), knobs }))
     }
@@ -162,15 +164,25 @@ pub struct Card {
 }
 
 impl Card {
+    /// One that has what the module says, and still has to start.
+    fn fresh(&self, module: &Module, state: &str, sr: f64, live: bool) -> Result<Arc<Instance>, String> {
+        let instance = Instance::new(&self.found, self.params)?;
+        if self.found.format == Format::Vst2 {
+            // many break if a knob is moved while they are off
+            instance.start(sr, live)?;
+        }
+        if !state.is_empty() {
+            instance.load(state);
+        }
+        instance.set(module);
+        Ok(instance)
+    }
+
     fn instance(&'static self, module: &Module, sr: f64, is_live: bool) -> Result<Arc<Instance>, String> {
         let state: Arc<str> = module.plugin.as_ref().map_or_else(|| "".into(), |p| p.state.clone());
         if !is_live {
             // always a new one: many keep the end of what they played before
-            let instance = Instance::new(&self.found, self.params)?;
-            if !state.is_empty() {
-                instance.load(&state);
-            }
-            instance.set(module);
+            let instance = self.fresh(module, &state, sr, false)?;
             instance.start(sr, false)?;
             return Ok(instance);
         }
@@ -184,11 +196,8 @@ impl Card {
                 instance
             }
             None => {
-                let instance = Instance::new(&self.found, self.params)?;
-                if !state.is_empty() {
-                    instance.load(&state);
-                }
-                instance.set(module);
+                let instance = self.fresh(module, &state, sr, true)?;
+                instance.start(sr, true)?;
                 instance
             }
         };
@@ -213,7 +222,7 @@ impl Maker for Card {
         let card: &'static Card = unsafe { &*std::ptr::from_ref(self) };
         let effect = !card.found.inputs.is_empty();
         match at_home(|| card.instance(module, sr, live)) {
-            Ok(instance) => Box::new(Handle { instance: Some(instance), params: card.params, effect, sidechain: card.found.inputs.len() > 1 }),
+            Ok(instance) => Box::new(Handle { instance: Some(instance), params: card.params, effect, sidechain: card.found.inputs.len() > 1, on: card.params.iter().position(|p| p.key == "on").filter(|_| card.found.player), was: false, playing: false, down: [false; 128] }),
             Err(e) => {
                 if let Ok(mut all) = PROBLEMS.lock() {
                     all.push(format!("{} does not start: {e}", card.found.name));
@@ -230,7 +239,7 @@ impl Maker for Card {
 
     fn card(&self) -> prodigee_core::project::Plugin {
         let f = &self.found;
-        prodigee_core::project::Plugin { name: f.name.clone(), vendor: f.vendor.clone(), notes: f.notes, inputs: f.inputs.len().min(2) as u8, outputs: f.outputs.len().min(PLUGIN_OUTS as usize) as u8, state: "".into() }
+        prodigee_core::project::Plugin { name: f.name.clone(), vendor: f.vendor.clone(), notes: f.notes, inputs: f.inputs.len().min(2) as u8, outputs: if f.player { 0 } else { f.outputs.len().min(PLUGIN_OUTS as usize) as u8 }, player: f.player, state: "".into() }
     }
 }
 
@@ -240,6 +249,9 @@ struct Nothing(bool);
 impl Processor for Nothing {
     fn process(&mut self, _: &Context, _: &[f64], inputs: &Inputs, outs: &mut [Signal]) {
         through(self.0, inputs, outs);
+    }
+    fn play(&mut self, cx: &Context, _: &[f64], out: &mut Vec<NoteEvent>) {
+        catalog::pass(cx, out);
     }
 }
 
@@ -261,6 +273,12 @@ struct Handle {
     params: &'static [Param],
     effect: bool,
     sidechain: bool,
+    /// Of one that goes before an instrument: its switch, how it was, and the
+    /// keys that it has down.
+    on: Option<usize>,
+    was: bool,
+    playing: bool,
+    down: [bool; 128],
 }
 
 impl Drop for Handle {
@@ -273,14 +291,14 @@ impl Drop for Handle {
 
 const DEAF: u32 = 200;
 
-impl Processor for Handle {
-    fn process(&mut self, cx: &Context, p: &[f64], inputs: &Inputs, outs: &mut [Signal]) {
-        let Some(instance) = &self.instance else { return };
-        let effect = self.effect;
+impl Handle {
+    /// `false` if it cannot now. `out` gets its notes.
+    fn block(&mut self, cx: &Context, p: &[f64], inputs: Option<&Inputs>, outs: &mut [Signal], out: Option<&mut Vec<NoteEvent>>) -> bool {
+        let Some(instance) = &self.instance else { return false };
         // it is reading something: a moment of silence, never waiting
-        let Ok(mut side) = instance.gate.try_lock() else { return through(effect, inputs, outs) };
+        let Ok(mut side) = instance.gate.try_lock() else { return false };
         if !side.running {
-            return through(effect, inputs, outs);
+            return false;
         }
         let side = &mut *side;
         side.changes.clear();
@@ -327,10 +345,55 @@ impl Processor for Handle {
         };
         side.steady += BLOCK as i64;
         static QUIET: [f64; BLOCK] = [0.0; BLOCK];
-        let count = effect as usize + self.sidechain as usize;
-        let pairs = [0, 1].map(|i| if i < count { inputs.audio(i) } else { (&QUIET, &QUIET) });
+        let count = self.effect as usize + self.sidechain as usize;
+        let pairs = [0, 1].map(|i| inputs.filter(|_| i < count).map_or((&QUIET, &QUIET), |all| all.audio(i)));
         let pairs = &pairs[..count];
-        instance.plugin.0.sound(&mut Block { inputs: pairs, outs, events: &side.events, changes: &side.changes, now });
+        side.given.clear();
+        instance.plugin.0.sound(&mut Block { inputs: pairs, outs, events: &side.events, changes: &side.changes, now, given: &mut side.given });
+        if let Some(out) = out {
+            // in order, and first those that end
+            side.given.sort_unstable_by(|a, b| a.at.cmp(&b.at).then((a.vel > 0.0).cmp(&(b.vel > 0.0))));
+            let room = out.capacity() - out.len();
+            out.extend(side.given.iter().take(room));
+        }
+        true
+    }
+}
+
+impl Processor for Handle {
+    fn process(&mut self, cx: &Context, p: &[f64], inputs: &Inputs, outs: &mut [Signal]) {
+        if !self.block(cx, p, Some(inputs), outs, None) {
+            through(self.effect, inputs, outs);
+        }
+    }
+
+    fn play(&mut self, cx: &Context, p: &[f64], out: &mut Vec<NoteEvent>) {
+        let on = self.on.is_none_or(|i| p[i] > 0.5) && self.instance.is_some();
+        if on != self.was {
+            // nobody else would end what it left
+            self.was = on;
+            for (pitch, down) in self.down.iter_mut().enumerate() {
+                if std::mem::take(down) {
+                    out.push(NoteEvent { at: 0, pitch: pitch as u8, vel: 0.0 });
+                }
+            }
+        }
+        if on {
+            self.block(cx, p, None, &mut [], Some(out));
+        } else {
+            catalog::pass(cx, out);
+        }
+        for n in out.iter() {
+            self.down[n.pitch as usize & 127] = n.vel > 0.0;
+        }
+        // some hold notes until they get another: not when the song stops
+        if std::mem::replace(&mut self.playing, cx.playing) && !cx.playing {
+            for (pitch, down) in self.down.iter_mut().enumerate() {
+                if out.len() < out.capacity() && std::mem::take(down) {
+                    out.push(NoteEvent { at: BLOCK - 1, pitch: pitch as u8, vel: 0.0 });
+                }
+            }
+        }
     }
 
     fn latency(&self) -> usize {

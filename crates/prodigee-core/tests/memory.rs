@@ -72,7 +72,7 @@ fn watch(part: usize, parts: usize) {
     let mut midi = control.open_keyboard().unwrap();
     let mut input = control.open_input().unwrap();
     control.aim(Some("synth1"));
-    control.record(0.0, true);
+    control.record(0.0, &[None, Some("audio1".into())]);
     let (mut l, mut r) = ([0.0; 480], [0.0; 480]);
     let mut play = |blocks: usize| {
         for i in 0..blocks {

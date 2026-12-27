@@ -9,6 +9,7 @@ pub mod document;
 pub mod dsp;
 pub mod engine;
 pub mod file;
+pub mod follow;
 pub mod immersive;
 pub mod live;
 pub mod modules;

@@ -20,5 +20,9 @@ x11rb = "0.14.0"
 name = "tiny"
 crate-type = ["cdylib"]
 
+[[example]]
+name = "tiny_notes"
+crate-type = ["cdylib"]
+
 [dev-dependencies]
 x11rb = { version = "0.14.0", features = ["xtest"] }

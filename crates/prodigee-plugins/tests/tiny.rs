@@ -11,15 +11,18 @@ use serde_json::{Value, json};
 const SR: f64 = 48000.0;
 
 fn tiny() -> Found {
+    look(Format::Ladspa, &file("libtiny.so")).unwrap().remove(0)
+}
+
+fn file(name: &str) -> std::path::PathBuf {
     let mut folder = std::env::current_exe().unwrap();
-    let file = loop {
+    loop {
         assert!(folder.pop(), "cargo builds the examples with the tests");
-        let file = folder.join("examples/libtiny.so");
+        let file = folder.join("examples").join(name);
         if file.is_file() {
-            break file;
+            return file;
         }
-    };
-    look(Format::Ladspa, &file).unwrap().remove(0)
+    }
 }
 
 fn apply(p: &mut Project, ops: Value) {
@@ -106,4 +109,86 @@ fn without_it_the_sound_goes_through() {
     let p = Project::from_json(&text.replace("ladspa:78:gone", kind)).unwrap();
     render(&p, &Takes::new(), SR, 0.0, 1.0, 0.0, &["x"]);
     assert!(problems().iter().any(|e| e.contains("Tiny Gain does not start")));
+}
+
+/// What an instrument gets in some blocks: pitch and velocity in hundredths.
+fn heard(p: &Project, live: bool, steps: f64) -> Vec<(u8, u8)> {
+    let mut engine = Engine::new(Box::new(Plan::of(p, &Takes::new(), SR, live, |_| Default::default())), SR);
+    engine.handle(prodigee_core::engine::Message::Play);
+    let mut all = Vec::new();
+    while engine.step < steps {
+        engine.step_block(|_, _| {});
+        all.extend(engine.notes("s").iter().map(|n| (n.pitch, (n.vel * 100.0).round() as u8)));
+    }
+    all
+}
+
+#[test]
+fn one_that_only_gives_notes_goes_before_the_instrument() {
+    let _alone = alone();
+    let found = look(Format::Clap, &file("libtiny_notes.so")).unwrap();
+    let is: Vec<_> = found.iter().map(|f| (f.name.as_str(), f.notes, f.sends, f.player)).collect();
+    assert_eq!(is, [("Tiny Notes", true, false, true), ("Tiny Both", false, true, false)]);
+    let spec = register(&found[0]);
+    assert!(spec.player() && spec.param("on").is_some());
+    let mut p = Project::default();
+    p.apply(&p.ops_to_add("synth")).unwrap();
+    let text = p.to_json().replace("synth1", "s");
+    let mut p = Project::from_json(&text).unwrap();
+    apply(&mut p, json!([{"op": "clip", "id": "s", "clip": 1, "start": 0, "len": 16, "notes": [{"step": 0, "pitch": 48, "len": 2, "vel": 0.8}, {"step": 4, "pitch": 50, "len": 2, "vel": 0.6}]}]));
+    p.apply(&p.ops_to_insert(spec.kind, "s")).unwrap();
+    let id = p.players("s")[0].id.clone();
+    let one = [(48, 80), (60, 40), (48, 0), (60, 0)];
+    let two = [(50, 60), (62, 30), (50, 0), (62, 0)];
+    assert_eq!(heard(&p, false, 8.0), [one, two].concat());
+    // its knob, and its switch
+    apply(&mut p, json!([{"op": "set", "id": id, "params": {"p3": 7}}]));
+    assert_eq!(heard(&p, true, 3.0), [(48, 80), (55, 40), (48, 0), (55, 0)]);
+    tidy(&Project::default());
+    let mut off = p.clone();
+    apply(&mut off, json!([{"op": "set", "id": id, "params": {"on": "off"}}]));
+    assert_eq!(heard(&off, false, 8.0), [(48, 80), (48, 0), (50, 60), (50, 0)]);
+
+    // turned off with a key down, nothing is left sounding
+    let mut engine = Engine::new(Box::new(Plan::of(&p, &Takes::new(), SR, false, |_| Default::default())), SR);
+    let (node, param) = (engine.find(&id).unwrap(), spec.params.iter().position(|q| q.key == "on").unwrap());
+    engine.handle(prodigee_core::engine::Message::Play);
+    engine.step_block(|_, _| {});
+    assert_eq!(engine.notes("s").len(), 2);
+    engine.handle(prodigee_core::engine::Message::Param { node, param, value: 0.0 });
+    engine.step_block(|_, _| {});
+    assert_eq!(engine.notes("s").iter().map(|n| (n.pitch, n.vel)).collect::<Vec<_>>(), [(48, 0.0), (55, 0.0)]);
+
+    // what it plays can be written down, and then it is off
+    let ops = p.ops_to_write_down("s", &Takes::new()).unwrap();
+    let mut written = p.clone();
+    written.apply(&ops).unwrap();
+    assert_eq!(heard(&written, false, 8.0), heard(&p, false, 8.0));
+
+    // without it, the notes go through and it is kept
+    let text = p.to_json().replace("tiny.notes", "tiny.gone").replace("Tiny Notes", "Gone Notes");
+    let q = Project::from_json(&text).unwrap();
+    assert_eq!(q.to_json(), text);
+    assert_eq!(heard(&q, false, 8.0), [(48, 80), (48, 0), (50, 60), (50, 0)]);
+}
+
+#[test]
+fn one_with_sound_and_notes_goes_in_both_places() {
+    let _alone = alone();
+    let found = look(Format::Clap, &file("libtiny_notes.so")).unwrap().remove(1);
+    let sound = register(&found);
+    assert!(!sound.player() && sound.outputs[0].key == "out");
+    let notes = prodigee_core::catalog::spec(&format!("{}#notes", sound.kind)).unwrap();
+    assert!(notes.player() && notes.title == sound.title);
+    let mut p = Project::default();
+    p.apply(&p.ops_to_add("synth")).unwrap();
+    let mut p = Project::from_json(&p.to_json().replace("synth1", "s")).unwrap();
+    apply(&mut p, json!([{"op": "clip", "id": "s", "clip": 1, "start": 0, "len": 16, "notes": [{"step": 0, "pitch": 48, "len": 2, "vel": 0.8}]}]));
+    let before = render(&p, &Takes::new(), SR, 0.0, 8.0, 0.0, &["s"]);
+    p.apply(&p.ops_to_insert(sound.kind, "s")).unwrap();
+    let channel = p.channel_of("s").unwrap().id.clone();
+    let after = render(&p, &Takes::new(), SR, 0.0, 8.0, 0.0, &["s", &channel]);
+    assert_eq!(before.tracks["s"], after.tracks["s"]);
+    p.apply(&p.ops_to_insert(notes.kind, "s")).unwrap();
+    assert_eq!(heard(&p, false, 4.0), [(48, 80), (60, 40), (48, 0), (60, 0)]);
 }

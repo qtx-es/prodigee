@@ -1228,7 +1228,7 @@ fn plugins_have_a_place() {
         ..Default::default()
     };
     // there is no such file, so it has no sound: the rest is as with any other
-    let found = Found { format: Format::Clap, path: "/nowhere/great.clap".into(), id: "org.great".into(), name: "Great Synth".into(), vendor: "Somebody".into(), notes: true, inputs: vec![], outputs: vec![2, 2], knobs: (0..60).map(knob).collect(), window: true };
+    let found = Found { format: Format::Clap, path: "/nowhere/great.clap".into(), id: "org.great".into(), name: "Great Synth".into(), vendor: "Somebody".into(), notes: true, sends: true, player: false, inputs: vec![], outputs: vec![2, 2], knobs: (0..60).map(knob).collect(), window: true };
     register(&found);
     let mut h = open(Project::default(), MockHttpClient::new());
     for name in ["Add", "Plugins"] {
@@ -1236,7 +1236,11 @@ fn plugins_have_a_place() {
         h.run_steps(3);
     }
     shot(&mut h, "plugins_menu");
-    h.get_by_label_contains("Great Synth").click();
+    // it also gives notes, so it can go before another
+    let mut both: Vec<_> = h.get_all_by_label_contains("Great Synth").map(|n| n.rect().center()).collect();
+    both.sort_by(|a, b| a.y.total_cmp(&b.y));
+    assert_eq!(both.len(), 2);
+    click(&mut h, both[0]);
     h.run_steps(5);
     h.key_press(Key::Escape);
     h.run_steps(5);
@@ -1251,6 +1255,18 @@ fn plugins_have_a_place() {
     drag(&mut h, at, at - vec2(0.0, 40.0));
     assert!(h.state().project().module("great_synth1").unwrap().params["p24"] > 0.6);
     shot(&mut h, "plugin");
+    for name in ["Add", "Plugins"] {
+        h.get_by_label(name).click();
+        h.run_steps(3);
+    }
+    click(&mut h, both[1]);
+    h.run_steps(5);
+    h.key_press(Key::Escape);
+    h.run_steps(3);
+    let p = h.state().project();
+    let before = p.modules.iter().find(|m| m.kind.ends_with("#notes")).unwrap();
+    assert_eq!(p.cable_to("great_synth1", "notes").unwrap().from.module, before.id);
+    shot(&mut h, "plugin_before");
     // in another computer: nothing of it is lost
     let text = h.state().project().to_json().replace("org.great", "org.other");
     let p = Project::from_json(&text).unwrap();
@@ -1281,4 +1297,148 @@ fn a_click_chooses_the_version() {
     h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
     h.run_steps(3);
     assert_eq!(now(&h).0, "a");
+}
+
+/// Records what a channel gives, chosen from its strip, and from the module.
+#[test]
+fn a_channel_is_recorded_in_a_track() {
+    let mut h = open(demo::project(), MockHttpClient::new());
+    h.key_press(Key::F5);
+    h.run_steps(2);
+    let at = rect(&h, "bass_ch strip").center();
+    right_click(&mut h, at);
+    let at = rect(&h, "Record it in a new track").center();
+    click(&mut h, at);
+    h.run_steps(2);
+    let from = |h: &Harness<App>| h.state().project().cable_to("audio1", "in").map(|c| c.from.to_string());
+    assert_eq!(from(&h).as_deref(), Some("bass_ch.out"));
+    h.get_by_label("Count-in").click();
+    h.run_steps(2);
+    h.get_by_label("Record").click();
+    h.run_steps(2);
+    std::thread::sleep(Duration::from_millis(900));
+    h.run_steps(2);
+    h.get_by_label("Stop").click();
+    let limit = Instant::now() + Duration::from_secs(5);
+    while h.state().project().module("audio1").unwrap().clips.is_empty() {
+        assert!(Instant::now() < limit, "the recording does not arrive");
+        std::thread::sleep(Duration::from_millis(10));
+        h.step();
+    }
+    assert_eq!(clip(&h, "audio1", 1).start, 0.0);
+    // from the rack, another thing
+    h.key_press(Key::F6);
+    h.run_steps(3);
+    h.get_by_label("audio1 records").scroll_to_me();
+    h.run_steps(20);
+    let at = rect(&h, "audio1 records").center();
+    click(&mut h, at);
+    shot(&mut h, "records");
+    let at = rect(&h, "The whole mix").center();
+    click(&mut h, at);
+    h.run_steps(2);
+    assert_eq!(from(&h).as_deref(), Some("out.insert_send"));
+    let at = rect(&h, "audio1 records").center();
+    click(&mut h, at);
+    let at = rect(&h, "The sound card").center();
+    click(&mut h, at);
+    h.run_steps(2);
+    assert_eq!(from(&h), None);
+}
+
+#[test]
+fn the_keys_of_the_commands_are_chosen() {
+    let mut h = open(demo::project(), MockHttpClient::new());
+    h.get_by_label("File").click();
+    h.run_steps(2);
+    h.get_by_label("Keys of the commands…").click();
+    h.run_steps(3);
+    shot(&mut h, "keys");
+    let looping = |h: &Harness<App>| h.state().project().looping.on;
+    let before = looping(&h);
+    h.get_by_label("key of loop").click();
+    h.run_steps(2);
+    // that key was of another, which loses it
+    h.key_press(Key::F7);
+    h.run_steps(2);
+    assert_eq!(looping(&h), before);
+    assert!(h.query_by_label("ruler").is_some() && h.query_by_label_contains("Sequencer had it").is_some());
+    h.key_press(Key::F7);
+    h.run_steps(2);
+    assert_eq!(looping(&h), !before);
+    h.key_press(Key::L);
+    h.run_steps(2);
+    assert_eq!(looping(&h), !before);
+    h.get_by_label("All as they came").click();
+    h.run_steps(2);
+    h.key_press(Key::L);
+    h.run_steps(2);
+    assert_eq!(looping(&h), before);
+    // Esc leaves it as it was, and Shift counts
+    h.get_by_label("key of loop").click();
+    h.run_steps(2);
+    h.key_press(Key::Escape);
+    h.run_steps(2);
+    h.key_press_modifiers(Modifiers::SHIFT, Key::L);
+    h.run_steps(2);
+    assert_eq!(looping(&h), before);
+    h.key_press(Key::F7);
+    h.run_steps(2);
+    assert!(h.query_by_label("ruler").is_none());
+}
+
+#[test]
+fn the_song_goes_with_the_clock_of_another() {
+    let mut h = open(demo::project(), MockHttpClient::new());
+    h.state_mut().follow(Some("box"));
+    h.run_steps(2);
+    assert!(h.query_by_label_contains("waits for the clock").is_some());
+    h.key_press(Key::Space);
+    h.run_steps(2);
+    assert!(!h.state().playing() && h.query_by_label_contains("it starts when the other machine does").is_some());
+    let period = Duration::from_secs_f64(60.0 / 100.0 / 24.0);
+    let mut next = Instant::now();
+    h.state().beat("box", &[0xfa]);
+    for i in 0..72 {
+        h.state().beat("box", &[0xf8]);
+        h.state().beat("another", &[0xfc]);
+        next += period;
+        if i % 4 == 0 {
+            h.step();
+        }
+        std::thread::sleep(next.saturating_duration_since(Instant::now()));
+    }
+    h.run_steps(2);
+    assert!(h.state().playing());
+    let tempo = h.state().project().tempo;
+    assert!((tempo - 100.0).abs() < 2.0, "{tempo}");
+    shot(&mut h, "follows");
+    h.state().beat("box", &[0xfc]);
+    std::thread::sleep(Duration::from_millis(100));
+    h.run_steps(3);
+    assert!(!h.state().playing());
+    h.state_mut().follow(None);
+    h.key_press(Key::Space);
+    h.run_steps(3);
+    assert!(h.state().playing());
+}
+
+#[test]
+fn the_equalizer_opens_over_the_desk() {
+    let mut h = open(demo::project(), MockHttpClient::new());
+    h.key_press(Key::F5);
+    h.run_steps(2);
+    for (strip, channel, has) in [("pad_ch strip", "pad_ch", false), ("pad_ch strip", "pad_ch", true), ("out strip", "out", false)] {
+        let at = rect(&h, strip).center();
+        if strip == "out strip" { click(&mut h, at) } else { right_click(&mut h, at) }
+        let had = h.state().project().equalizer_of(channel).is_some();
+        assert_eq!(had, has);
+        let at = rect(&h, if has { "Its equalizer" } else { "Add an equalizer" }).center();
+        click(&mut h, at);
+        h.run_steps(4);
+        assert!(h.state().project().equalizer_of(channel).is_some());
+        assert_eq!(h.state().project().modules.iter().filter(|m| m.kind == "equalizer").count(), if channel == "out" { 2 } else { 1 });
+    }
+    shot(&mut h, "desk_equalizer");
+    assert!(h.query_by_label_contains("Equalizer of the master").is_some());
 }

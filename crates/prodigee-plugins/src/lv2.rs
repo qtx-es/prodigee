@@ -239,12 +239,18 @@ impl Mail {
     }
 
     fn put(&self, number: u32, data: &[u8]) -> bool {
+        self.put_all(number, &[data])
+    }
+
+    /// Several parts as one.
+    fn put_all(&self, number: u32, parts: &[&[u8]]) -> bool {
         let Ok(mut all) = self.0.try_lock() else { return false };
-        let good = all.len() + data.len() + 8 <= ROOM;
+        let long: usize = parts.iter().map(|p| p.len()).sum();
+        let good = all.len() + long + 8 <= ROOM;
         if good {
             all.extend_from_slice(&number.to_le_bytes());
-            all.extend_from_slice(&(data.len() as u32).to_le_bytes());
-            all.extend_from_slice(data);
+            all.extend_from_slice(&(long as u32).to_le_bytes());
+            parts.iter().for_each(|p| all.extend_from_slice(p));
         }
         good
     }
@@ -312,8 +318,13 @@ impl Ids {
 
 const EVENTS: usize = 1 << 15;
 
+/// With so many bytes at least.
+fn room(size: f64) -> Room {
+    vec![0; (size.min(1e6) as usize).max(EVENTS).div_ceil(8)].into()
+}
+
 /// A port of events, in eights so that it is well aligned.
-type Room = Box<[u64; EVENTS / 8]>;
+type Room = Box<[u64]>;
 
 struct Events {
     port: usize,
@@ -346,7 +357,7 @@ impl Writer<'_> {
 
 fn bytes(room: &mut Room) -> &mut [u8] {
     // SAFETY: the same memory, seen by bytes
-    unsafe { std::slice::from_raw_parts_mut(room.as_mut_ptr().cast(), EVENTS) }
+    unsafe { std::slice::from_raw_parts_mut(room.as_mut_ptr().cast(), 8 * room.len()) }
 }
 
 struct Work {
@@ -616,7 +627,8 @@ impl Kind for Lv2 {
             let room = bytes(unsafe { &mut *e.room.get() });
             if !e.input {
                 // it is told how much there is
-                room[..4].copy_from_slice(&(EVENTS as u32 - 8).to_ne_bytes());
+                let size = room.len() as u32 - 8;
+                room[..4].copy_from_slice(&size.to_ne_bytes());
                 room[4..8].copy_from_slice(&self.ids.chunk.to_ne_bytes());
                 continue;
             }
@@ -664,23 +676,18 @@ impl Kind for Lv2 {
                 }
             }
         }
-        for e in self.events.iter().filter(|e| !e.input) {
-            let room = bytes(unsafe { &mut *e.room.get() });
-            let word = |at: usize| u32::from_ne_bytes([room[at], room[at + 1], room[at + 2], room[at + 3]]);
-            if word(4) != self.ids.sequence {
-                continue;
+        self.each_event(|port, _, kind, body| {
+            // with its size and its kind before it
+            self.to_window.put_all(port as u32, &[&(body.len() as u32).to_ne_bytes(), &kind.to_ne_bytes(), body]);
+        });
+    }
+
+    fn give(&self, given: &mut Vec<prodigee_core::engine::NoteEvent>) {
+        self.each_event(|_, at, kind, body| {
+            if kind == self.ids.midi {
+                crate::give_midi(given, at, body);
             }
-            let end = (word(0) as usize + 8).min(EVENTS);
-            let mut at = 16;
-            while at + 16 <= end {
-                let next = at + 16 + word(at + 8) as usize;
-                if next > end {
-                    break;
-                }
-                self.to_window.put(e.port as u32, &room[at + 8..next]);
-                at = next.next_multiple_of(8);
-            }
-        }
+        });
     }
 
     fn save(&self, handle: *mut c_void) -> Vec<u8> {
@@ -800,12 +807,34 @@ impl Kind for Lv2 {
 }
 
 impl Lv2 {
+    /// What it wrote in its ports: which one, the sample, the kind and what it is.
+    fn each_event(&self, mut f: impl FnMut(usize, i64, u32, &[u8])) {
+        for e in self.events.iter().filter(|e| !e.input) {
+            let room = bytes(unsafe { &mut *e.room.get() });
+            let word = |at: usize| u32::from_ne_bytes([room[at], room[at + 1], room[at + 2], room[at + 3]]);
+            if word(4) != self.ids.sequence {
+                continue;
+            }
+            let end = (word(0) as usize + 8).min(room.len());
+            let mut at = 16;
+            while at + 16 <= end {
+                let next = at + 16 + word(at + 8) as usize;
+                if next > end {
+                    break;
+                }
+                let sample = i64::from_ne_bytes(std::array::from_fn(|i| room[at + i]));
+                f(e.port, sample, word(at + 12), &room[at + 16..next]);
+                at = next.next_multiple_of(8);
+            }
+        }
+    }
+
     /// The ports of events without anything, before it sounds.
     fn empty(&self) {
         for e in &self.events {
             let room = bytes(unsafe { &mut *e.room.get() });
             room[..16].fill(0);
-            let (size, kind) = if e.input { (8, self.ids.sequence) } else { (EVENTS as u32 - 8, self.ids.chunk) };
+            let (size, kind) = if e.input { (8, self.ids.sequence) } else { (room.len() as u32 - 8, self.ids.chunk) };
             room[..4].copy_from_slice(&size.to_ne_bytes());
             room[4..8].copy_from_slice(&kind.to_ne_bytes());
         }
@@ -837,6 +866,7 @@ pub fn make(bundle: &Path, uri: &str) -> Result<Box<dyn Plugin>, String> {
     let mut numbered: Vec<_> = all("port").filter_map(|p| Some((facts.number(p, "index")? as usize, p))).collect();
     numbered.sort();
     let mut ports = Ports { count: numbered.last().map_or(0, |p| p.0 + 1), ..Default::default() };
+    let mut gives = false;
     let (mut knobs, mut events, mut aside) = (Vec::new(), Vec::<Events>::new(), Vec::new());
     for &(at, port) in &numbered {
         let is = |name| facts.is(port, LV2, name);
@@ -849,8 +879,13 @@ pub fn make(bundle: &Path, uri: &str) -> Result<Box<dyn Plugin>, String> {
             list.push(at);
         } else if facts.is(port, ATOM, "AtomPort") {
             let midi = facts.all(port, ATOM, "supports").any(|s| s.ends_with("midi#MidiEvent"));
-            let main = input && (midi || role.ends_with("#control")) && !events.iter().any(|e| e.main);
-            events.push(Events { port: at, input, main, room: UnsafeCell::new(Box::new([0; EVENTS / 8])) });
+            gives |= !input && midi;
+            // the time of the song also goes there, for one that makes notes from nothing
+            let time = facts.all(port, ATOM, "supports").any(|s| s.ends_with("time#Position"));
+            let main = input && (midi || time || role.ends_with("#control")) && !events.iter().any(|e| e.main);
+            // those that draw a lot ask for more
+            let size = facts.get(port, "http://lv2plug.in/ns/ext/resize-port#", "minimumSize").and_then(|n| n.parse().ok()).unwrap_or(0.0);
+            events.push(Events { port: at, input, main, room: UnsafeCell::new(room(size)) });
             ports.own.push(at);
         } else if is("ControlPort") {
             let default = facts.number(port, "default").unwrap_or(0.0);
@@ -866,13 +901,15 @@ pub fn make(bundle: &Path, uri: &str) -> Result<Box<dyn Plugin>, String> {
             }
         } else if is("CVPort") {
             // silence, in a room of its own
-            events.push(Events { port: at, input: false, main: false, room: UnsafeCell::new(Box::new([0; EVENTS / 8])) });
+            events.push(Events { port: at, input: false, main: false, room: UnsafeCell::new(room(0.0)) });
             ports.own.push(at);
         } else if !has("connectionOptional") {
             return Err("it has a port that is not known".into());
         }
     }
-    if ports.outs.is_empty() {
+    // from a sound that it would not have
+    gives &= ports.ins.is_empty() || !ports.outs.is_empty();
+    if ports.outs.is_empty() && !gives {
         return Err("it gives no sound".into());
     }
     // the keys come after a whole pair, and go in a bus of their own
@@ -884,7 +921,7 @@ pub fn make(bundle: &Path, uri: &str) -> Result<Box<dyn Plugin>, String> {
         inputs.push(aside.len());
         ports.ins.extend(aside);
     }
-    let outputs = if ports.twice() || ports.outs.len() > 1 { outputs } else { vec![1] };
+    let outputs = if ports.twice() || ports.outs.len() != 1 { outputs } else { vec![1] };
     let played = events.iter().any(|e| e.main) && (inputs.is_empty() || facts.is(uri, LV2, "InstrumentPlugin"));
 
     let folder = |p: &Path| CString::new(format!("{}/", p.display())).map_err(|e| e.to_string());
@@ -894,7 +931,7 @@ pub fn make(bundle: &Path, uri: &str) -> Result<Box<dyn Plugin>, String> {
     });
     let vendor = facts.all(uri, "http://usefulinc.com/ns/doap#", "maintainer").chain(facts.all(uri, "http://usefulinc.com/ns/doap#", "developer")).find_map(|m| facts.get(m, "http://xmlns.com/foaf/0.1/", "name")).unwrap_or("").to_string();
     let name = facts.get(uri, "http://usefulinc.com/ns/doap#", "name").map_or_else(|| bundle.file_stem().unwrap_or_default().to_string_lossy().into_owned(), str::to_string);
-    let found = Found { format: Format::Lv2, path: bundle.into(), id: uri.into(), name, vendor, notes: played, inputs, outputs, knobs, window: ui.is_some() };
+    let found = Found { format: Format::Lv2, path: bundle.into(), id: uri.into(), name, vendor, notes: played, sends: gives && !outputs.is_empty() && !facts.is(uri, LV2, "MIDIPlugin"), player: gives && (outputs.is_empty() || facts.is(uri, LV2, "MIDIPlugin")), inputs, outputs, knobs, window: ui.is_some() };
 
     let moved = Moved::new(found.knobs.len());
     let work = Box::new(Work { todo: Mail::new(), done: Mail::new(), offline: Cell::new(false), handle: Cell::new(null_mut()), worker: Cell::new(null()) });

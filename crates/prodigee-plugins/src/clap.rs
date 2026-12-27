@@ -1,6 +1,6 @@
 use crate::home::{every, here, leave, when};
 use crate::lines::Lines;
-use crate::{Block, Format, Found, Knob, Moved, Plugin, What, chars, library, text};
+use crate::{Block, Format, Found, GIVEN, Knob, Moved, Plugin, What, chars, give, give_midi, library, text};
 use clap_sys::audio_buffer::clap_audio_buffer;
 use clap_sys::entry::clap_plugin_entry;
 use clap_sys::events::*;
@@ -22,7 +22,7 @@ use clap_sys::plugin::clap_plugin;
 use clap_sys::process::{CLAP_PROCESS_ERROR, clap_process};
 use clap_sys::stream::*;
 use clap_sys::version::CLAP_VERSION;
-use prodigee_core::engine::BLOCK;
+use prodigee_core::engine::{BLOCK, NoteEvent};
 use std::cell::{Cell, UnsafeCell};
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::path::Path;
@@ -47,6 +47,8 @@ struct Host {
     /// The ids of the knobs, in order.
     ids: UnsafeCell<Vec<(u32, usize)>>,
     closed: Cell<bool>,
+    /// The notes that it gave in this block.
+    given: UnsafeCell<Vec<NoteEvent>>,
 }
 
 impl Host {
@@ -269,6 +271,7 @@ pub fn make(path: &Path, id: &str) -> Result<Box<dyn Plugin>, String> {
         files: UnsafeCell::default(),
         ids: UnsafeCell::default(),
         closed: Cell::new(false),
+        given: UnsafeCell::new(Vec::with_capacity(GIVEN)),
     });
     host.clap.host_data = std::ptr::from_ref::<Host>(&host).cast_mut().cast();
     let name = CString::new(id).map_err(|e| e.to_string())?;
@@ -299,6 +302,7 @@ pub fn make(path: &Path, id: &str) -> Result<Box<dyn Plugin>, String> {
         };
         let ((inputs, a), (outputs, b)) = (channels(true), channels(false));
         let mut dialect = 0;
+        let gives = ask::<clap_plugin_note_ports>(plugin, CLAP_EXT_NOTE_PORTS).and_then(|e| e.count).is_some_and(|f| f(plugin, false) > 0);
         if let Some(e) = ask::<clap_plugin_note_ports>(plugin, CLAP_EXT_NOTE_PORTS)
             && let (Some(count), Some(get)) = (e.count, e.get)
             && count(plugin, true) > 0
@@ -360,6 +364,8 @@ pub fn make(path: &Path, id: &str) -> Result<Box<dyn Plugin>, String> {
             id: id.into(),
             name: text(d.name),
             vendor: text(d.vendor),
+            sends: dialect != 0 && gives && !outputs.is_empty() && !features.iter().any(|f| f == "note-effect"),
+            player: dialect != 0 && gives && (outputs.is_empty() || features.iter().any(|f| f == "note-effect")),
             notes: dialect != 0 && (inputs.is_empty() || features.iter().any(|f| f == "instrument")),
             inputs,
             outputs,
@@ -400,11 +406,31 @@ unsafe extern "C" fn event(list: *const clap_input_events, i: u32) -> *const cla
 /// What its window moved comes this way.
 unsafe extern "C" fn hear(list: *const clap_output_events, event: *const clap_event_header) -> bool {
     unsafe {
-        if (*event).space_id == CLAP_CORE_EVENT_SPACE_ID && (*event).type_ == CLAP_EVENT_PARAM_VALUE {
-            let (host, e) = (&*(*list).ctx.cast::<Host>(), &*event.cast::<clap_event_param_value>());
-            if let Some(knob) = host.knob(e.param_id) {
-                host.moved.turn(knob, e.value);
+        let host = &*(*list).ctx.cast::<Host>();
+        if (*event).space_id != CLAP_CORE_EVENT_SPACE_ID {
+            return true;
+        }
+        let at = (*event).time as i64;
+        match (*event).type_ {
+            CLAP_EVENT_PARAM_VALUE => {
+                let e = &*event.cast::<clap_event_param_value>();
+                if let Some(knob) = host.knob(e.param_id) {
+                    host.moved.turn(knob, e.value);
+                }
             }
+            // notes only come while it sounds, from only one thread
+            _ if !SOUNDING.get() => {}
+            CLAP_EVENT_NOTE_ON => {
+                let e = &*event.cast::<clap_event_note>();
+                // as soft as it can be, but it sounds
+                give(&mut *host.given.get(), at, e.key as i64, e.velocity.max(0.005));
+            }
+            CLAP_EVENT_NOTE_OFF | CLAP_EVENT_NOTE_CHOKE => {
+                let e = &*event.cast::<clap_event_note>();
+                give(&mut *host.given.get(), at, e.key as i64, 0.0);
+            }
+            CLAP_EVENT_MIDI => give_midi(&mut *host.given.get(), at, &(*event.cast::<clap_event_midi>()).data),
+            _ => {}
         }
     }
     true
@@ -538,6 +564,7 @@ impl Plugin for Clap {
         // SAFETY: all that it points to is alive until it ends
         let status = unsafe { (*self.plugin).process.map_or(CLAP_PROCESS_ERROR, |f| f(self.plugin, &process)) };
         SOUNDING.set(before);
+        block.given.append(unsafe { &mut *self.host.given.get() });
         match &mut s.buffers {
             Buffers::Half(_, b) => {
                 if status == CLAP_PROCESS_ERROR {
@@ -606,9 +633,21 @@ impl Plugin for Clap {
         let x11 = CLAP_WINDOW_API_X11.as_ptr();
         // SAFETY: in the order that the format says, at home
         unsafe {
-            let can = |floating| gui.is_api_supported.is_some_and(|f| f(self.plugin, x11, floating));
-            let floating = if can(false) { false } else if can(true) { true } else { return Err("its window is not of X11".into()) };
-            if !gui.create.is_some_and(|f| f(self.plugin, x11, floating)) {
+            let can = |api, floating| gui.is_api_supported.is_some_and(|f| f(self.plugin, api, floating));
+            let wayland = CLAP_WINDOW_API_WAYLAND.as_ptr();
+            let (api, floating) = if !crate::window::there() {
+                // without X11, only a window that it makes itself
+                if can(wayland, true) { (wayland, true) } else { return Err("it needs X11 or XWayland".into()) }
+            } else if can(x11, false) {
+                (x11, false)
+            } else if can(x11, true) {
+                (x11, true)
+            } else if can(wayland, true) {
+                (wayland, true)
+            } else {
+                return Err("its window is not of X11".into());
+            };
+            if !gui.create.is_some_and(|f| f(self.plugin, api, floating)) {
                 return Err("its window could not be made".into());
             }
             self.floating.set(floating);

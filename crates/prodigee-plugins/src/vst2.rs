@@ -3,7 +3,7 @@
 
 use crate::lines::{Lines, in_pairs};
 use crate::{Block, Format, Found, Knob, Moment, Moved, Plugin, chars, library, text};
-use prodigee_core::engine::BLOCK;
+use prodigee_core::engine::{BLOCK, NoteEvent};
 use std::cell::{Cell, UnsafeCell};
 use std::ffi::{c_char, c_void};
 use std::path::Path;
@@ -92,6 +92,9 @@ struct Host {
     sr: Cell<f64>,
     live: Cell<bool>,
     knobs: Vec<Option<usize>>,
+    /// The notes that it gave in this block.
+    given: UnsafeCell<Vec<NoteEvent>>,
+    sounding: Cell<bool>,
 }
 
 unsafe extern "C" fn master(effect: *mut Effect, what: i32, index: i32, value: isize, p: *mut c_void, x: f32) -> isize {
@@ -106,7 +109,7 @@ unsafe extern "C" fn master(effect: *mut Effect, what: i32, index: i32, value: i
         34 => return 1,
         37 => {
             let asked = unsafe { text(p.cast()) };
-            return ["sendVstEvents", "sendVstMidiEvent", "sendVstTimeInfo", "sizeWindow", "supplyIdle", "startStopProcess"].contains(&asked.as_str()) as isize;
+            return ["receiveVstEvents", "receiveVstMidiEvent", "sendVstEvents", "sendVstMidiEvent", "sendVstTimeInfo", "sizeWindow", "supplyIdle", "startStopProcess"].contains(&asked.as_str()) as isize;
         }
         38 => return 1,
         17 => return BLOCK as isize,
@@ -124,6 +127,17 @@ unsafe extern "C" fn master(effect: *mut Effect, what: i32, index: i32, value: i
             0
         }
         7 => host.time.get() as isize,
+        // SAFETY: it gives us its list, and only while it sounds
+        8 if host.sounding.get() => unsafe {
+            let Some(list) = p.cast::<List>().as_ref() else { return 0 };
+            let first = (&raw const list.all).cast::<*const Midi>();
+            for i in 0..list.n.clamp(0, NOTES as i32) as usize {
+                if let Some(e) = (*first.add(i)).as_ref().filter(|e| e.kind == 1) {
+                    crate::give_midi(&mut *host.given.get(), e.at as i64, &e.data[..3]);
+                }
+            }
+            1
+        },
         13 => {
             host.moved.restart.store(true, Relaxed);
             1
@@ -188,9 +202,12 @@ pub fn make(path: &Path, _: &str) -> Result<Box<dyn Plugin>, String> {
         call(effect, 0, 0, 0, null_mut(), 0.0);
         call(effect, 10, 0, 0, null_mut(), 48000.0);
         call(effect, 11, 0, BLOCK as isize, null_mut(), 0.0);
+        // many break if a knob is moved while they are off
+        call(effect, 12, 0, 1, null_mut(), 0.0);
         let id = e.id;
         let (flags, inputs, outputs) = (e.flags, e.inputs.clamp(0, 64) as usize, e.outputs.clamp(0, 64) as usize);
         if flags & REPLACES == 0 && flags & DOUBLE == 0 {
+            call(effect, 12, 0, 0, null_mut(), 0.0);
             call(effect, 1, 0, 0, null_mut(), 0.0);
             return Err("it is too old".into());
         }
@@ -214,8 +231,11 @@ pub fn make(path: &Path, _: &str) -> Result<Box<dyn Plugin>, String> {
             numbers.push(i);
             knobs.push(k);
         }
+        call(effect, 12, 0, 0, null_mut(), 0.0);
         let name = [ask(45, 0), ask(48, 0), path.file_stem().unwrap_or_default().to_string_lossy().into_owned()].into_iter().find(|n| !n.is_empty()).unwrap_or_default();
         let played = flags & SYNTH != 0 || call(effect, 51, 0, 0, c"receiveVstMidiEvent".as_ptr().cast_mut().cast(), 0.0) == 1 && inputs == 0;
+        let can = |what: &std::ffi::CStr| call(effect, 51, 0, 0, what.as_ptr().cast_mut().cast(), 0.0) == 1;
+        let gives = can(c"sendVstMidiEvent") && (played || can(c"receiveVstMidiEvent"));
         let found = Found {
             format: Format::Vst2,
             path: path.into(),
@@ -223,12 +243,14 @@ pub fn make(path: &Path, _: &str) -> Result<Box<dyn Plugin>, String> {
             name,
             vendor: ask(47, 0),
             notes: played,
+            sends: gives && outputs > 0,
+            player: gives && outputs == 0,
             inputs: in_pairs(inputs),
             outputs: in_pairs(outputs),
             knobs,
             window: flags & EDITOR != 0,
         };
-        let host = Box::new(Host { moved: Moved::new(numbers.len()), time: UnsafeCell::default(), window: Cell::new(0), sr: Cell::new(48000.0), live: Cell::new(true), knobs: (0..numbers.len()).map(Some).collect() });
+        let host = Box::new(Host { moved: Moved::new(numbers.len()), time: UnsafeCell::default(), window: Cell::new(0), sr: Cell::new(48000.0), live: Cell::new(true), knobs: (0..numbers.len()).map(Some).collect(), given: UnsafeCell::new(Vec::with_capacity(crate::GIVEN)), sounding: Cell::new(false) });
         e.host = std::ptr::from_ref::<Host>(&host) as isize;
         let empty = Midi { kind: 1, size: 32, at: 0, flags: 1, length: 0, offset: 0, data: [0; 4], rest: [0; 4] };
         let mut midi = vec![empty; NOTES].into_boxed_slice();
@@ -301,7 +323,8 @@ impl Plugin for Vst2 {
         for &(knob, value) in block.changes {
             self.set(knob, value);
         }
-        if self.found.notes && !block.events.is_empty() {
+        self.host.sounding.set(true);
+        if (self.found.notes || self.found.sends || self.found.player) && !block.events.is_empty() {
             let n = block.events.len().min(NOTES);
             for (to, (at, what)) in s.midi.iter_mut().zip(block.events) {
                 let [a, b, c] = what.midi();
@@ -331,6 +354,8 @@ impl Plugin for Vst2 {
                 }
             }
         }
+        self.host.sounding.set(false);
+        block.given.append(unsafe { &mut *self.host.given.get() });
     }
 
     fn value(&self, knob: usize) -> f64 {

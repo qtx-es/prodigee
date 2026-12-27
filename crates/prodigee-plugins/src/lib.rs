@@ -16,6 +16,7 @@ mod wired;
 pub use instance::{News, close, gather, is_open, news, open, problems, tidy};
 pub use scan::{answer, broken, folders, look, looking, register, revision, start};
 
+use prodigee_core::engine::NoteEvent;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -55,6 +56,12 @@ pub struct Found {
     pub vendor: String,
     /// It is played with notes.
     pub notes: bool,
+    /// It gives notes to others, besides its sound.
+    #[serde(default)]
+    pub sends: bool,
+    /// It goes before an instrument, for its notes.
+    #[serde(default)]
+    pub player: bool,
     /// Channels of each bus.
     pub inputs: Vec<usize>,
     pub outputs: Vec<usize>,
@@ -65,13 +72,18 @@ pub struct Found {
 
 impl Found {
     pub fn kind(&self) -> String {
-        match self.format {
+        let kind = match self.format {
             // some makers give the same id to all of theirs
             Format::Clap | Format::Vst2 => format!("{}:{}/{}", self.format.key(), self.id, self.name),
             _ => format!("{}:{}", self.format.key(), self.id),
-        }
+        };
+        // the same one, for its notes instead of its sound
+        if self.player && self.sends { kind + NOTES } else { kind }
     }
 }
+
+/// How the kind of one that is used for its notes ends.
+const NOTES: &str = "#notes";
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -220,6 +232,27 @@ pub(crate) struct Block<'a> {
     /// Knobs with their new values.
     pub changes: &'a [(usize, f64)],
     pub now: Moment,
+    /// The notes that it gives.
+    pub given: &'a mut Vec<NoteEvent>,
+}
+
+/// Notes that a plugin can give in a block.
+pub(crate) const GIVEN: usize = 1024;
+
+/// Keeps one, if there is room. 0 as `vel` is its end.
+pub(crate) fn give(given: &mut Vec<NoteEvent>, at: i64, pitch: i64, vel: f64) {
+    if given.len() < GIVEN.min(given.capacity()) && (0..128).contains(&pitch) {
+        given.push(NoteEvent { at: at.clamp(0, prodigee_core::engine::BLOCK as i64 - 1) as usize, pitch: pitch as u8, vel: if vel.is_finite() { vel.clamp(0.0, 1.0) } else { 0.0 } });
+    }
+}
+
+/// The same, as MIDI.
+pub(crate) fn give_midi(given: &mut Vec<NoteEvent>, at: i64, message: &[u8]) {
+    match message {
+        [status, pitch, vel, ..] if status & 0xf0 == 0x90 => give(given, at, *pitch as i64, *vel as f64 / 127.0),
+        [status, pitch, ..] if status & 0xf0 == 0x80 => give(given, at, *pitch as i64, 0.0),
+        _ => {}
+    }
 }
 
 /// A plugin of any format. All is called at home except `sound`; while that one

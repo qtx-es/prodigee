@@ -27,6 +27,8 @@ For Claude: `ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platf
 | Ctrl/Cmd Z, Shift Z | undo, redo, also what Claude does |
 | Ctrl/Cmd S, O | save, open |
 
+All of these can be changed in **File > Keys of the commands**, and are kept in `~/.config/prodigee/keys.json`.
+
 ### Recording notes
 
 Press Record (Ctrl/Cmd Enter) with no audio track armed and play: with the mouse, with the letters or with a MIDI keyboard. All the MIDI keyboards that are plugged in play in the chosen track, with their velocity and their pedal. Each note is written when its key goes up, over what the clip had or in a new one. With the loop on, it goes around and you can play over what you played before. It is a single step of undo.
@@ -40,6 +42,12 @@ Add an Audio Track, turn on its **R** and press Record (Ctrl/Cmd Enter). There i
 With the loop on, each turn is recorded and becomes a **version** of the same clip; so does what was there before, if it is recorded over. The number in the corner of the clip goes from one to the next. Cut the clip (the tool **Cut**) and choose for each part the best one: the joins do not click. The level of the click is in **Audio**.
 
 What is recorded is moved back by the delay that the sound card declares, so that it falls where it was played. It takes the place of what was there in the track, and undo brings that back. The menu **Audio** chooses the output, the input and which pair of its channels is heard; the input is only open while a track asks for it. While a track is armed, its meter shows what comes in. The takes are saved inside the `.prodigee` file, which is a zip with the project and its WAVs. They are of 32 bits with decimals, so nothing is lost, and at the rate at which they were recorded they are played sample by sample. If the rate is another one, they are converted with 90 dB of rejection. They do not stretch if the tempo changes.
+
+**Records**, in the header of an Audio Track, chooses what it takes: the sound card, any channel after its fader, or the whole mix. It records while the song plays, with what you move in that moment, and lands in its place to the sample. The quick way is a right click on the name of a channel in the desk, **Record it in a new track**.
+
+### Following another machine
+
+In the menu **Audio**, choose whose MIDI clock the song follows. It starts, stops and goes where that machine says, and takes its tempo; a recording waits until it starts. The module MIDI out does the opposite: it sends the clock.
 
 In macOS the permission for the microphone is asked in the name of the terminal from which the program was started. If it is denied, silence is recorded.
 
@@ -55,7 +63,7 @@ In macOS the permission for the microphone is asked in the name of the terminal 
 
 **Add, Plugins** has those of the computer: CLAP, VST3, VST2, LV2 and LADSPA, instruments and effects. They are looked for when the program starts, in the usual folders (`~/.clap`, `~/.vst3`, `~/.vst`, `~/.lv2`, `~/.ladspa`, the same in `/usr/lib` and `/usr/local/lib`, and in `CLAP_PATH`, `VST3_PATH`, `VST_PATH`, `LV2_PATH` and `LADSPA_PATH`). Each file is opened in a process of its own, so one that breaks does not take the program with it; once in the song they run inside it, and there one that breaks can.
 
-They are like any other module: with cables, automation, MIDI control and undo, and what they have inside is saved in the song. **Open window** shows their own window (it needs X11 or XWayland). A song with a plugin that is not in the computer opens: the sound goes through it, and what it had is kept.
+Those that give notes (arpeggiators, chords, sequencers) go before the chosen instrument. They are like any other module: with cables, automation, MIDI control and undo, and what they have inside is saved in the song. **Open window** shows their own window (it needs X11 or XWayland; without them, only CLAP plugins that can open a window in Wayland by themselves). A song with a plugin that is not in the computer opens: the sound goes through it, and what it had is kept.
 
 ### Surround
 

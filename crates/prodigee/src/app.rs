@@ -2,6 +2,7 @@ use crate::audio::{self, Audio, Choice};
 use crate::chat::Chat;
 use crate::desk::Desk;
 use crate::hand::Hand;
+use crate::keys::{self, Chooser, Do, Keys};
 use crate::midi::Midi;
 use crate::piano::{self, Piano};
 use crate::rack::{Action, Rack};
@@ -13,7 +14,7 @@ use prodigee_ai::Assistant;
 use prodigee_core::catalog::{CATALOG, Spec, Track};
 use prodigee_core::document::Document;
 use prodigee_core::ops::{Op, Value};
-use prodigee_core::live::Recorded;
+use prodigee_core::live::{Recorded, Source};
 use prodigee_core::project::{OUT, Project, Sound};
 use prodigee_core::take::{Take, Takes};
 use prodigee_core::tone::ops_to_match;
@@ -28,9 +29,13 @@ use std::time::{Duration, Instant};
 /// What was asked, and the changes that do it.
 type Matched = (String, Result<Vec<Op>, String>);
 
-fn template_folder() -> Option<PathBuf> {
+pub(crate) fn config_folder() -> Option<PathBuf> {
     let config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".config")))?;
-    Some(config.join("prodigee/templates"))
+    Some(config.join("prodigee"))
+}
+
+fn template_folder() -> Option<PathBuf> {
+    Some(config_folder()?.join("templates"))
 }
 
 fn templates() -> Vec<PathBuf> {
@@ -50,6 +55,12 @@ pub struct App {
     piano: Piano,
     midi: Midi,
     hand: Hand,
+    keys: Keys,
+    /// The keys and what is chosen stay for other days: not in the tests.
+    keep: bool,
+    chooser: Chooser,
+    /// The channel whose equalizer is seen over the desk.
+    toned: Option<String>,
     /// The outputs and the inputs that there are, since the menu was opened.
     devices: [Vec<String>; 2],
     outputs: Vec<String>,
@@ -135,7 +146,10 @@ use prodigee_core::{immersive, smf};
 
 impl App {
     pub fn new(ctx: &Context, project: Project, takes: Takes, path: Option<PathBuf>) -> Self {
-        Self::with(ctx, project, takes, path, Chat::new(ctx))
+        let mut app = Self::with(ctx, project, takes, path, Chat::new(ctx));
+        (app.keys, app.keep) = (Keys::kept(), true);
+        app.keys.share(ctx);
+        app
     }
 
     pub fn with_assistant(ctx: &Context, project: Project, assistant: Assistant) -> Self {
@@ -163,6 +177,10 @@ impl App {
             piano: Piano::default(),
             midi,
             hand: Hand::default(),
+            keys: Keys::default(),
+            keep: false,
+            chooser: Chooser::default(),
+            toned: None,
             devices: Default::default(),
             played: Vec::new(),
             made: HashMap::new(),
@@ -188,6 +206,20 @@ impl App {
     /// As if a MIDI controller had sent it.
     pub fn midi(&self, message: [u8; 3]) {
         self.midi.teller.tell(message);
+    }
+
+    /// As if `from` had sent something of its clock.
+    pub fn beat(&self, from: &str, message: &[u8]) {
+        self.midi.beat(from, message);
+    }
+
+    /// The song goes with the clock of that machine, or by itself.
+    pub fn follow(&mut self, from: Option<&str>) {
+        self.midi.follow(from.map(Into::into), &mut self.audio.controller);
+    }
+
+    pub fn playing(&self) -> bool {
+        self.audio.controller.playing()
     }
 
     pub fn project(&self) -> &Project {
@@ -555,16 +587,11 @@ impl App {
     }
 
     fn keep(&mut self, recorded: &Recorded) {
-        if recorded.seconds() == 0.0 {
-            return;
-        }
-        let takes: Vec<_> = self.armed().into_iter().map(|id| {
-            let input = self.project().module(&id).and_then(|m| m.params.get("input").copied()).unwrap_or(0.0);
-            (id, recorded.take(input))
-        }).collect();
         let mut ops = Vec::new();
-        for (id, take) in takes {
-            match self.document.ops_to_record(&id, take, recorded.start, recorded.delay, &recorded.turns) {
+        for id in self.armed() {
+            let input = self.project().module(&id).and_then(|m| m.params.get("input").copied()).unwrap_or(0.0);
+            let Some(part) = recorded.of(&id).filter(|p| p.seconds() > 0.0) else { continue };
+            match self.document.ops_to_record(&id, part.take(input), recorded.start, part.delay, &part.turns) {
                 Ok((clip, new)) => {
                     ops.extend(new);
                     self.sequencer.selected = Some((id, clip));
@@ -578,6 +605,9 @@ impl App {
     }
 
     fn toggle_play(&mut self) {
+        if self.audio.controller.following() && !self.audio.controller.playing() {
+            self.notice = Some("The song follows a clock: it starts when the other machine does (Audio menu)".into());
+        }
         if self.audio.controller.playing() {
             self.audio.controller.stop();
         } else {
@@ -589,7 +619,11 @@ impl App {
         if self.audio.controller.recording() {
             self.audio.controller.punch_out();
         } else {
-            let audio = !self.armed().is_empty();
+            let mut sounds: Vec<Source> = self.armed().into_iter().map(|id| self.project().cable_to(&id, "in").is_some().then_some(id)).collect();
+            sounds.sort();
+            sounds.dedup();
+            let audio = !sounds.is_empty();
+            let waits = self.audio.controller.following() && !self.audio.controller.playing();
             let track = self.sequencer.track(self.document.project()).map(|m| m.id.clone());
             if !audio && track.is_none() {
                 self.notice = Some("To record, choose the track of an instrument, or turn on the R of an audio track".into());
@@ -602,10 +636,13 @@ impl App {
                 Some(track) if !audio => format!("Recording what you play in {track}"),
                 _ => "Recording".into(),
             });
+            if waits {
+                self.notice = Some("It records as soon as the other machine starts".into());
+            }
             self.document.seal();
             self.made.clear();
             let bar = self.project().bars().meter(self.audio.controller.step() as f64).bar() as f32;
-            self.audio.controller.record(if self.count_in { bar * self.count as f32 } else { 0.0 }, audio);
+            self.audio.controller.record(if self.count_in { bar * self.count as f32 } else { 0.0 }, &sounds);
         }
     }
 
@@ -645,64 +682,82 @@ impl App {
 
     fn shortcuts(&mut self, ui: &Ui) {
         let ctx = ui.ctx();
+        self.chooser.listen(ctx, &mut self.keys, self.keep);
         let track = self.sequencer.track(self.document.project()).map(|m| m.id.clone());
         self.piano.keys(ctx, track.as_deref(), &mut self.audio.controller);
-        let hit = |m, k| ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(m, k)));
-        if hit(Modifiers::COMMAND | Modifiers::SHIFT, Key::S) {
+        let hit = |what| keys::hit(ctx, what);
+        if hit(Do::SaveAs) {
             self.save(true);
         }
-        if hit(Modifiers::COMMAND, Key::S) {
+        if hit(Do::Save) {
             self.save(false);
         }
-        if hit(Modifiers::COMMAND, Key::O) {
+        if hit(Do::Open) {
             self.open();
         }
-        if hit(Modifiers::NONE, Key::Tab) {
+        if hit(Do::Turn) {
+            // Tab would go to the next button too
             ctx.memory_mut(|m| m.move_focus(FocusDirection::None));
             self.rack.back = !self.rack.back;
             (self.mixing, self.rack.equalizers) = (false, false);
         }
-        if hit(Modifiers::NONE, Key::F4) {
+        if hit(Do::Piano) {
             self.piano.toggle(&mut self.audio.controller);
         }
-        for (key, placing) in [(Key::F5, false), (Key::F9, true)] {
-            if hit(Modifiers::NONE, key) {
+        for (what, placing) in [(Do::Mixer, false), (Do::Room, true)] {
+            if hit(what) {
                 (self.mixing, self.desk.placing) = (true, placing);
             }
         }
-        if hit(Modifiers::NONE, Key::F6) {
+        if hit(Do::Rack) {
             (self.mixing, self.rack.equalizers) = (false, false);
         }
-        if hit(Modifiers::NONE, Key::F8) {
+        if hit(Do::Equalizers) {
             (self.mixing, self.rack.equalizers, self.rack.back) = (false, true, false);
         }
-        if hit(Modifiers::NONE, Key::F7) {
+        if hit(Do::Sequencer) {
             self.arranging = !self.arranging;
         }
-        if hit(Modifiers::COMMAND, Key::Enter) {
+        if hit(Do::Record) {
             self.toggle_record();
         }
-        // while writing, these keys belong to the text
-        if !ctx.text_edit_focused() {
-            if hit(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z) || hit(Modifiers::COMMAND, Key::Y) {
-                self.document.redo();
-            }
-            if hit(Modifiers::COMMAND, Key::Z) {
-                self.document.undo();
-            }
-            if hit(Modifiers::NONE, Key::Space) {
-                self.toggle_play();
-            }
-            if hit(Modifiers::NONE, Key::L) {
-                self.toggle_loop();
-            }
-            if hit(Modifiers::NONE, Key::W) && !self.piano.open {
-                self.hand.write = !self.hand.write;
-            }
-            if hit(Modifiers::NONE, Key::C) {
-                let on = self.audio.controller.click;
-                self.audio.controller.set_click(!on);
-            }
+        if hit(Do::Redo) {
+            self.document.redo();
+        }
+        if hit(Do::Undo) {
+            self.document.undo();
+        }
+        if hit(Do::Play) {
+            self.toggle_play();
+        }
+        if hit(Do::Start) {
+            self.audio.controller.seek(0.0);
+        }
+        if hit(Do::Loop) {
+            self.toggle_loop();
+        }
+        if hit(Do::Write) {
+            self.hand.write = !self.hand.write;
+        }
+        if hit(Do::Click) {
+            let on = self.audio.controller.click;
+            self.audio.controller.set_click(!on);
+        }
+    }
+
+    /// The equalizer of a channel, over the desk.
+    fn tone(&mut self, ctx: &Context, actions: &mut Vec<Action>) {
+        let project = self.document.project();
+        let Some(channel) = self.toned.clone().filter(|_| self.mixing) else { return self.toned = None };
+        let Some(module) = project.equalizer_of(&channel) else { return self.toned = None };
+        let mut open = true;
+        let title = format!("Equalizer of {}", project.module(&channel).map_or(String::new(), |m| if channel == OUT { "the master".into() } else { crate::room::title(project, m) }));
+        Window::new(title).id(Id::unique("equalizer over the desk")).open(&mut open).collapsible(false).default_size(vec2(1000.0, 470.0)).min_size(vec2(760.0, screen::height(module.spec()))).show(ctx, |ui| {
+            let (rect, _) = ui.allocate_exact_size(ui.available_size().max(vec2(740.0, screen::height(module.spec()))), Sense::hover());
+            screen::show(ui, rect, module, project, self.document.takes(), &self.audio.controller, actions);
+        });
+        if !open {
+            self.toned = None;
         }
     }
 
@@ -730,8 +785,9 @@ impl App {
         }
         let mut chosen = None;
         ScrollArea::vertical().max_height(460.0).show(ui, |ui| {
-            for (title, notes) in [("Instruments", true), ("Effects, to what is chosen below", false)] {
-                let mut these = all.iter().filter(|s| (s.track == Track::Notes) == notes).peekable();
+            let sort = |s: &Spec| if s.player() { 1 } else if s.track == Track::Notes { 0 } else { 2 };
+            for (title, which) in [("Instruments", 0), ("Before the chosen instrument", 1), ("Effects, to what is chosen below", 2)] {
+                let mut these = all.iter().filter(|s| sort(s) == which).peekable();
                 if these.peek().is_some() {
                     ui.label(RichText::new(title).color(DIM).size(11.0));
                 }
@@ -847,6 +903,22 @@ impl App {
             ui.label(name);
         }
         ui.separator();
+        let mut follows = self.midi.follows.clone();
+        ui.label(RichText::new("The song follows the MIDI clock of").color(DIM).size(11.0));
+        if ui.selectable_label(follows.is_none(), "Nobody: it has its own tempo").clicked() {
+            follows = None;
+        }
+        // one that was unplugged can come back
+        let gone = self.midi.follows.iter().filter(|n| !self.midi.names.contains(n));
+        for name in self.midi.names.iter().chain(gone) {
+            if ui.selectable_label(follows.as_ref() == Some(name), name).on_hover_text("It starts, stops and goes where that machine says, with its tempo").clicked() {
+                follows = Some(name.clone());
+            }
+        }
+        if follows != self.midi.follows && !self.audio.controller.recording() {
+            self.midi.follow(follows, &mut self.audio.controller);
+        }
+        ui.separator();
         ui.label(RichText::new("MIDI output, for the modules MIDI Out").color(DIM).size(11.0));
         let outputs = &self.outputs;
         let mut out = self.midi.out.clone();
@@ -876,6 +948,11 @@ impl App {
     fn bar(&mut self, ui: &mut Ui) {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().button_padding = vec2(9.0, 5.0);
+            let ctx = ui.ctx().clone();
+            let say = |what: &str, command: Do| match keys::text(&ctx, command) {
+                key if key.is_empty() => what.to_string(),
+                key => format!("{what} ({key})"),
+            };
             ui.menu_button("File", |ui| {
                 if ui.button("New").clicked() && self.can_leave() {
                     self.replace(Project::default(), Takes::new(), None);
@@ -930,6 +1007,10 @@ impl App {
                 if ui.button("Export the channels…").on_hover_text("Each one in its WAV, to mix them in another place").clicked() {
                     self.export(ui.ctx(), true);
                 }
+                ui.separator();
+                if ui.button("Keys of the commands…").clicked() {
+                    self.chooser.open = true;
+                }
             });
             // it stays open while where the effects go is chosen
             let stay = containers::menu::MenuConfig::new().close_behavior(PopupCloseBehavior::CloseOnClickOutside);
@@ -975,44 +1056,44 @@ impl App {
                 self.devices = audio::devices();
                 self.outputs = self.midi.outputs();
             }
-            for (name, mixing, equalizers, key) in [("Mixer", true, false, "F5"), ("Rack", false, false, "F6"), ("EQs", false, true, "All the equalizers, big (F8)")] {
-                if ui.add(Button::new(name).selected(self.mixing == mixing && if mixing { !self.desk.placing } else { self.rack.equalizers == equalizers })).on_hover_text(key).clicked() {
+            for (name, mixing, equalizers, key) in [("Mixer", true, false, (Do::Mixer, "The desk")), ("Rack", false, false, (Do::Rack, "The modules")), ("EQs", false, true, (Do::Equalizers, "All the equalizers, big"))] {
+                if ui.add(Button::new(name).selected(self.mixing == mixing && if mixing { !self.desk.placing } else { self.rack.equalizers == equalizers })).on_hover_text(say(key.1, key.0)).clicked() {
                     (self.mixing, self.rack.equalizers, self.desk.placing) = (mixing, equalizers, false);
                     self.rack.back &= !equalizers;
                 }
             }
-            if ui.add(Button::new("Room").selected(self.mixing && self.desk.placing)).on_hover_text("Where each channel sounds from, with loudspeakers around (F9)").clicked() {
+            if ui.add(Button::new("Room").selected(self.mixing && self.desk.placing)).on_hover_text(say("Where each channel sounds from, with loudspeakers around", Do::Room)).clicked() {
                 (self.mixing, self.desk.placing) = (true, true);
             }
-            if ui.add(Button::new("Sequencer").selected(self.arranging)).on_hover_text("F7").clicked() {
+            if ui.add(Button::new("Sequencer").selected(self.arranging)).on_hover_text(say("The tracks", Do::Sequencer)).clicked() {
                 self.arranging = !self.arranging;
             }
-            if ui.add(Button::new("Keys").selected(self.piano.open)).on_hover_text("Play in the chosen track (F4)").clicked() {
+            if ui.add(Button::new("Keys").selected(self.piano.open)).on_hover_text(say("Play in the chosen track", Do::Piano)).clicked() {
                 self.piano.toggle(&mut self.audio.controller);
             }
             ui.separator();
             let playing = self.audio.controller.playing();
-            if ui.add(Button::new(if playing { "Stop" } else { "Play" }).min_size(vec2(68.0, 0.0)).selected(playing)).on_hover_text("Space").clicked() {
+            if ui.add(Button::new(if playing { "Stop" } else { "Play" }).min_size(vec2(68.0, 0.0)).selected(playing)).on_hover_text(say("The song", Do::Play)).clicked() {
                 self.toggle_play();
             }
-            if !playing && ui.button("To start").clicked() {
+            if !playing && ui.button("To start").on_hover_text(say("Back to the start", Do::Start)).clicked() {
                 self.audio.controller.stop();
             }
             let recording = self.audio.controller.recording();
             let record = Button::new(RichText::new("Record").color(if recording { PIT } else { INK })).fill(if recording { Color32::from_rgb(240, 60, 50) } else { Color32::from_rgb(92, 36, 34) });
-            if ui.add(record).on_hover_text("What you play in the chosen track, and what comes in to the audio tracks with their R on (Ctrl Enter)").clicked() {
+            if ui.add(record).on_hover_text(say("What you play in the chosen track, and what comes in to the audio tracks with their R on", Do::Record)).clicked() {
                 self.toggle_record();
             }
             let write = self.hand.write;
-            if ui.add(Button::new("Write").selected(write)).on_hover_text("The knobs that are moved while the song plays, with the mouse or a MIDI controller, stay in the song (W)").clicked() {
+            if ui.add(Button::new("Write").selected(write)).on_hover_text(say("The knobs that are moved while the song plays, with the mouse or a MIDI controller, stay in the song", Do::Write)).clicked() {
                 self.hand.write = !write;
             }
             let looping = self.project().looping.on;
-            if ui.add(Button::new("Loop").selected(looping)).on_hover_text("L").clicked() {
+            if ui.add(Button::new("Loop").selected(looping)).on_hover_text(say("Between the two marks of the ruler", Do::Loop)).clicked() {
                 self.toggle_loop();
             }
             let click = self.audio.controller.click;
-            if ui.add(Button::new("Click").selected(click)).on_hover_text("C").clicked() {
+            if ui.add(Button::new("Click").selected(click)).on_hover_text(say("The metronome", Do::Click)).clicked() {
                 self.audio.controller.set_click(!click);
             }
             ui.checkbox(&mut self.count_in, "Count-in").on_hover_text("Click before recording, and how many bars");
@@ -1023,7 +1104,10 @@ impl App {
             let (bar, beat, part) = self.project().bars().place(step);
             ui.label(RichText::new(format!("{bar:>3}.{beat}.{part}")).monospace().color(LIT));
             let mut tempo = self.project().tempo;
-            if !self.project().tempos.is_empty() {
+            if self.audio.controller.following() {
+                let said = self.audio.controller.outside().map_or("waits for the clock".into(), |bpm| format!("follows {bpm:.1} bpm"));
+                ui.label(RichText::new(said).color(LIT)).on_hover_text(self.midi.follows.clone().unwrap_or_default());
+            } else if !self.project().tempos.is_empty() {
                 ui.label(RichText::new(format!("{:.1} bpm", self.project().time().bpm(step))).color(INK)).on_hover_text("The song has its own curve of tempo: its lane is over the tracks");
             } else if ui.add(DragValue::new(&mut tempo).range(30.0..=300.0).speed(0.25).max_decimals(1).suffix(" bpm")).changed() {
                 let _ = self.document.drag("Tempo", &[Op::Tempo { bpm: tempo }]);
@@ -1037,7 +1121,7 @@ impl App {
             if ui.add_enabled(redo.is_some(), Button::new("Redo")).on_hover_text(redo.unwrap_or_default()).clicked() {
                 self.document.redo();
             }
-            if !self.mixing && !self.rack.equalizers && ui.add(Button::new("Cables").selected(self.rack.back)).on_hover_text("Turn the rack around (Tab)").clicked() {
+            if !self.mixing && !self.rack.equalizers && ui.add(Button::new("Cables").selected(self.rack.back)).on_hover_text(say("Turn the rack around", Do::Turn)).clicked() {
                 self.rack.back = !self.rack.back;
             }
             ui.separator();
@@ -1102,6 +1186,13 @@ impl eframe::App for App {
         }
         let track = self.sequencer.track(self.document.project()).map(|m| m.id.clone());
         self.audio.controller.aim(track.as_deref());
+        if let Some(bpm) = self.audio.controller.outside()
+            && self.project().tempos.is_empty()
+            && (self.project().tempo - bpm).abs() > 0.04
+            && let Err(e) = self.document.note(&[Op::Tempo { bpm: bpm.clamp(30.0, 300.0) }])
+        {
+            self.notice = Some(e);
+        }
         self.write_played();
         if let Some(Ok((id, take))) = self.bounce.as_ref().map(|b| b.try_recv()) {
             self.keep_bounce(&id, take);
@@ -1118,7 +1209,8 @@ impl eframe::App for App {
         if let Some(recorded) = self.audio.controller.recorded() {
             self.keep(&recorded);
         }
-        let wanted = self.project().modules.iter().any(|m| m.kind == "audio" && (on(self.project(), &m.id, "rec") || on(self.project(), &m.id, "monitor")));
+        // what comes by a cable does not need the microphone
+        let wanted = self.project().modules.iter().any(|m| m.kind == "audio" && self.project().cable_to(&m.id, "in").is_none() && (on(self.project(), &m.id, "rec") || on(self.project(), &m.id, "monitor")));
         if let Err(e) = self.audio.listen(wanted) {
             self.notice = Some(e);
         }
@@ -1131,7 +1223,7 @@ impl eframe::App for App {
             ui.add(Label::new(RichText::new(notice).color(LIT).size(12.0)).truncate());
         });
         let mut actions = Vec::new();
-        if !self.mixing {
+        if !self.mixing || self.toned.is_some() {
             screen::keys(ui.ctx(), self.document.project(), &mut actions);
         }
         let dark = Frame::new().fill(Color32::from_rgb(18, 18, 20));
@@ -1157,6 +1249,8 @@ impl eframe::App for App {
             if self.mixing { self.desk.show(ui, self.document.project(), &self.audio.controller) } else { self.rack.show(ui, self.document.project(), self.document.takes(), &self.audio.controller) }
         });
         actions.extend(middle.inner);
+        self.tone(ui.ctx(), &mut actions);
+        self.chooser.show(ui.ctx(), &mut self.keys, self.keep);
         for action in actions {
             if let Action::Edit(label, ops) | Action::Drag(label, ops) = &action {
                 self.hand.follow(label, ops, false, self.document.project(), &self.audio.controller);
@@ -1183,6 +1277,17 @@ impl eframe::App for App {
                 Action::Listen(id, part) => self.audio.controller.listen(&id, part),
                 Action::Match(id, reference) => self.match_tone(ui.ctx(), id, reference),
                 Action::Keep(id) => self.keep_patch(&id),
+                Action::Equalizer(channel) => {
+                    if self.project().equalizer_of(&channel).is_none() {
+                        let ops = self.project().ops_to_equalize(&channel);
+                        if ops.is_empty() {
+                            self.notice = Some(format!("Nothing comes to {channel} by a cable, so there is nothing to equalize"));
+                            continue;
+                        }
+                        self.edit(&format!("Equalizer in {channel}"), &ops);
+                    }
+                    self.toned = Some(channel);
+                }
                 Action::Window(id) => self.plugin_window(&id),
                 Action::Rework(id, clip, what) => self.rework(ui.ctx(), &id, clip, what),
                 Action::Bounce(id) => self.bounce(ui.ctx(), &id),

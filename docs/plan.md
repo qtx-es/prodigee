@@ -46,14 +46,15 @@
 - [x] MIDI files, in and out
 - [x] Versions: each turn of the loop is one, and each part of a clip chooses its own
 - [x] Level of the click; templates
-- [ ] Follow the clock of another machine
-- [ ] Record what a channel gives while it plays (now: turn a track into audio)
-- [ ] Choose the keys of the commands
+- [x] Follow the clock of another machine
+- [x] Record what a channel, or the whole mix, gives while it plays
+- [x] Choose the keys of the commands
 
 ## Desk
 - [x] Order of the sections, input gain, phase, expander, peak detection, automatic gain
 - [x] Output buses and parallel channels
 - [x] Copy and paste the settings of a channel
+- [x] The big equalizer of a channel, over the desk
 
 ## Rack
 - [x] Fold, name and copy modules; patches in files
@@ -61,9 +62,10 @@
 ## Plugins
 - [x] CLAP, VST3, VST2, LV2, LADSPA
 - [x] Their windows (X11), their state in the song, their delay compensated
-- [ ] Plugins that only give notes, before an instrument
-- [ ] Windows in Wayland without XWayland; Windows and macOS
+- [x] Plugins that only give notes, before an instrument
+- [x] Windows of CLAP plugins in Wayland without XWayland, if the plugin has them (tried only in part: no plugin at hand has them)
+- [ ] The other formats draw with X11, so they need XWayland; Windows and macOS
 
 ## Not tried
 - Atmos: the file follows the profile and is recognized as such, but it has not been opened in Dolby's own renderer
-- MIDI with real machines, and sound cards with more than two outputs
+- MIDI with real machines, also the clock that comes from them, and sound cards with more than two outputs

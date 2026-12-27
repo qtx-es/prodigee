@@ -68,14 +68,15 @@ crate::params! {
 pub static SPEC: Spec = Spec {
     kind: "channel",
     title: "Mix Channel",
-    about: "A channel of the mixing desk. It goes to the master by itself, without a cable: only connect the sound to its `in`. In order: input gain, compressor, gate, filters, four band EQ (`order` puts filters and EQ first, or between compressor and gate), fader, pan, and eight sends after the fader (-60 is off) that come out at out.send1 to out.send8. `sidechain` makes the compressor obey another sound. Sections with `_on` do nothing while they are off. One channel per instrument, called as it with _ch at the end: bass, bass_ch. The operation `route` sends a channel to another one, which is then the group of those that go to it. The knobs of Space only matter when the `format` of the master has loudspeakers around: `y` goes from the front, 1, to the back, -1, `z` from the ears to the ceiling, `pan` from left to right, and `spread` 0 makes of the sound one point that can be placed anywhere; `lfe` is a send to the subwoofer.",
+    about: "A channel of the mixing desk. It goes to the master by itself, without a cable: only connect the sound to its `in`. In order: input gain, compressor, gate, filters, four band EQ (`order` puts filters and EQ first, or between compressor and gate), fader, pan, and eight sends after the fader (-60 is off) that come out at out.send1 to out.send8. Its `out` is what it gives to the desk, only to record it in an audio track or to move something else with it: never connect it to another channel. `sidechain` makes the compressor obey another sound. Sections with `_on` do nothing while they are off. One channel per instrument, called as it with _ch at the end: bass, bass_ch. The operation `route` sends a channel to another one, which is then the group of those that go to it. The knobs of Space only matter when the `format` of the master has loudspeakers around: `y` goes from the front, 1, to the back, -1, `z` from the ears to the ceiling, `pan` from left to right, and `spread` 0 makes of the sound one point that can be placed anywhere; `lfe` is a send to the subwoofer.",
     color: [66, 70, 78],
     params: PARAMS,
     inputs: &[audio("in"), audio("sidechain")],
-    outputs: &[],
+    outputs: &[audio("out")],
     track: Track::None,
     place: Place::Desk,
-    buses: OUTS,
+    // the first of all is `out`
+    buses: OUTS - 1,
     presets: &[],
     sampler: false,
     zones: 0,

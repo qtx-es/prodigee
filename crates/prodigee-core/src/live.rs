@@ -1,6 +1,7 @@
 //! The bridge between the panel and the audio thread, without locks.
 
-use crate::engine::{BLOCK, Engine, Heard, Garbage, Hit, Message, Meter, OVER, Plan, SAID, Sent, TURN};
+use crate::engine::{BLOCK, Engine, Heard, Garbage, Hit, Message, Meter, OVER, Plan, SAID, Sent, Sink, TURN};
+use crate::follow::{Follow, Pulse};
 use crate::perform::{Performer, Played};
 use crate::modules::audio::choose;
 use crate::project::{Module, Project};
@@ -8,9 +9,15 @@ use crate::take::{Take, Takes};
 use rtrb::{Consumer, Producer, RingBuffer};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+/// Seconds since the program started, the same for all of its threads.
+pub fn now() -> f64 {
+    static START: OnceLock<Instant> = OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_secs_f64()
+}
 
 /// Numbers that go from one thread to another.
 #[derive(Default)]
@@ -24,6 +31,9 @@ pub struct Shared {
     pub latency: AtomicU32,
     /// The loudest that comes in.
     heard: AtomicU32,
+    playing: AtomicBool,
+    /// The tempo of the machine that it follows; 0 if it is not known.
+    outside: AtomicU32,
 }
 
 /// The frames, and where among them the loop started again and at which step.
@@ -37,13 +47,24 @@ struct Shape {
     turn: Option<(f32, usize)>,
 }
 
+/// One of the sounds that are being recorded.
+struct Writer {
+    from: Source,
+    thread: JoinHandle<Written>,
+    /// What there is so far, to draw it.
+    peaks: Arc<Mutex<Shape>>,
+    /// Samples that what comes by a cable is late.
+    late: Arc<AtomicU32>,
+}
+
+/// What an audio track records: what comes from the sound card, or the cable of
+/// the track with that name.
+pub type Source = Option<String>;
+
 struct Recording {
     /// Where the song was, in steps.
     start: f32,
-    /// If there is a track of audio that wants it.
-    writer: Option<JoinHandle<Written>>,
-    /// What there is so far, to draw it.
-    peaks: Arc<Mutex<Shape>>,
+    writers: Vec<Writer>,
     keys: Performer,
     delay: f32,
     /// To end without waiting for the engine.
@@ -53,6 +74,19 @@ struct Recording {
 /// What was played between record and stop.
 pub struct Recorded {
     pub start: f32,
+    pub sounds: Vec<Part>,
+}
+
+impl Recorded {
+    /// What was recorded for a track: what came by its cable, if it had one.
+    pub fn of(&self, track: &str) -> Option<&Part> {
+        let from = |s: Option<&str>| self.sounds.iter().find(|p| p.from.as_deref() == s);
+        from(Some(track)).or_else(|| from(None))
+    }
+}
+
+pub struct Part {
+    pub from: Source,
     /// How late the sound arrived, in seconds: what has to be skipped for it
     /// to be where the person played it.
     pub delay: f32,
@@ -62,7 +96,7 @@ pub struct Recorded {
     pub turns: Vec<(f32, f32)>,
 }
 
-impl Recorded {
+impl Part {
     /// `input` is the parameter of the audio track.
     pub fn take(&self, input: f32) -> Take {
         let (left, right) = self.frames.iter().map(|f| choose(input as f64, f[0], f[1])).unzip();
@@ -97,6 +131,8 @@ pub struct Controller {
     ending: bool,
     pub click: bool,
     pub click_level: f32,
+    /// Another machine rules when it plays.
+    following: bool,
 }
 
 pub struct Player {
@@ -130,6 +166,7 @@ pub fn pair(project: &Project, takes: &Takes, sr: f32) -> (Controller, Player) {
         ending: false,
         click: false,
         click_level: 1.0,
+        following: false,
         stale: false,
     };
     let mut engine = Engine::new(plan, sr as f64);
@@ -182,6 +219,7 @@ impl Controller {
     /// every frame; if the engine is late it is tried again on the next one.
     pub fn sync(&mut self, project: &Project, takes: &Takes) {
         while self.garbage.pop().is_ok() {}
+        self.heed();
         if *project == self.sent && !self.stale {
             return;
         }
@@ -234,7 +272,8 @@ impl Controller {
     }
 
     pub fn play(&mut self) {
-        if self.send(Message::Play) {
+        // the other machine says when
+        if self.send(Message::Play) && !self.following {
             self.playing = true;
         }
     }
@@ -257,21 +296,32 @@ impl Controller {
     }
 
     /// `count_in`: steps of click before starting, if the song is stopped.
-    /// `audio`: also what comes in. With the loop, each turn is another version.
-    pub fn record(&mut self, count_in: f32, audio: bool) {
+    /// `sounds`: what is recorded besides the keys, each one once. With the loop,
+    /// each turn is another version. If it follows another machine, it starts
+    /// when that one does.
+    pub fn record(&mut self, count_in: f32, sounds: &[Source]) {
         if self.recording.is_some() {
             return;
         }
-        let (sink, source) = if audio { RingBuffer::new(self.sr as usize * 10) } else { RingBuffer::new(1) };
         self.hear_hits();
-        let start = self.step();
+        let armed = self.following && !self.playing;
+        let start = if armed { 0.0 } else { self.step() };
+        let rings: Vec<_> = sounds.iter().map(|from| (from.clone(), RingBuffer::new(self.sr as usize * 10), Arc::new(AtomicU32::new(0)))).collect();
+        let (mut sinks, mut writers) = (Vec::new(), Vec::new());
+        for (from, (to, source), late) in rings {
+            // a track without its place in the engine is silent
+            sinks.push(Sink { from: from.as_ref().map(|id| self.places.get(id).copied().unwrap_or(usize::MAX)), to, late: late.clone() });
+            writers.push((from, source, late));
+        }
         let wait = if self.playing { 0.0 } else { count_in as f64 };
-        if self.send(Message::Record { sink: audio.then_some(sink), wait }) {
-            self.playing = true;
-            let peaks = Arc::new(Mutex::new(Shape::default()));
+        if self.send(Message::Record { sinks, wait }) {
+            self.playing |= !self.following;
             let stop = Arc::new(AtomicBool::new(false));
-            let writer = audio.then(|| write_down(source, peaks.clone(), stop.clone()));
-            self.recording = Some(Recording { start, writer, peaks, keys: Performer::default(), delay: 0.0, stop });
+            let writers = writers.into_iter().map(|(from, source, late)| {
+                let peaks = Arc::new(Mutex::new(Shape::default()));
+                Writer { from, thread: write_down(source, peaks.clone(), stop.clone()), peaks, late }
+            }).collect();
+            self.recording = Some(Recording { start, writers, keys: Performer::default(), delay: 0.0, stop });
         }
     }
 
@@ -294,7 +344,7 @@ impl Controller {
         let delay = (get(&self.shared.output_delay) + get(&self.shared.latency)).clamp(0.0, 0.5) * self.sent.time().bpm(self.step() as f64) as f32 / 15.0;
         while let Ok(hit) = self.hits.pop() {
             let Some(recording) = &mut self.recording else { continue };
-            let looping = Some(self.sent.looping).filter(|l| l.on && recording.writer.is_none() && recording.start < l.end);
+            let looping = Some(self.sent.looping).filter(|l| l.on && recording.writers.is_empty() && recording.start < l.end);
             for (tag, played) in recording.keys.hear(hit, recording.start, delay, looping) {
                 if let Some(id) = self.tags.get(tag as usize) {
                     self.performed.push((id.clone(), played));
@@ -329,7 +379,40 @@ impl Controller {
         self.send(Message::Keyboard(Some(consumer))).then_some(producer)
     }
 
-    /// From 0 to 1, how loud is what comes in.
+    /// The song follows the clock of another machine, whose messages are left in
+    /// what this returns.
+    pub fn follow(&mut self) -> Option<Producer<Pulse>> {
+        let (producer, consumer) = RingBuffer::new(1024);
+        self.following = self.send(Message::Follow(Some(Box::new(Follow::new(consumer)))));
+        self.following.then_some(producer)
+    }
+
+    pub fn follow_nobody(&mut self) {
+        if self.following && self.send(Message::Follow(None)) {
+            self.following = false;
+        }
+    }
+
+    pub fn following(&self) -> bool {
+        self.following
+    }
+
+    /// The tempo of the machine that it follows, once it is known.
+    pub fn outside(&self) -> Option<f32> {
+        Some(f32::from_bits(self.shared.outside.load(Relaxed))).filter(|t| self.following && *t > 0.0)
+    }
+
+    /// Who starts and stops can be the other machine.
+    fn heed(&mut self) {
+        if self.following {
+            let playing = self.shared.playing.load(Relaxed);
+            if self.playing && !playing {
+                self.ending |= self.recording.is_some();
+            }
+            self.playing = playing;
+        }
+    }
+
     /// Where the MIDI for the synthesizers outside comes out. Only the last one
     /// that was asked for has it.
     pub fn open_midi_out(&mut self) -> Option<Consumer<(u64, Sent)>> {
@@ -337,6 +420,7 @@ impl Controller {
         self.messages.push(Message::MidiOut(Some(sender))).ok().map(|()| receiver)
     }
 
+    /// From 0 to 1, how loud is what comes in.
     pub fn heard(&self) -> f32 {
         f32::from_bits(self.shared.heard.load(Relaxed))
     }
@@ -347,9 +431,10 @@ impl Controller {
 
     /// Where the recording started, or this turn of the loop, and its shape so
     /// far.
-    pub fn recording_shape<R>(&self, draw: impl FnOnce(f32, &[f32]) -> R) -> Option<R> {
+    pub fn recording_shape<R>(&self, track: &str, draw: impl FnOnce(f32, &[f32]) -> R) -> Option<R> {
         let recording = self.recording.as_ref()?;
-        let shape = recording.peaks.lock().ok()?;
+        let of = |from: Option<&str>| recording.writers.iter().find(|w| w.from.as_deref() == from);
+        let shape = of(Some(track)).or_else(|| of(None))?.peaks.lock().ok()?;
         let (start, from) = shape.turn.unwrap_or((recording.start, 0));
         Some(draw(start, shape.peaks.get(from..).unwrap_or(&[])))
     }
@@ -363,7 +448,7 @@ impl Controller {
             let get = |x: &AtomicU32| f32::from_bits(x.load(Relaxed));
             recording.delay = get(&self.shared.output_delay) + get(&self.shared.input_delay) + get(&self.shared.backlog) + get(&self.shared.latency);
         }
-        if !recording.keys.over || recording.writer.as_ref().is_some_and(|w| !w.is_finished()) {
+        if !recording.keys.over || recording.writers.iter().any(|w| !w.thread.is_finished()) {
             return None;
         }
         self.ending = false;
@@ -380,9 +465,21 @@ impl Controller {
     }
 
     fn made(&self, r: Recording) -> Recorded {
-        let (frames, turns) = r.writer.and_then(|w| w.join().ok()).unwrap_or_default();
-        let turns = turns.into_iter().map(|(at, step)| (at as f32 / self.sr, step)).collect();
-        Recorded { start: r.start, delay: r.delay.clamp(0.0, 1.0), sr: self.sr, frames, turns }
+        let mut start = r.start;
+        let sounds = r.writers.into_iter().map(|w| {
+            let (frames, mut turns) = w.thread.join().unwrap_or_default();
+            if let Some((0, step)) = turns.first() {
+                // where the other machine started
+                start = *step;
+                turns.remove(0);
+            }
+            let turns = turns.into_iter().map(|(at, step)| (at as f32 / self.sr, step)).collect();
+            // what comes by a cable is late what the effects take, and nobody
+            // had to hear it
+            let delay = if w.from.is_some() { w.late.load(Relaxed) as f32 / self.sr } else { r.delay.clamp(0.0, 1.0) };
+            Part { from: w.from, delay, sr: self.sr, frames, turns }
+        }).collect();
+        Recorded { start, sounds }
     }
 
     pub fn set_click(&mut self, on: bool) {
@@ -479,6 +576,13 @@ impl Controller {
 }
 
 impl Player {
+    /// The sound card asks for more, at that moment of `now`. To be called once
+    /// each time, before what fills it: with this it follows other machines.
+    pub fn wake(&mut self, now: f64) {
+        let late = f32::from_bits(self.shared.output_delay.load(Relaxed)) as f64;
+        self.engine.wake(now, late);
+    }
+
     /// To be called from the audio thread, with any number of frames.
     pub fn render(&mut self, frames: &mut dyn Iterator<Item = (&mut f32, &mut f32)>) {
         let (engine, mut messages) = self.parts();
@@ -505,6 +609,14 @@ impl Player {
                     let _ = garbage.push(old);
                 }
             }
+            // what a stop leaves needs its place too
+            if !garbage.is_full()
+                && let Some(old) = engine.attend()
+            {
+                let _ = garbage.push(old);
+            }
+            shared.playing.store(engine.playing, Relaxed);
+            shared.outside.store((engine.outside().unwrap_or(0.0) as f32).to_bits(), Relaxed);
             shared.step.store((engine.step as f32).to_bits(), Relaxed);
             shared.latency.store((engine.latency() as f32 / sr).to_bits(), Relaxed);
             shared.heard.store((engine.heard as f32).to_bits(), Relaxed);

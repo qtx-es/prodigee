@@ -2,8 +2,10 @@
 //! that are plugged in later.
 
 use eframe::egui::Context;
-use prodigee_core::live::Controller;
+use prodigee_core::follow::{Beat, Pulse};
+use prodigee_core::live::{self, Controller};
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex};
 
 pub struct Midi {
     /// The names of those that are open.
@@ -17,10 +19,32 @@ pub struct Midi {
     /// The controls that were moved, for the knobs. Who sends has it too.
     news: Receiver<[u8; 3]>,
     pub teller: Teller,
+    /// Whose clock the song follows.
+    pub follows: Option<String>,
+    clock: Clock,
     /// Where the notes for the synthesizers outside go.
     pub out: Option<String>,
     #[cfg(feature = "audio")]
     speaking: Option<port::Out>,
+}
+
+/// Takes to the engine the clock of the one that was chosen.
+#[derive(Clone, Default)]
+struct Clock(Arc<Mutex<Option<(String, rtrb::Producer<Pulse>)>>>);
+
+impl Clock {
+    /// `true` if it was something of a clock, although nobody follows it.
+    fn hear(&self, from: &str, message: &[u8]) -> bool {
+        let at = live::now();
+        let Some(beat) = Beat::of(message) else { return false };
+        if let Ok(mut to) = self.0.lock()
+            && let Some((name, pulses)) = to.as_mut()
+            && name == from
+        {
+            let _ = pulses.push(Pulse { at, beat });
+        }
+        true
+    }
 }
 
 /// Tells the panel, and wakes it up.
@@ -51,6 +75,8 @@ impl Midi {
             looked: None,
             news,
             teller: Teller { sender, ctx: ctx.clone() },
+            follows: None,
+            clock: Clock::default(),
             out: None,
             #[cfg(feature = "audio")]
             speaking: None,
@@ -72,7 +98,29 @@ impl Midi {
                 self.speaking = port::speak(name, controller);
             }
         }
-        let _ = controller;
+        self.attach_clock(controller);
+    }
+
+    fn attach_clock(&self, controller: &mut Controller) {
+        let Ok(mut clock) = self.clock.0.lock() else { return };
+        *clock = match &self.follows {
+            Some(name) => controller.follow().map(|to| (name.clone(), to)),
+            None => {
+                controller.follow_nobody();
+                None
+            }
+        };
+    }
+
+    /// The song goes with the clock of that one, or by itself.
+    pub fn follow(&mut self, name: Option<String>, controller: &mut Controller) {
+        self.follows = name;
+        self.attach_clock(controller);
+    }
+
+    /// As if that one had sent it.
+    pub fn beat(&self, from: &str, message: &[u8]) {
+        self.clock.hear(from, message);
     }
 
     /// The outputs that there are.
@@ -89,7 +137,7 @@ impl Midi {
         if self.looked.is_none_or(|t| t.elapsed().as_secs() >= 2) {
             self.looked = Some(std::time::Instant::now());
             let old = std::mem::take(&mut self.names);
-            port::refresh(&mut self.ports, &self.sink, &self.teller);
+            port::refresh(&mut self.ports, &self.sink, &self.teller, &self.clock);
             self.names = self.ports.iter().map(|p| p.name.clone()).collect();
             if let Some(new) = self.names.iter().find(|n| !old.contains(n)) {
                 return Some(format!("{new} plays in the chosen track"));
@@ -174,7 +222,7 @@ mod port {
         Some(Out { alive })
     }
 
-    pub fn refresh(open: &mut Vec<Open>, sink: &Sink, teller: &super::Teller) {
+    pub fn refresh(open: &mut Vec<Open>, sink: &Sink, teller: &super::Teller, clock: &super::Clock) {
         let Ok(input) = MidiInput::new("prodigee") else { return };
         let ports: Vec<_> = input.ports().into_iter().filter_map(|p| Some((input.port_name(&p).ok()?, p))).collect();
         open.retain(|o| ports.iter().any(|(_, p)| p.id() == o.id));
@@ -184,9 +232,12 @@ mod port {
                 continue;
             }
             let Ok(mut input) = MidiInput::new("prodigee") else { continue };
-            input.ignore(Ignore::All);
-            let (sink, teller) = (sink.clone(), teller.clone());
+            input.ignore(Ignore::SysexAndActiveSense);
+            let (sink, teller, clock, from) = (sink.clone(), teller.clone(), clock.clone(), name.clone());
             let hear = move |_, message: &[u8], _: &mut ()| {
+                if clock.hear(&from, message) {
+                    return;
+                }
                 let [status, a, rest @ ..] = message else { return };
                 let message = [*status, *a, rest.first().copied().unwrap_or(0)];
                 if let Ok(mut sink) = sink.lock()

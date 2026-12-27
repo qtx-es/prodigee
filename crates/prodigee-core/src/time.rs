@@ -23,6 +23,17 @@ impl Time {
         Time { points }
     }
 
+    /// Always the same.
+    pub fn steady(bpm: f64) -> Time {
+        Time { points: vec![(0.0, bpm, 0.0)] }
+    }
+
+    /// Without asking for memory.
+    pub fn become_steady(&mut self, bpm: f64) {
+        self.points.truncate(1);
+        self.points[0] = (0.0, bpm, 0.0);
+    }
+
     pub fn moves(&self) -> bool {
         self.points.len() > 1
     }

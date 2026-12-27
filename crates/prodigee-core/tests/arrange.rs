@@ -325,7 +325,7 @@ fn each_turn_of_the_loop_is_a_version() {
         run(&mut player, 4800);
         control.seek(start);
         run(&mut player, 480);
-        control.record(0.0, true);
+        control.record(0.0, &[None]);
         run(&mut player, 480 * 185);
         control.stop();
         run(&mut player, 960);
@@ -339,10 +339,10 @@ fn each_turn_of_the_loop_is_a_version() {
         };
         // 1.85 s: from 0 there are 2 whole turns and one of 0.35; from 4, 3 and
         // 0.35; from 6, a half, 3 and a little, that is not kept if it is short
-        let take = recorded.take(0.0);
+        let take = recorded.sounds[0].take(0.0);
         let raw = take.left.to_vec();
         assert!(raw.iter().all(|x| x.is_finite()) && raw.windows(2).all(|w| (w[1] - w[0] - 1e-6).abs() < 2e-7), "there are holes");
-        let (clip, ops) = document.ops_to_record("a", take, recorded.start, delay, &recorded.turns).unwrap();
+        let (clip, ops) = document.ops_to_record("a", take, recorded.start, delay, &recorded.sounds[0].turns).unwrap();
         document.edit("Record", &ops).unwrap();
         let m = document.project().module("a").unwrap();
         let c = m.clip(clip).unwrap();

@@ -44,6 +44,8 @@ fn song(f: &Found) -> Project {
     let notes = json!([{"step": 0, "pitch": 48, "len": 6, "vel": 0.8}, {"step": 4, "pitch": 55, "len": 6, "vel": 0.8}]);
     if f.notes {
         apply(&mut p, json!([{"op": "add", "kind": kind, "id": "x"}, {"op": "add", "kind": "channel", "id": "x_ch"}, {"op": "connect", "from": "x.out", "to": "x_ch.in"}, {"op": "clip", "id": "x", "clip": 1, "start": 0, "len": 16, "notes": notes}]));
+    } else if f.inputs.is_empty() {
+        apply(&mut p, json!([{"op": "add", "kind": kind, "id": "x"}, {"op": "add", "kind": "channel", "id": "x_ch"}, {"op": "connect", "from": "x.out", "to": "x_ch.in"}]));
     } else {
         apply(&mut p, json!([{"op": "add", "kind": "synth", "id": "s"}, {"op": "add", "kind": kind, "id": "x"}, {"op": "add", "kind": "channel", "id": "x_ch"}, {"op": "connect", "from": "s.out", "to": "x.in"}, {"op": "connect", "from": "x.out", "to": "x_ch.in"}, {"op": "clip", "id": "s", "clip": 1, "start": 0, "len": 16, "notes": notes}]));
     }
@@ -61,7 +63,7 @@ fn alone() -> std::sync::MutexGuard<'static, ()> {
 fn they_sound_and_remember() {
     let _alone = alone();
     let mut wrong = Vec::new();
-    for f in all() {
+    for f in all().into_iter().filter(|f| !f.player) {
         let mut p = song(&f);
         let name = format!("{} {}", f.format.title(), f.name);
         let sound = |p: &Project| render(p, &Takes::new(), SR, 0.0, 16.0, 0.0, &["x"]).tracks.remove("x").unwrap();
@@ -69,7 +71,7 @@ fn they_sound_and_remember() {
         let [l, r] = &first;
         let same = sound(&p) == first;
         let mut line = format!("{name:<34} {} in {:?} out {:?} {:>3} knobs {}  {:6.1} dB {:6.1} dB", if f.notes { "plays" } else { "     " }, f.inputs, f.outputs, f.knobs.len(), if f.window { "window" } else { "      " }, level(l), level(r));
-        if l.iter().chain(r).any(|x| !x.is_finite()) || level(l) < -90.0 && !f.name.contains("Imposer") {
+        if l.iter().chain(r).any(|x| !x.is_finite()) || level(l) < -90.0 && !["Imposer", "Stochas"].iter().any(|n| f.name.contains(n)) {
             wrong.push(format!("{name} is silent"));
         }
         // any knob that changes the sound, and the same after saving it
@@ -102,7 +104,7 @@ fn they_sound_and_remember() {
 #[test]
 fn the_song_keeps_what_they_have() {
     let _alone = alone();
-    for f in all() {
+    for f in all().into_iter().filter(|f| !f.player) {
         let mut p = song(&f);
         p.apply(&[Op::Remove { id: "x_ch".into() }]).unwrap();
         // each one with its own name: they are for the whole process
@@ -165,7 +167,7 @@ fn their_windows_open() {
     let Ok((server, screen)) = x11rb::connect(None) else { return };
     let root = &server.setup().roots[screen];
     let mut wrong = Vec::new();
-    for f in all().into_iter().filter(|f| f.window) {
+    for f in all().into_iter().filter(|f| f.window && !f.player) {
         let name = format!("{} {}", f.format.title(), f.name);
         let mut p = song(&f);
         let id = format!("w{:x}", f.kind().bytes().fold(7u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32)));
@@ -232,6 +234,42 @@ fn their_windows_open() {
         assert!(!prodigee_plugins::is_open(&id));
         drop(engine);
         prodigee_plugins::tidy(&Project::default());
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Those that give notes, before an instrument: what goes in and what comes out.
+#[test]
+fn their_notes_reach_the_instrument() {
+    let _alone = alone();
+    let mut wrong = Vec::new();
+    for f in all().into_iter().filter(|f| f.player || f.sends) {
+        let kind = register(&Found { player: true, ..f.clone() }).kind;
+        let mut p = Project::default();
+        apply(&mut p, json!([{"op": "add", "kind": "synth", "id": "s"}, {"op": "clip", "id": "s", "clip": 1, "start": 0, "len": 16, "notes": [{"step": 0, "pitch": 48, "len": 6, "vel": 0.8}, {"step": 8, "pitch": 55, "len": 4, "vel": 0.5}]}]));
+        p.apply(&p.ops_to_insert(kind, "s")).unwrap();
+        let mut engine = Engine::new(Box::new(Plan::new(&p, &Takes::new(), SR, |_| Default::default())), SR);
+        engine.handle(Message::Play);
+        let (mut said, mut down) = (Vec::new(), std::collections::HashSet::new());
+        let mut hear = |engine: &Engine| {
+            for n in engine.notes("s") {
+                if n.vel > 0.0 { down.insert(n.pitch) } else { down.remove(&n.pitch) };
+                said.push(format!("{}{}", if n.vel > 0.0 { "+" } else { "-" }, n.pitch));
+            }
+        };
+        while engine.step < 32.0 {
+            engine.step_block(|_, _| {});
+            hear(&engine);
+        }
+        engine.handle(Message::Stop);
+        for _ in 0..200 {
+            engine.step_block(|_, _| {});
+            hear(&engine);
+        }
+        println!("{:<6} {:<28} {}{} {}", f.format.title(), f.name, if f.player { "notes" } else { "both " }, if f.window { " window" } else { "" }, said.iter().take(14).cloned().collect::<Vec<_>>().join(" "));
+        if !down.is_empty() {
+            wrong.push(format!("{} leaves {down:?}", f.name));
+        }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
 }

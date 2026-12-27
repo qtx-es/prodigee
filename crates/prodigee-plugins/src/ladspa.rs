@@ -110,7 +110,7 @@ pub fn make(path: &Path, id: &str) -> Result<Box<dyn Plugin>, String> {
     if outputs.is_empty() {
         return Err("it gives no sound".into());
     }
-    let found = Found { format: Format::Ladspa, path: path.into(), id: id.into(), name: unsafe { text(d.name) }, vendor: unsafe { text(d.maker) }, notes: false, inputs, outputs, knobs, window: false };
+    let found = Found { format: Format::Ladspa, path: path.into(), id: id.into(), name: unsafe { text(d.name) }, vendor: unsafe { text(d.maker) }, notes: false, sends: false, player: false, inputs, outputs, knobs, window: false };
     let moved = Moved::new(found.knobs.len());
     Ok(Box::new(Wired::new(Ladspa(d), ports, found, moved)?))
 }

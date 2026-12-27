@@ -4,6 +4,7 @@ use crate::home;
 use std::cell::RefCell;
 use std::os::fd::AsRawFd;
 use std::rc::Rc;
+use std::ffi::{c_int, c_void};
 use x11rb::connection::Connection;
 use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{Atom, AtomEnum, ConfigureWindowAux, ConnectionExt, CreateWindowAux, EventMask, PropMode, WindowClass};
@@ -30,7 +31,28 @@ thread_local! {
     static DESK: RefCell<Option<Desk>> = const { RefCell::new(None) };
 }
 
+/// When something is wrong in the window of a plugin, the library that they
+/// draw with ends the whole program, and the song with it. Not here.
+fn bear_errors() {
+    type Handler = unsafe extern "C" fn(*mut c_void, *mut c_void) -> c_int;
+    unsafe extern "C" fn nothing(_: *mut c_void, _: *mut c_void) -> c_int {
+        0
+    }
+    let Ok(library) = crate::library(std::path::Path::new("libX11.so.6")) else { return };
+    // SAFETY: that is how the function is in that library
+    unsafe {
+        let Ok(set) = library.get::<unsafe extern "C" fn(Option<Handler>) -> Option<Handler>>(b"XSetErrorHandler\0") else { return };
+        let before = set(None);
+        let usual = set(before);
+        // somebody else can have already put another, like that of our window
+        if before.map(|f| f as usize) == usual.map(|f| f as usize) {
+            set(Some(nothing));
+        }
+    }
+}
+
 fn connect() -> Result<Desk, String> {
+    bear_errors();
     let (server, screen) = x11rb::connect(None).map_err(|e| format!("there is no X11 server for the window: {e}"))?;
     let atom = |name: &str| server.intern_atom(false, name.as_bytes()).ok()?.reply().ok().map(|r| r.atom);
     let (protocols, delete) = atom("WM_PROTOCOLS").zip(atom("WM_DELETE_WINDOW")).ok_or("the X11 server does not answer")?;
@@ -78,6 +100,11 @@ fn with<T>(f: impl FnOnce(&mut Desk) -> Result<T, Box<dyn std::error::Error>>) -
         desk.server.flush().map_err(|e| e.to_string())?;
         Ok(out)
     })
+}
+
+/// There is a server where windows can be made.
+pub fn there() -> bool {
+    with(|_| Ok(())).is_ok()
 }
 
 /// It is not seen until `show`.

@@ -11,6 +11,7 @@ use crate::modules::output;
 use crate::project::{Content, Groove, Loop, Note, OUT, Project, Zone};
 use crate::time::{Bars, Time};
 use crate::take::{Take, Takes};
+use crate::follow::{Follow, Turn};
 use rtrb::{Consumer, Producer};
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, OnceLock};
@@ -347,6 +348,8 @@ struct Node {
     family: Vec<usize>,
     /// For each wire, and after them for each output of each channel.
     late: Vec<Option<Late>>,
+    /// Of an audio track, how late what comes to it by its cable is.
+    heard: usize,
     /// Samples that its sound is behind the song, and those that it adds itself.
     behind: usize,
     own: usize,
@@ -578,6 +581,7 @@ impl Plan {
                     route: module.route.as_ref().and_then(|r| place(r)),
                     family: Vec::new(),
                     late: Vec::new(),
+                    heard: 0,
                     behind: 0,
                     own: 0,
                     lanes: lanes(module),
@@ -597,7 +601,7 @@ impl Plan {
                     preview: None,
                     keys: Vec::with_capacity(MAX_HELD),
                     outs: (0..spec.outputs.len() + spec.buses).map(|_| SILENCE).collect(),
-                    main: if spec.buses > 0 { spec.outputs.len() } else { 0 },
+                    main: if module.id == OUT { spec.outputs.len() } else { 0 },
                     meter: meter(&module.id),
                 }
             })
@@ -668,6 +672,8 @@ fn align(nodes: &mut [Node], out: usize) -> usize {
     let mut round = vec![0; nodes.len()];
     for i in (0..nodes.len()).filter(|&i| i != out) {
         round[i] = nodes[i].wires.iter().flatten().map(|&(from, port)| match port {
+            // it only records it: what it plays does not wait for it
+            _ if nodes[i].kind == "audio" => 0,
             _ if from == out => if port < SENDS { 1 } else { 2 },
             _ if from < i => round[from],
             _ => 0,
@@ -678,6 +684,7 @@ fn align(nodes: &mut [Node], out: usize) -> usize {
     let arrive = |nodes: &mut [Node], gives: &mut [usize], i: usize, desk: usize, mix: usize| {
         // other cables that go back up are left as they are
         let from: Vec<Option<usize>> = nodes[i].wires.iter().map(|w| match *w {
+            Some(_) if nodes[i].kind == "audio" => None,
             Some((from, port)) if from == out => Some(BLOCK + if port < SENDS { desk } else { mix }),
             Some((from, _)) if from < i => Some(gives[from]),
             _ => None,
@@ -705,6 +712,11 @@ fn align(nodes: &mut [Node], out: usize) -> usize {
         } else if now == 1 {
             let returns = nodes[out].wires[..SENDS].iter().flatten().filter(|w| w.0 < out && round[w.0] < 2).map(|w| gives[w.0]);
             mix = returns.max().unwrap_or(0).max(all);
+        }
+    }
+    for i in 0..nodes.len() {
+        if let Some(&(from, port)) = nodes[i].wires.first().and_then(Option::as_ref).filter(|_| nodes[i].kind == "audio") {
+            nodes[i].heard = if from != out { gives[from] } else if port < SENDS { desk } else { mix };
         }
     }
     let mut late: Vec<Option<Late>> = nodes[out].wires.iter().enumerate().map(|(port, w)| {
@@ -752,6 +764,15 @@ pub type Frame = [f64; 2];
 /// What comes from the sound card, or goes to it.
 pub type Heard = [f32; 2];
 
+/// Where what is recorded goes.
+pub struct Sink {
+    /// The audio track whose cable is recorded, or what comes from the card.
+    pub from: Option<usize>,
+    pub to: Producer<Heard>,
+    /// Samples that it is late.
+    pub late: Arc<AtomicU32>,
+}
+
 pub enum Message {
     Plan(Box<Plan>),
     Param { node: usize, param: usize, value: f64 },
@@ -761,8 +782,8 @@ pub enum Message {
     Stop,
     Seek(f64),
     /// Plays and gives what comes in, after waiting for some steps with the click.
-    /// Without a sink, only the keys are told.
-    Record { sink: Option<Producer<Heard>>, wait: f64 },
+    /// Without sinks, only the keys are told.
+    Record { sinks: Vec<Sink>, wait: f64 },
     /// Goes on playing, without recording.
     PunchOut,
     /// How loud it is; 0 is off.
@@ -782,13 +803,16 @@ pub enum Message {
     /// engine started in which each one happens.
     MidiOut(Option<Producer<(u64, Sent)>>),
     Aim(Option<(usize, u16)>),
+    /// The clock of another machine rules the song.
+    Follow(Option<Box<Follow>>),
 }
 
 /// What the engine no longer needs, to be freed in another thread.
 pub enum Garbage {
     Plan(Box<Plan>),
     Time(Box<Time>),
-    Sink(Producer<Heard>),
+    Sinks(Vec<Sink>),
+    Follow(Box<Follow>),
     Input(Consumer<Heard>),
     Keyboard(Consumer<[u8; 3]>),
     MidiOut(Producer<(u64, Sent)>),
@@ -807,11 +831,11 @@ pub struct Hit {
 /// As the tag of a hit: the recording is over.
 pub const OVER: u16 = u16::MAX;
 
-/// The metronome.
 /// Among the frames of a recording, that the loop started again: at the step
 /// that goes at its right.
 pub const TURN: f32 = f32::NEG_INFINITY;
 
+/// The metronome.
 struct Click {
     level: f64,
     /// When it counts before recording.
@@ -855,7 +879,12 @@ pub struct Engine {
     starting: bool,
     /// Steps left before it starts to record.
     wait: f64,
-    sink: Option<Producer<Heard>>,
+    sinks: Vec<Sink>,
+    /// The next frame that is recorded is the first of a turn.
+    turn: Option<f64>,
+    follow: Option<Box<Follow>>,
+    /// The song with the tempo of the other machine.
+    outside: Time,
     recording: bool,
     /// Where to tell the keys that are played.
     pub hits: Option<Producer<Hit>>,
@@ -901,7 +930,10 @@ impl Engine {
             step: 0.0,
             starting: false,
             wait: 0.0,
-            sink: None,
+            sinks: Vec::new(),
+            turn: None,
+            follow: None,
+            outside: Time::steady(120.0),
             recording: false,
             hits: None,
             keyboard: None,
@@ -946,7 +978,7 @@ impl Engine {
     }
 
     fn tell(&mut self, tag: u16, pitch: u8, vel: f64) {
-        if self.recording && let Some(hits) = &mut self.hits {
+        if self.recording && (self.playing || tag == OVER) && let Some(hits) = &mut self.hits {
             let _ = hits.push(Hit { tag, pitch, vel, step: self.step - self.wait.max(0.0) });
         }
     }
@@ -954,7 +986,8 @@ impl Engine {
     fn end_recording(&mut self) -> Option<Garbage> {
         self.tell(OVER, 0, 0.0);
         self.recording = false;
-        self.sink.take().map(Garbage::Sink)
+        self.turn = None;
+        Some(std::mem::take(&mut self.sinks)).filter(|s| s.capacity() > 0).map(Garbage::Sinks)
     }
 
     fn key(&mut self, node: usize, tag: u16, pitch: u8, vel: f64) {
@@ -1040,6 +1073,10 @@ impl Engine {
     pub fn handle(&mut self, message: Message) -> Option<Garbage> {
         match message {
             Message::Plan(mut plan) => {
+                for sink in &mut self.sinks {
+                    // one that is gone goes on in silence, so that nothing moves
+                    sink.from = sink.from.map(|n| self.plan.nodes.get(n).and_then(|n| plan.find(&n.id)).unwrap_or(usize::MAX));
+                }
                 self.aim = self.aim.and_then(|(node, tag)| Some((plan.find(&self.plan.nodes.get(node)?.id)?, tag)));
                 for new in &mut plan.nodes {
                     if let Some(old) = self.plan.nodes.iter_mut().find(|n| n.id == new.id && n.kind == new.kind) {
@@ -1070,7 +1107,7 @@ impl Engine {
                 return Some(Garbage::Plan(plan));
             }
             Message::Param { node, param, value } => {
-                let Some(node) = self.plan.nodes.get_mut(node) else { return None };
+                let node = self.plan.nodes.get_mut(node)?;
                 if let Some(p) = node.params.get_mut(param) {
                     *p = value;
                 }
@@ -1084,28 +1121,34 @@ impl Engine {
                 return Some(Garbage::Time(time));
             }
             Message::Loop(looping) => self.plan.looping = looping,
+            Message::Play if self.follow.is_some() => self.follow.iter_mut().for_each(|f| f.held = false),
             Message::Play => {
                 self.obey(!self.playing);
                 self.playing = true;
             }
             Message::Stop => {
-                self.playing = false;
-                self.obey(false);
-                let sink = self.end_recording();
-                self.wait = 0.0;
-                return sink;
+                if let Some(f) = &mut self.follow {
+                    (f.playing, f.held) = (false, true);
+                }
+                return self.stop();
+            }
+            Message::Follow(follow) => {
+                self.outside.become_steady(self.plan.time.bpm(self.step));
+                return std::mem::replace(&mut self.follow, follow).map(Garbage::Follow);
             }
             Message::Seek(step) => {
                 self.step = step.max(0.0);
                 self.release();
                 self.obey(false);
             }
-            Message::Record { sink, wait } => {
-                self.obey(!self.playing);
-                self.playing = true;
-                self.wait = wait;
+            Message::Record { sinks, wait } => {
                 self.recording = true;
-                return std::mem::replace(&mut self.sink, sink).map(Garbage::Sink);
+                if self.follow.is_none() {
+                    self.obey(!self.playing);
+                    self.playing = true;
+                    self.wait = wait;
+                }
+                return Some(std::mem::replace(&mut self.sinks, sinks)).filter(|s| s.capacity() > 0).map(Garbage::Sinks);
             }
             Message::PunchOut => return self.end_recording(),
             Message::Click(level) => self.click.level = level,
@@ -1142,6 +1185,55 @@ impl Engine {
         None
     }
 
+    fn stop(&mut self) -> Option<Garbage> {
+        self.playing = false;
+        self.obey(false);
+        let sinks = self.end_recording();
+        self.wait = 0.0;
+        sinks
+    }
+
+    /// Seconds of sound that were made.
+    fn made(&self) -> f64 {
+        self.frame as f64 / self.sr
+    }
+
+    /// The sound card asks for more, at `now`; `late` is what it takes until it
+    /// is heard. Only to follow others.
+    pub fn wake(&mut self, now: f64, late: f64) {
+        let made = self.made() - self.spare as f64 / self.sr;
+        if let Some(f) = &mut self.follow {
+            f.wake(now, made, late);
+        }
+    }
+
+    /// Before each block, what the other machine says.
+    pub fn attend(&mut self) -> Option<Garbage> {
+        let (made, latency) = (self.made(), self.plan.latency as f64 / self.sr);
+        let follow = self.follow.as_mut()?;
+        let turn = follow.attend(made, latency);
+        if follow.told > 0.0 && follow.told != self.outside.bpm(0.0) {
+            self.outside.become_steady(follow.told);
+        }
+        match turn {
+            Turn::Nothing => None,
+            Turn::Stop => self.stop(),
+            Turn::Play(step) | Turn::Jump(step) => {
+                self.obey(!self.playing);
+                self.playing = true;
+                self.step = step;
+                self.release();
+                self.turn = self.recording.then_some(step);
+                None
+            }
+        }
+    }
+
+    /// The tempo of the other machine, once it is known.
+    pub fn outside(&self) -> Option<f64> {
+        self.follow.as_ref().map(|f| f.told).filter(|t| *t > 0.0)
+    }
+
     fn read_input(&mut self) {
         self.input = SILENCE;
         let Some(source) = &mut self.source else { return };
@@ -1166,8 +1258,13 @@ impl Engine {
         self.read_input();
         self.read_keyboard();
         let from = self.step;
-        let time = &self.plan.time;
-        let per_sample = if time.moves() {
+        let (made, latency) = (self.made(), self.plan.latency as f64 / self.sr);
+        let mut others = self.follow.as_mut().filter(|f| f.told > 0.0);
+        let followed = others.is_some();
+        let time = if followed { &self.outside } else { &self.plan.time };
+        let per_sample = if let Some(f) = others.as_mut().filter(|f| f.playing) {
+            f.advance(made, latency, self.sr, BLOCK)
+        } else if time.moves() {
             // so that at the end of each block it is exactly where it has to be
             (time.step(time.seconds(from) + BLOCK as f64 / self.sr) - from) / BLOCK as f64
         } else {
@@ -1176,6 +1273,7 @@ impl Engine {
         let ahead = per_sample * BLOCK as f64;
         let mut spans = [Span { from, to: from + ahead, at: 0, n: BLOCK }; 2];
         let mut count = 0;
+        let mut turned = None;
         let waiting = self.playing && self.wait > 0.0;
         self.click.block(&self.plan.bars, if waiting { (from, -self.wait) } else { (from, 0.0) }, per_sample, self.playing && (self.click.level > 0.0 || waiting), self.sr);
         if waiting {
@@ -1185,7 +1283,6 @@ impl Engine {
             self.step = spans[0].to;
             let Loop { on, start, end } = self.plan.looping;
             let (start, end) = (start as f64, end as f64);
-            let mut turned = None;
             // sums are never exact: without a margin, a turn could last one more
             let margin = 1e-6 * per_sample;
             if on && from < end && self.step >= end - margin {
@@ -1200,18 +1297,9 @@ impl Engine {
                 }
                 turned = Some(n);
             }
-            if let Some(sink) = &mut self.sink {
-                for i in 0..=BLOCK {
-                    if turned == Some(i) {
-                        let _ = sink.push([TURN, start as f32]);
-                    }
-                    if i < BLOCK {
-                        let _ = sink.push([self.input.l[i] as f32, self.input.r[i] as f32]);
-                    }
-                }
-            }
         }
         let spans = &spans[..count];
+        let time = if followed { &self.outside } else { &self.plan.time };
         let swing = self.plan.swing * 0.5;
         let looping = self.plan.looping;
         for node in &mut self.plan.nodes {
@@ -1274,8 +1362,9 @@ impl Engine {
                 from,
                 spans,
                 per_sample,
-                step_seconds: (1.0 / (per_sample * self.sr)),
-                time: &self.plan.time,
+                // what follows another is not told each small correction
+                step_seconds: if followed { 15.0 / time.bpm(from) } else { 1.0 / (per_sample * self.sr) },
+                time,
                 bars: &self.plan.bars,
                 swing: node.groove.swing.map_or(swing, |s| s as f64 * 0.5),
                 bend: node.bend,
@@ -1338,7 +1427,39 @@ impl Engine {
                 node.meter.said.iter().zip(said).for_each(|(slot, x)| slot.store((x as f32).to_bits(), Relaxed));
             }
         }
+        if count > 0 && !self.sinks.is_empty() {
+            self.write_down(turned);
+        }
         self.frame += BLOCK as u64;
+    }
+
+    /// Gives what is recorded of this block. `turned`: the sample at which the
+    /// loop started again.
+    fn write_down(&mut self, turned: Option<usize>) {
+        static NOTHING: Signal = SILENCE;
+        let first = self.turn.take();
+        let start = self.plan.looping.start;
+        for sink in &mut self.sinks {
+            let signal = match sink.from {
+                None => &self.input,
+                Some(n) => {
+                    let node = self.plan.nodes.get(n);
+                    sink.late.store(node.map_or(0, |n| n.heard) as u32, Relaxed);
+                    node.and_then(|n| *n.wires.first()?).map_or(&NOTHING, |(from, out)| &self.plan.nodes[from].outs[out])
+                }
+            };
+            if let Some(step) = first {
+                let _ = sink.to.push([TURN, step as f32]);
+            }
+            for i in 0..=BLOCK {
+                if turned == Some(i) {
+                    let _ = sink.to.push([TURN, start]);
+                }
+                if i < BLOCK {
+                    let _ = sink.to.push([signal.l[i] as f32, signal.r[i] as f32]);
+                }
+            }
+        }
     }
 
     /// Fills `left` and `right`, of any length. Before each block it calls

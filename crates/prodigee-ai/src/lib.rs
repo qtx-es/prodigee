@@ -273,7 +273,7 @@ fn plugins(words: &str) -> String {
         [] => "There are none like that in this computer.".into(),
         [one] => catalog::describe_these(std::iter::once(one)),
         _ => {
-            let list: Vec<_> = all.iter().take(300).map(|s| format!("{}: {}. {}, {} parameters", s.kind, s.title, s.about, s.params.len())).collect();
+            let list: Vec<_> = all.iter().take(300).map(|s| format!("{}: {}. {}, {} parameters{}", s.kind, s.title, s.about, s.params.len(), if s.player() { ", goes before an instrument" } else { "" })).collect();
             format!("{}{}", list.join("\n"), if all.len() > 300 { "\n…and more: say some word" } else { "" })
         }
     }
