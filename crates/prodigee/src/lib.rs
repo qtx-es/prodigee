@@ -13,4 +13,5 @@ mod room;
 mod screen;
 mod safe;
 pub mod sequencer;
+mod tune;
 mod widgets;

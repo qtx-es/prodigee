@@ -18,6 +18,7 @@ use prodigee_core::catalog::{CATALOG, Spec, Track};
 use prodigee_core::document::Document;
 use prodigee_core::ops::{Op, Value};
 use prodigee_core::live::{Recorded, Source};
+use prodigee_core::melody::{Melody, Shape};
 use prodigee_core::project::{OUT, Project, Sound};
 use prodigee_core::take::{Take, Takes};
 use prodigee_core::tone::ops_to_match;
@@ -25,6 +26,7 @@ use prodigee_core::{analysis, catalog, file, sounds};
 use prodigee_core::perform::{Played, quantize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
@@ -49,6 +51,15 @@ fn templates() -> Vec<PathBuf> {
 }
 
 /// What was made with the sound of a clip, and what it was made of.
+struct Shaped {
+    view: Option<u32>,
+    id: String,
+    clip: u32,
+    old: Sound,
+    new: Shape,
+    take: Take,
+}
+
 struct Reworked {
     view: Option<u32>,
     id: String,
@@ -100,6 +111,8 @@ pub struct App {
     count: u8,
     /// The new sound of a clip: whose, and how much longer it is.
     rework: Option<Receiver<Reworked>>,
+    /// The same with its notes in other places.
+    shaping: Option<Receiver<Shaped>>,
     /// What is written in the list of plugins.
     wanted_plugin: String,
     /// One that was just added, whose window opens as soon as it runs.
@@ -231,6 +244,7 @@ impl App {
             count: 1,
             outputs: Vec::new(),
             rework: None,
+            shaping: None,
             wanted_plugin: String::new(),
             new_plugin: None,
             plugins_seen: prodigee_plugins::revision(),
@@ -472,6 +486,9 @@ impl App {
                 if let Content::Audio(sound) = &mut c.content {
                     change(&mut sound.take);
                     sound.versions.iter_mut().for_each(|v| change(&mut v.take));
+                    if let Some(shape) = &mut sound.shape {
+                        change(&mut shape.take);
+                    }
                 }
             }
         }
@@ -487,6 +504,33 @@ impl App {
     fn export_midi(&mut self) {
         let Some(path) = self.dialog().and_then(|d| d.add_filter("MIDI", &["mid"]).set_file_name("song.mid").save_file()) else { return };
         self.notice = Some(std::fs::write(&path, smf::write(&self.project().whole())).map_or_else(|e| format!("Not exported: {}: {e}", path.display()), |()| "Exported".into()));
+    }
+
+    /// Makes in another thread the sound of a clip with its notes where they were
+    /// taken. Only the last one that is asked for counts.
+    fn reshape(&mut self, ctx: &Context, id: &str, n: u32, new: Shape, melody: Arc<Melody>) {
+        self.shaping = None;
+        let Some(Content::Audio(old)) = self.project().module(id).and_then(|m| m.clip(n)).map(|c| c.content.clone()) else { return self.sequencer.tuner.done() };
+        let source = old.shape.as_ref().map_or(&old.take, |s| &s.take);
+        let Some(take) = self.document.takes().get(source).filter(|_| *source == new.take).cloned() else { return self.sequencer.tuner.done() };
+        if !new.changed() {
+            // it is the one that was recorded, but the cuts between its notes stay
+            let sound = Sound { take: new.take.clone(), shape: Some(Box::new(new)), ..old };
+            return self.keep_shape(id, n, sound);
+        }
+        let (sender, receiver) = channel();
+        let (ctx, id, view) = (ctx.clone(), id.to_string(), self.document.view());
+        std::thread::spawn(move || {
+            let take = take.shaped(&melody, &new);
+            let _ = sender.send(Shaped { view, id, clip: n, old, new, take });
+            ctx.request_repaint();
+        });
+        self.shaping = Some(receiver);
+    }
+
+    fn keep_shape(&mut self, id: &str, n: u32, sound: Sound) {
+        self.edit(&format!("Notes of a clip of {id}"), &[Op::Clip { id: id.into(), clip: n, start: None, len: None, cycle: None, notes: None, audio: Some(sound) }]);
+        self.sequencer.tuner.done();
     }
 
     /// Makes in another thread the new sound of a clip, which takes its place.
@@ -525,7 +569,7 @@ impl App {
         // it can be another one by now
         let clip = self.project().module(&id).and_then(|m| m.clip(n)).filter(|c| (c.start, c.len) == (start, len) && c.content == Content::Audio(old.clone())).cloned();
         let Some(clip) = clip else { return self.notice = Some("The clip changed in the meantime, so it is left as it is".into()) };
-        let sound = Sound { take: self.document.add_take(take), offset: 0.0, versions: Vec::new(), ..old };
+        let sound = Sound { take: self.document.add_take(take), offset: 0.0, versions: Vec::new(), shape: None, ..old };
         self.edit(&format!("Sound of a clip of {id}"), &[Op::Clip { id: id.clone(), clip: n, start: None, len: Some(clip.len * times), cycle: clip.cycle.map(|c| c * times), notes: None, audio: Some(sound) }]);
         self.notice = None;
     }
@@ -1347,6 +1391,22 @@ impl eframe::App for App {
             self.go_back_to(done.view);
             self.keep_rework(done);
         }
+        if let Some(Ok(done)) = self.shaping.as_ref().map(|r| r.try_recv()) {
+            self.shaping = None;
+            self.go_back_to(done.view);
+            // it can be another one by now
+            let same = self.project().module(&done.id).and_then(|m| m.clip(done.clip)).and_then(|c| if let Content::Audio(s) = &c.content { Some(s.clone()) } else { None }).filter(|s| (&s.take, &s.shape) == (&done.old.take, &done.old.shape));
+            match same {
+                Some(now) => {
+                    let sound = Sound { take: self.document.add_take(done.take), shape: Some(Box::new(done.new)), ..now };
+                    self.keep_shape(&done.id, done.clip, sound);
+                }
+                None => {
+                    self.sequencer.tuner.done();
+                    self.notice = Some("The clip changed in the meantime, so it is left as it is".into());
+                }
+            }
+        }
         if self.audio.lost.swap(false, Relaxed) {
             let (playing, step, click) = (self.audio.controller.playing(), self.audio.controller.step(), self.audio.controller.click);
             // what was being recorded is not lost with the device
@@ -1513,6 +1573,7 @@ impl eframe::App for App {
                 }
                 Action::Window(id) => self.plugin_window(&id),
                 Action::Rework(id, clip, what) => self.rework(ui.ctx(), &id, clip, what),
+                Action::Shape(id, clip, shape, melody) => self.reshape(ui.ctx(), &id, clip, shape, melody),
                 Action::Bounce(id) => self.bounce(ui.ctx(), &id),
                 Action::Look(_) if self.audio.controller.recording() => self.notice = Some("It is recording here: stop it before looking at something else".into()),
                 Action::Look(block) => {

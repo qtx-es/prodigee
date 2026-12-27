@@ -15,8 +15,14 @@ fn wrap(x: f64) -> f64 {
 
 /// `times` longer, with the same pitch.
 fn longer(channels: [&[f32]; 2], times: f64) -> [Vec<f32>; 2] {
-    let n = channels[0].len();
-    let long = (n as f64 * times).round() as usize;
+    let long = (channels[0].len() as f64 * times).round() as usize;
+    warped(channels, 0, long, &|t| t / times)
+}
+
+/// The samples of a part of a sound whose time was changed: `back` says where
+/// each moment was.
+pub(crate) fn warped(channels: [&[f32]; 2], from: usize, to: usize, back: &dyn Fn(f64) -> f64) -> [Vec<f32>; 2] {
+    let long = to - from;
     let window: Vec<f64> = (0..SIZE).map(|i| 0.5 - 0.5 * (TAU * i as f64 / SIZE as f64).cos()).collect();
     let half = SIZE / 2 + 1;
     // both sides together: the phases of one are those of the other plus their
@@ -45,7 +51,7 @@ fn longer(channels: [&[f32]; 2], times: f64) -> [Vec<f32>; 2] {
     let mut quiet = 0.0;
     for k in 0..=(long + SIZE / 2) / HOP {
         let to = k * HOP;
-        let at = to as f64 / times;
+        let at = back((from + to) as f64);
         let (mags, args) = frame(at);
         let mid: Vec<f64> = (0..half).map(|k| mags[0][k] + mags[1][k]).collect();
         // that of the louder side in each place

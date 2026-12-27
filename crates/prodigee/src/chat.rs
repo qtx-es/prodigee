@@ -46,6 +46,9 @@ impl Chat {
                     }
                     let _ = reply.send(result);
                 }
+                Event::Take { take, reply } => {
+                    let _ = reply.send(document.add_take(take));
+                }
                 Event::Snapshot(reply) => {
                     let _ = reply.send((document.project().clone(), document.takes().clone()));
                 }

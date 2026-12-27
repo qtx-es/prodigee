@@ -23,6 +23,9 @@ fn serve(assistant: &Assistant, document: &mut Document) -> (String, Vec<String>
             Event::Edit { summary, ops, reply } => {
                 let _ = reply.send(document.edit(&summary, &ops));
             }
+            Event::Take { take, reply } => {
+                let _ = reply.send(document.add_take(take));
+            }
             Event::Snapshot(reply) => {
                 let _ = reply.send((document.project().clone(), document.takes().clone()));
             }
@@ -108,6 +111,45 @@ fn a_tone_is_matched_in_one_change() {
     assert!((1..=4).contains(&on), "{on}");
     document.undo();
     assert_eq!(*document.project(), project, "all of it is one step of undo");
+}
+
+/// It hears what is sung, and puts it in tune.
+#[test]
+fn a_voice_is_heard_and_tuned() {
+    // A3, and a B3 that is 40 cents high
+    let mut phase = 0f32;
+    let x: Vec<f32> = (0..72000).map(|i| {
+        let t = i as f32 / 48000.0;
+        let (key, on) = if t < 0.6 { (57.0, t < 0.5) } else { (59.4, t < 1.3) };
+        phase = (phase + 440.0 * ((key - 69.0f32) / 12.0).exp2() / 48000.0).fract();
+        if on { (1..9).map(|h| (phase * h as f32 * std::f32::consts::TAU).sin() / h as f32).sum::<f32>() * 0.2 } else { 0.0 }
+    }).collect();
+    let api = MockHttpClient::new();
+    api.push_message_stream(call("t1", "tune_audio", json!({"id": "bass", "clip": 1})));
+    api.push_message_stream(call("t2", "tune_audio", json!({"id": "voice", "clip": 1})));
+    api.push_message_stream(call("t3", "tune_audio", json!({"id": "voice", "clip": 1, "root": "A", "scale": "major"})));
+    api.push_message_stream(BetaMessage::mock("In tune."));
+    let client = api.client();
+    let assistant = Assistant::with_client(move || Ok(client.clone()), || {});
+    let mut document = Document::new(demo::project(), Default::default());
+    let take = document.add_take(prodigee_core::take::Take::new(48000.0, x.clone(), x));
+    let audio = prodigee_core::project::Sound::new(&take, 0.0);
+    document.edit("Record", &[prodigee_core::ops::Op::Clip { id: "voice".into(), clip: 1, start: Some(0.0), len: Some(12.0), cycle: None, notes: None, audio: Some(audio) }]).unwrap();
+    let before = document.project().clone();
+    assistant.ask("tune the voice", document.project());
+    let (text, errors) = serve(&assistant, &mut document);
+    assert_eq!((text.as_str(), errors.len()), ("In tune.", 0), "{errors:?}");
+    let said: Vec<String> = api.requests().iter().skip(1).map(|r| result(&r.json()).to_string()).collect();
+    assert!(said[0].contains("not a recording"), "{}", said[0]);
+    assert!(said[1].contains("57 A3") && said[1].contains("59 B3 +4") && !said[1].contains("Done"), "{}", said[1]);
+    assert!(said[2].contains("Done") && (said[2].contains("59 B3 +0") || said[2].contains("59 B3 -0")), "{}", said[2]);
+    let sound = |p: &prodigee_core::project::Project| if let prodigee_core::project::Content::Audio(s) = &p.module("voice").unwrap().clip(1).unwrap().content { s.clone() } else { panic!() };
+    let new = sound(document.project());
+    assert!(new.take != take && new.shape.unwrap().take == take);
+    let m = prodigee_core::melody::Melody::of(&document.takes()[&new.take]);
+    assert!((m.pitch_in(0.8, 1.2).unwrap() - 59.0).abs() < 0.08);
+    document.undo();
+    assert_eq!(*document.project(), before);
 }
 
 /// Groups, macros and plugins, as it asks for them.

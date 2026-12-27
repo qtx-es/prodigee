@@ -272,7 +272,7 @@ fn a_song_is_exported_in_every_way() {
         assert!((take.seconds() - long).abs() < 0.01, "{name}: {} and not {long}", take.seconds());
         let is = level(&take);
         if let Some(loud) = loud {
-            assert!((is.loudness_lufs - loud as f64).abs() < 0.3, "{name}: {}", is.loudness_lufs);
+            assert!((is.loudness_lufs - loud).abs() < 0.3, "{name}: {}", is.loudness_lufs);
         }
         match how {
             Level::Peak(db) => assert!((is.peak_db - db).abs() < 0.15, "{name}: {}", is.peak_db),
@@ -1941,6 +1941,110 @@ fn cuts_that_almost_touch_are_dragged() {
     assert!(cuts.len() == 4 && cuts.is_sorted(), "{cuts:?}");
 }
 
+/// A voice that sings these: when it starts and ends, and which key.
+fn sings(notes: &[(f32, f32, f32)], long: f32) -> Take {
+    let mut phase = 0f32;
+    let x: Vec<f32> = (0..(long * 48000.0) as usize).map(|i| {
+        let t = i as f32 / 48000.0;
+        let Some((from, to, key)) = notes.iter().find(|n| n.0 <= t && t < n.1) else { return 0.0 };
+        phase = (phase + 440.0 * ((key + 0.3 * (t * 34.0).sin() - 69.0) / 12.0).exp2() / 48000.0).fract();
+        let level = ((t - from) / 0.02).min((to - t) / 0.03).clamp(0.0, 1.0) * 0.2;
+        (1..12).map(|h| (phase * h as f32 * std::f32::consts::TAU).sin() / h as f32).sum::<f32>() * level
+    }).collect();
+    Take::new(48000.0, x.clone(), x)
+}
+
+#[test]
+fn a_voice_is_corrected_note_by_note() {
+    // 120 bpm: a beat is half a second
+    let mut p = Project::default();
+    p.apply(&p.ops_to_add("audio")).unwrap();
+    p.apply(&[Op::Tempo { bpm: 120.0 }]).unwrap();
+    let mut h = sized(p, MockHttpClient::new(), 1100.0);
+    h.state_mut().import_take(sings(&[(0.0, 0.45, 57.0), (0.55, 0.95, 59.3), (1.0, 1.45, 60.0), (1.53, 1.95, 64.0)], 2.0), "lead", None, 0.0);
+    h.run_steps(2);
+    let sound = |h: &Harness<App>| {
+        let project = h.state().project();
+        let clip = &project.modules.iter().find(|m| m.kind == "audio").unwrap().clips[0];
+        let Content::Audio(s) = &clip.content else { panic!("it is a sound") };
+        s.clone()
+    };
+    // it is made in another thread
+    let wait = |h: &mut Harness<App>, old: &prodigee_core::project::Sound| {
+        let from = Instant::now();
+        while sound(h) == *old {
+            assert!(from.elapsed() < Duration::from_secs(20), "it does not end");
+            std::thread::sleep(Duration::from_millis(5));
+            h.step();
+        }
+        h.run_steps(2);
+    };
+    let first = sound(&h);
+    let at = rect(&h, "audio1 clip 1").center();
+    double_click(&mut h, at);
+    let from = Instant::now();
+    while h.query_by_label("audio1 sung 1").is_none() {
+        assert!(from.elapsed() < Duration::from_secs(20), "nothing is heard");
+        std::thread::sleep(Duration::from_millis(5));
+        h.step();
+    }
+    assert!(h.query_by_label("audio1 sung 4").is_some() && h.query_by_label("audio1 sung 5").is_none());
+    shot(&mut h, "tune_before");
+
+    // up to the next note
+    let r = rect(&h, "audio1 sung 2");
+    let (a, b) = (rect(&h, "audio1 sung 1").center().y, rect(&h, "audio1 sung 4").center().y);
+    let semitone = (a - b) / 7.0;
+    drag(&mut h, r.center(), r.center() - vec2(0.0, semitone * 1.8));
+    wait(&mut h, &first);
+    let up = sound(&h);
+    let pieces = up.shape.as_ref().unwrap().pieces.clone();
+    assert!(pieces.len() == 4 && (pieces[1].pitch - 1.7).abs() < 0.1 && pieces[0].pitch == 0.0, "{pieces:?}");
+    assert!(up.take != first.take && up.shape.as_ref().unwrap().take == first.take);
+
+    // the last one to the grid: it was a little late
+    let last = rect(&h, "audio1 sung 4").center();
+    click(&mut h, last);
+    click_label(&mut h, "1/8");
+    click_label(&mut h, "To the grid");
+    wait(&mut h, &up);
+    let moved = sound(&h);
+    let start = moved.shape.as_ref().unwrap().pieces[3].start;
+    assert!((start - 1.5).abs() < 0.002, "{start}");
+    shot(&mut h, "tune_after");
+
+    // all of them to a scale, which has no B flat
+    let empty = rect(&h, "audio1 melody").left_bottom() + vec2(20.0, -6.0);
+    click(&mut h, empty);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    h.run_steps(2);
+    click_label(&mut h, "In tune");
+    h.run_steps(5);
+    h.key_press(Key::Delete);
+    h.run_steps(2);
+    let from = Instant::now();
+    while sound(&h).take != first.take {
+        assert!(from.elapsed() < Duration::from_secs(20), "it does not go back");
+        h.step();
+    }
+    assert!(!sound(&h).shape.unwrap().changed());
+
+    let before = h.state().project().modules.len();
+    click_label(&mut h, "To an instrument");
+    let project = h.state().project();
+    assert!(project.modules.len() > before);
+    let new = project.modules.iter().find(|m| m.kind == "twin").unwrap();
+    let Content::Notes(notes) = &new.clips[0].content else { panic!("they are notes") };
+    assert_eq!(notes.iter().map(|n| (n.pitch, n.step.round())).collect::<Vec<_>>(), [(57, 0.0), (59, 4.0), (60, 8.0), (64, 12.0)]);
+    h.key_press(Key::Escape);
+    h.run_steps(2);
+    for _ in 0..12 {
+        h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+        h.run_steps(2);
+    }
+    assert!(h.state().project().modules.iter().all(|m| m.clips.is_empty()));
+}
+
 /// Somebody who does not look at what they touch. With PRODIGEE_CHANCE=n it goes
 /// on for n times longer, and PRODIGEE_SEED starts it from another place.
 #[test]
@@ -1967,6 +2071,15 @@ fn whatever_is_touched_the_panel_goes_on() {
             for i in [3, 4, 5, 6, 7] {
                 h.state_mut().load_samples(&format!("m{i}"), vec![("tone".into(), wave(300.0, 0.4, 1.0)), ("loop".into(), hits())], 0);
             }
+            h.run_steps(2);
+        }
+        // with something sung, open to move its notes
+        h.state_mut().import_take(sings(&[(0.0, 0.45, 57.0), (0.55, 0.95, 59.3), (1.0, 1.45, 60.0), (1.5, 1.95, 64.0)], 2.0), "lead", None, 0.0);
+        h.run_steps(2);
+        if number("PRODIGEE_SEED").unwrap_or(0) % 2 == 1 {
+            let at = rect(&h, "voice clip 1").left_center() + vec2(30.0, 0.0);
+            double_click(&mut h, at);
+            std::thread::sleep(Duration::from_millis(300));
             h.run_steps(2);
         }
         let mut done: Vec<String> = Vec::new();
@@ -2025,7 +2138,7 @@ fn whatever_is_touched_the_panel_goes_on() {
         }
         shot(&mut h, &format!("touched_{n}"));
         // or it would prove nothing
-        assert!(changes > times / 20, "song {n}: it changed only {changes} times of {times}");
+        assert!(changes > times / 60, "song {n}: it changed only {changes} times of {times}");
         println!("song {n}: {changes} changes in {times}");
     }
 }

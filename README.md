@@ -40,7 +40,7 @@ A block is a part of the song that is written once and placed many times. **Bloc
 
 In the song, a double click in that row places the chosen block. Dragged by its end it repeats, and by its start it begins later. Where two of them are, the last to start sounds, and the other one goes on after it. What the tracks have of their own goes over the blocks, and the tool **Mute** silences a track in one place only. With a right click a block is written in the tracks, to change it there.
 
-### Files
+### Files, in and out
 
 **File > Import**, or files dropped on the tracks, brings WAV, FLAC, MP3, Ogg Vorbis, M4A (AAC and ALAC), AIFF and MIDI. The samplers open the same ones. **Export** writes the song, what is between the marks of the loop or each channel, in WAV or FLAC of 44.1 to 96 kHz, as loud as it is, with its peak at -1 dB or at the LUFS of streaming, podcasts or television. It is only turned up as far as its peaks allow. The whole song for loudspeakers, for Atmos and as MIDI have their own entries.
 
@@ -60,6 +60,12 @@ What is recorded is moved back by the delay that the sound card declares, so tha
 
 **Records**, in the header of an Audio Track, chooses what it takes: the sound card, any channel after its fader, or the whole mix. It records while the song plays, with what you move in that moment, and lands in its place to the sample. The quick way is a right click on the name of a channel in the desk, **Record it in a new track**.
 
+### The notes of a recording
+
+A double click on a clip of audio opens it as notes: each one that is sung or played is where it sounds, with its vibrato drawn. Dragged up or down it changes its pitch, to a side its moment, and by its ends how long it lasts; what is at its sides stretches with it. **In tune** takes them to the nearest note of a scale, **To the grid** to their time, both as far as **Strength** says, and **Straight** takes away the vibrato and the slides. With a right click a note is cut in two or joined with the next. The voice keeps its timbre, what is not touched stays sample by sample as it was, and the recording is kept, so that everything can be changed again another day. **To an instrument** writes its notes in a new track.
+
+It is made for one voice or one instrument at a time. For drums, or for several notes at once, **Hits** cuts where they start and moves only their time.
+
 ### Following another machine
 
 In the menu **Audio**, choose whose MIDI clock the song follows. It starts, stops and goes where that machine says, and takes its tempo; a recording waits until it starts. The module MIDI out does the opposite: it sends the clock.
@@ -68,7 +74,7 @@ In macOS the permission for the microphone is asked in the name of the terminal 
 
 ### Export
 
-**File** writes the song in a WAV of 24 bits, or each channel of the desk in its own. With a right click on the name of an instrument, **Turn it into audio** writes what it plays in a new audio track.
+With a right click on the name of an instrument, **Turn it into audio** writes what it plays in a new audio track.
 
 **Export for Atmos…** writes an ADM BWF of 48 kHz with a 7.1.2 bed and objects: each channel **goes as** an object or in the bed, and it comes as an object. **Export all the loudspeakers…** writes a WAV with those of the chosen format. The file follows the [ADM profile](https://adm.ebu.io/) of the Atmos masters; it has not been tried in Dolby's own renderer.
 
@@ -155,7 +161,7 @@ Each channel, from top to bottom: input, compressor with side chain, gate, filte
 | Crate | What it has |
 |---|---|
 | `prodigee-core` | the project, its operations, the engine and the modules. It knows nothing of screens, sound cards or networks |
-| `prodigee-ai` | Claude, in its own thread, with five tools: `edit_rack`, `listen`, `match_tone`, `plugins` and `get_rack` |
+| `prodigee-ai` | Claude, in its own thread, with six tools: `edit_rack`, `listen`, `match_tone`, `tune_audio`, `plugins` and `get_rack` |
 | `prodigee-plugins` | the plugins of others: it finds them, runs them and opens their windows |
 | `prodigee` | the window and the sound card |
 

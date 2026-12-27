@@ -39,6 +39,8 @@ pub enum Action {
     Learn(String, String),
     /// Turn what a module plays into audio.
     Bounce(String),
+    /// The notes of a clip of audio go to other places. With what was heard in it.
+    Shape(String, u32, prodigee_core::melody::Shape, std::sync::Arc<prodigee_core::melody::Melody>),
     /// Make another sound of that of a clip.
     Rework(String, u32, crate::sequencer::Rework),
     /// The equalizer of a channel over the desk, which is added if it has none.
@@ -554,7 +556,7 @@ fn menus(ui: &mut Ui, rect: Rect, module: &Module, project: &Project, takes: &Ta
         });
         let page = screen::page(ui, id);
         // dropped from outside, over any part of the module
-        let dropped = ui.input(|i| dropped(i));
+        let dropped = ui.input(dropped);
         if !dropped.is_empty() && ui.input(|i| i.pointer.latest_pos()).is_some_and(|p| rect.contains(p)) {
             actions.push(Action::Sample(id.clone(), dropped, page));
         }

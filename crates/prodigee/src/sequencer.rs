@@ -5,6 +5,7 @@ use crate::grid::{self, Grids, change};
 use crate::hand::MOVED;
 use crate::keys::{self, Do};
 use crate::rack::Action;
+use crate::tune::Tuner;
 use crate::widgets::*;
 use eframe::egui::*;
 use prodigee_core::arrange::Touch;
@@ -167,6 +168,7 @@ pub struct Sequencer {
     /// The lane whose point is in the hand, how it was, and which one.
     held: Option<(Id, Vec<Point>, usize)>,
     grids: Grids,
+    pub tuner: Tuner,
     /// The block that is put with a double click.
     block: u32,
     /// The place of a block that is chosen, and the one in the hand: as it was,
@@ -180,7 +182,7 @@ pub struct Sequencer {
 
 impl Default for Sequencer {
     fn default() -> Self {
-        Sequencer { zoom: 2.6, left: 0.0, snap: 1, follow: true, selected: None, also: Vec::new(), tool: Tool::Select, frame: None, chosen: None, copied: None, editing: None, grab: None, held: None, grids: Grids::default(), block: 1, place: None, lifted: None, view: None, came: 0.0 }
+        Sequencer { zoom: 2.6, left: 0.0, snap: 1, follow: true, selected: None, also: Vec::new(), tool: Tool::Select, frame: None, chosen: None, copied: None, editing: None, grab: None, held: None, grids: Grids::default(), tuner: Tuner::default(), block: 1, place: None, lifted: None, view: None, came: 0.0 }
     }
 }
 
@@ -354,7 +356,8 @@ impl Sequencer {
             return None;
         }
         // with a clip open, these are for its notes
-        if self.editing.is_some() && self.grids.selecting() {
+        let audio = self.editing.as_ref().is_some_and(|(id, _)| project.module(id).is_some_and(|m| m.spec().track == Track::Audio));
+        if self.editing.is_some() && if audio { self.tuner.selecting() } else { self.grids.selecting() } {
             return None;
         }
         let (id, n) = self.selected.clone()?;
@@ -432,22 +435,19 @@ impl Sequencer {
         }
         let open = self.editing.clone().and_then(|(id, n)| {
             let module = project.module(&id)?;
-            let clip = module.clip(n)?;
-            match &clip.content {
-                Content::Notes(notes) => Some((module, clip, notes)),
-                Content::Audio(_) => None,
-            }
+            Some((module, module.clip(n)?))
         });
         if open.is_none() {
             self.editing = None;
         }
         ui.horizontal(|ui| {
-            if let Some((module, clip, _)) = open {
+            if let Some((module, clip)) = open {
                 if ui.button("Back to the song").on_hover_text("Esc").clicked() {
                     self.editing = None;
                 }
                 ui.label(RichText::new(format!("{}, clip {}", module.id, clip.clip)).color(INK));
-                ui.label(RichText::new("draw: click adds or removes, drag gives length, right click velocity · select: arrows, Ctrl+A, Ctrl+D, copy and paste").color(DIM).size(11.0));
+                let audio = matches!(clip.content, Content::Audio(_));
+                ui.label(RichText::new(if audio { "drag a note: up its pitch, to a side its time, Shift is fine · double click: in tune · Delete: as it was · right click: cut, join" } else { "draw: click adds or removes, drag gives length, right click velocity · select: arrows, Ctrl+A, Ctrl+D, copy and paste" }).color(DIM).size(11.0));
             } else {
                 for (tool, name, about) in TOOLS {
                     if ui.selectable_label(self.tool == tool, name).on_hover_text(about).clicked() {
@@ -475,9 +475,16 @@ impl Sequencer {
                 }
             }
         });
-        if let Some((module, clip, notes)) = open {
+        if let Some((module, clip)) = open {
             let now = controller.step() - clip.start;
             let step = (controller.playing() && now >= 0.0 && now < clip.len).then(|| now % clip.inside());
+            let notes = match &clip.content {
+                Content::Notes(notes) => notes,
+                Content::Audio(sound) => {
+                    self.tuner.show(ui, project, module, clip, sound, takes, step, actions);
+                    return asked;
+                }
+            };
             ScrollArea::both().auto_shrink(false).show(ui, |ui| {
                 let size = grid::min_size(module, clip).max(ui.available_size());
                 let (area, _) = ui.allocate_exact_size(size, Sense::hover());
@@ -1181,7 +1188,7 @@ impl Sequencer {
                 self.also.clear();
                 self.chosen = Some(id.clone());
             }
-            if r.double_clicked() && !audio {
+            if r.double_clicked() {
                 self.editing = Some((id.clone(), clip.clip));
             }
             if r.drag_started()
@@ -1262,7 +1269,7 @@ impl Sequencer {
                 if let Content::Audio(sound) = &clip.content {
                     sound_menu(ui, id, clip, sound, actions);
                 }
-                if !audio && ui.button("Edit the notes").clicked() {
+                if ui.button(if audio { "Edit its notes and its time" } else { "Edit the notes" }).clicked() {
                     self.editing = Some((id.clone(), clip.clip));
                 }
                 if !audio {

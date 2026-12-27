@@ -138,6 +138,11 @@ impl Take {
     /// Where something new sounds, in parts of the whole: it starts with 0. The
     /// more `keen`, from 0 to 1, the weaker the hits that count.
     pub fn onsets(&self, keen: f32) -> Vec<f32> {
+        self.onsets_in(keen, 128)
+    }
+
+    /// The same, up to so many.
+    pub fn onsets_in(&self, keen: f32, most_of_them: usize) -> Vec<f32> {
         const SIZE: usize = 1024;
         const HOP: usize = 256;
         let n = self.left.len();
@@ -183,7 +188,7 @@ impl Take {
                 }
             }
         }
-        found.truncate(128);
+        found.truncate(most_of_them);
         found
     }
 
@@ -233,6 +238,6 @@ pub type Takes = HashMap<String, Arc<Take>>;
 /// Those that some clip or sampler uses.
 pub fn used<'a>(project: &'a Project, takes: &'a Takes) -> impl Iterator<Item = (&'a String, &'a Arc<Take>)> {
     takes.iter().filter(|(name, _)| {
-        project.modules.iter().any(|m| m.sample.as_ref() == Some(*name) || m.zones.iter().any(|z| z.take == **name)) || project.every_clip().any(|c| matches!(&c.content, Content::Audio(s) if s.take == **name || s.versions.iter().any(|v| v.take == **name)))
+        project.modules.iter().any(|m| m.sample.as_ref() == Some(*name) || m.zones.iter().any(|z| z.take == **name)) || project.every_clip().any(|c| matches!(&c.content, Content::Audio(s) if s.take == **name || s.shape.as_ref().is_some_and(|x| x.take == **name) || s.versions.iter().any(|v| v.take == **name)))
     })
 }

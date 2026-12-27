@@ -1,5 +1,6 @@
 use anthropic::types::beta::messages::{BetaTool, BetaToolInputSchema};
 use prodigee_core::catalog::CATALOG;
+use prodigee_core::modules::player::chords::{MASKS, SCALES};
 use prodigee_core::ops::Op;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -30,6 +31,27 @@ pub struct MatchInput {
     pub reference: String,
     #[serde(default = "six")]
     pub bands: usize,
+}
+
+#[derive(Deserialize)]
+pub struct TuneInput {
+    pub id: String,
+    pub clip: u32,
+    #[serde(default)]
+    pub root: Option<String>,
+    #[serde(default)]
+    pub scale: Option<String>,
+    #[serde(default)]
+    pub straight: Option<f32>,
+    #[serde(default)]
+    pub grid: Option<f32>,
+    #[serde(default = "one")]
+    pub strength: f32,
+    /// Of some notes only, from 1.
+    #[serde(default)]
+    pub notes: Option<Vec<usize>>,
+    #[serde(default)]
+    pub semitones: Option<f32>,
 }
 
 fn six() -> usize {
@@ -148,7 +170,7 @@ fn schema() -> Value {
     })
 }
 
-pub fn all() -> [BetaTool; 5] {
+pub fn all() -> [BetaTool; 6] {
     let tool = |name: &str, about: &str, schema| BetaTool::new(name, BetaToolInputSchema::from_raw(schema)).description(about.to_string()).eager_input_streaming(true);
     [
         tool("edit_rack", "Changes the project. All the operations are applied, in order, or none if one is wrong; then the error says which and why.", schema()),
@@ -168,6 +190,21 @@ pub fn all() -> [BetaTool; 5] {
                 "reference": {"type": "string", "description": "What to sound like: the id of a module, or the name of a recorded sound"},
                 "bands": {"type": "integer", "description": "How many at most, 1 to 16; 6 if missing"}
             }, "required": ["id", "reference"]}),
+        ),
+        tool(
+            "tune_audio",
+            "Hears the notes of a clip of recorded sound, one voice or one instrument, and moves them in pitch and in time, keeping its timbre. With only `id` and `clip` it changes nothing: it tells what is sung, with how many cents each note is off, which also serves to write an accompaniment. The recording is never lost.",
+            json!({"type": "object", "properties": {
+                "id": {"type": "string", "description": "The audio track"},
+                "clip": {"type": "integer"},
+                "root": {"enum": ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"], "description": "With `scale`: each note goes to the nearest of that scale"},
+                "scale": {"enum": SCALES[..MASKS.len()]},
+                "straight": {"type": "number", "description": "0 to 1: how much of the vibrato and the slides is taken away"},
+                "grid": {"type": "number", "description": "Each note goes to the nearest multiple of so many steps"},
+                "strength": {"type": "number", "description": "0 to 1: how far on the way to the scale and to the grid; 1 if missing. 0.6 to 0.8 sounds like a person"},
+                "notes": {"type": "array", "items": {"type": "integer"}, "description": "Only these, by the number that this tool gives them; without it, all"},
+                "semitones": {"type": "number", "description": "Up or down from where they are"}
+            }, "required": ["id", "clip"]}),
         ),
         tool(
             "plugins",

@@ -12,9 +12,11 @@ use anthropic::types::beta::messages::{
 use anthropic::{Client, ConfigError};
 use prodigee_core::analysis::listen;
 use prodigee_core::catalog;
+use prodigee_core::melody::{Melody, Piece, Shape, Time, to_grid, tune};
+use prodigee_core::modules::player::chords::{MASKS, SCALES};
 use prodigee_core::ops::Op;
 use prodigee_core::project::{Clip, Content, Point, Project};
-use prodigee_core::take::Takes;
+use prodigee_core::take::{Take, Takes};
 use std::collections::BTreeMap;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use tokio::sync::{mpsc, oneshot};
@@ -29,6 +31,8 @@ pub enum Event {
     Working(&'static str),
     /// To be applied as one step of undo; the answer goes back to Claude.
     Edit { summary: String, ops: Vec<Op>, reply: oneshot::Sender<Result<(), String>> },
+    /// A new sound for the project; its name goes back.
+    Take { take: Take, reply: oneshot::Sender<String> },
     /// It needs the project as it is now.
     Snapshot(oneshot::Sender<(Project, Takes)>),
     Error(String),
@@ -222,6 +226,10 @@ async fn run_tool(call: &BetaToolUseBlock, out: &Out) -> BetaToolResultBlockPara
             Ok(input) => match_tone(input, out).await,
             Err(e) => Err(e.to_string()),
         },
+        "tune_audio" => match call.parse_input::<tools::TuneInput>() {
+            Ok(input) => tune_audio(input, out).await,
+            Err(e) => Err(e.to_string()),
+        },
         "plugins" => match call.parse_input::<tools::PluginsInput>() {
             Ok(input) => Ok(plugins(&input.words)),
             Err(e) => Err(e.to_string()),
@@ -252,6 +260,96 @@ async fn match_tone(input: tools::MatchInput, out: &Out) -> Result<String, Strin
     out.send(Event::Edit { summary, ops, reply });
     answer.await.map_err(|_| "the panel is closed".to_string())??;
     out.snapshot().await.map(|(p, _)| rack(&p))
+}
+
+const KEYS: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+
+/// What is sung in a clip, and the same clip with its notes in other places if
+/// that was asked for.
+fn tuned(project: &Project, takes: &Takes, input: &tools::TuneInput) -> Result<(String, Option<(Take, Shape)>), String> {
+    use std::fmt::Write;
+    let clip = project.module(&input.id).ok_or(format!("there is no `{}`", input.id))?.clip(input.clip).ok_or(format!("{} has no clip {}", input.id, input.clip))?;
+    let Content::Audio(sound) = &clip.content else { return Err("that clip has notes, and not a recording".into()) };
+    let numbers = [Some(input.strength), input.straight, input.grid, input.semitones];
+    if numbers.iter().flatten().any(|x| !x.is_finite()) || input.grid.is_some_and(|g| !(0.1..=64.0).contains(&g)) {
+        return Err("a number cannot be: the grid goes from 0.1 to 64 steps".into());
+    }
+    let source = sound.shape.as_ref().map_or(&sound.take, |s| &s.take);
+    let take = takes.get(source).ok_or("its sound is not in the project")?;
+    let melody = Melody::of(take);
+    let old = sound.shape.as_deref();
+    let hits = old.map_or(!melody.sung, |s| s.hits);
+    let mut pieces = melody.pieces(old, hits);
+    let time = Time { project, start: clip.start, offset: sound.offset };
+    let end = time.second(clip.inside());
+    // those that are heard in this clip, which is how they are counted
+    let here: Vec<usize> = (0..pieces.len()).filter(|i| pieces[*i].end > sound.offset + 0.002 && pieces[*i].start < end - 0.002).collect();
+    let which: Vec<usize> = match &input.notes {
+        Some(some) => some.iter().map(|n| n.checked_sub(1).and_then(|n| here.get(n)).copied().ok_or(format!("there is no note {n}: it has {}", here.len()))).collect::<Result<_, _>>()?,
+        None => here.clone(),
+    };
+    let before = pieces.clone();
+    let much = input.strength.clamp(0.0, 1.0);
+    if hits && (input.scale.is_some() || input.semitones.is_some() || input.straight.is_some()) {
+        return Err("it is not one voice, so only its time can change".into());
+    }
+    if let Some(semitones) = input.semitones {
+        which.iter().for_each(|i| pieces[*i].pitch = (pieces[*i].pitch + semitones).clamp(-24.0, 24.0));
+    }
+    if input.scale.is_some() || input.root.is_some() {
+        let scale = input.scale.as_deref().unwrap_or("chromatic");
+        let mask = SCALES.iter().position(|s| *s == scale).and_then(|i| MASKS.get(i)).ok_or(format!("there is no scale `{scale}`"))?;
+        let root = input.root.as_deref().unwrap_or("C");
+        let root = KEYS.iter().position(|k| *k == root).ok_or(format!("`{root}` is not a key"))?;
+        tune(&mut pieces, &melody, &which, root as u8, *mask, much);
+    }
+    if let Some(straight) = input.straight {
+        which.iter().for_each(|i| pieces[*i].flat = straight.clamp(0.0, 1.0));
+    }
+    if let Some(grid) = input.grid {
+        to_grid(&mut pieces, &which, grid, much, hits, &time, take.seconds());
+    }
+    let mut text = format!("{} {}, as number:step of the clip:length in steps{}\n", here.len(), if hits { "hits, in what is not one voice" } else { "notes" }, if hits { "" } else { ":key and cents off it" });
+    for (n, i) in here.iter().enumerate() {
+        let p: Piece = pieces[*i];
+        let _ = write!(text, "{}:{:.2}:{:.2}", n + 1, time.step(p.start), time.step(p.end) - time.step(p.start));
+        if let Some(is) = melody.sounds(&p).filter(|_| !hits) {
+            let key = is.round() as i32;
+            let _ = write!(text, ":{key} {}{} {:+.0}", KEYS[key.rem_euclid(12) as usize], key.div_euclid(12) - 1, (is - key as f32) * 100.0);
+        }
+        text.push('\n');
+    }
+    if pieces == before {
+        return Ok((text, None));
+    }
+    let mut shape = Shape { take: source.clone(), hits, pieces };
+    shape.tidy(take.seconds());
+    Ok((text, Some((take.shaped(&melody, &shape), shape))))
+}
+
+async fn tune_audio(input: tools::TuneInput, out: &Out) -> Result<String, String> {
+    out.send(Event::Working("Listening"));
+    let (project, takes) = out.snapshot().await?;
+    let (id, clip) = (input.id.clone(), input.clip);
+    let (then, now) = (project.clone(), takes);
+    let (text, new) = tokio::task::spawn_blocking(move || tuned(&then, &now, &input)).await.map_err(|e| e.to_string())??;
+    let Some((take, shape)) = new else { return Ok(text) };
+    let content = |p: &Project| p.module(&id).and_then(|m| m.clip(clip)).map(|c| (c.start, c.content.clone()));
+    let was = content(&project);
+    let Some((_, Content::Audio(sound))) = &was else { return Err("the clip is no longer there".into()) };
+    // the person goes on working meanwhile
+    if content(&out.snapshot().await?.0) != was {
+        return Err("the person changed that clip meanwhile: look at it again".into());
+    }
+    let (reply, answer) = oneshot::channel();
+    out.send(Event::Take { take, reply });
+    let take = answer.await.map_err(|_| "the panel is closed".to_string())?;
+    let audio = prodigee_core::project::Sound { take, shape: Some(Box::new(shape)), ..sound.clone() };
+    let ops = vec![Op::Clip { id: id.clone(), clip, start: None, len: None, cycle: None, notes: None, audio: Some(audio) }];
+    let (reply, answer) = oneshot::channel();
+    out.send(Event::Edit { summary: format!("Tune a clip of {id}"), ops, reply });
+    answer.await.map_err(|_| "the panel is closed".to_string())??;
+    Ok(format!("Done. Now it has {text}"))
 }
 
 async fn hear(from_bar: f32, bars: f32, out: &Out) -> Result<String, String> {
@@ -314,6 +412,9 @@ fn track(out: &mut String, clips: &[Clip], lanes: &BTreeMap<String, Vec<Point>>)
             }
             Content::Audio(s) => {
                 let _ = write!(out, ", recorded sound {}", s.take);
+                if s.shape.as_ref().is_some_and(|s| s.changed()) {
+                    out.push_str(" (its notes were moved)");
+                }
                 if s.versions.len() > 1 {
                     let _ = write!(out, " (one of {} versions, which the person chooses)", s.versions.len());
                 }

@@ -2,6 +2,7 @@
 
 use crate::blocks::{Aside, Block, Placed};
 use crate::catalog::{self, Param, SignalKind, Spec, Track};
+use crate::melody::Shape;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
@@ -351,6 +352,9 @@ pub struct Sound {
     /// song can have the best one. Empty if there is only one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub versions: Vec<Version>,
+    /// How `take` was made from another one, whose notes were moved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shape: Option<Box<Shape>>,
 }
 
 /// One of the times that something was recorded.
@@ -372,7 +376,7 @@ impl Sound {
     /// Another of its versions, at the same place of the song.
     pub fn with_version(&self, n: usize) -> Option<Sound> {
         let v = self.versions.get(n)?;
-        Some(Sound { take: v.take.clone(), offset: v.offset, ..self.clone() })
+        Some(Sound { take: v.take.clone(), offset: v.offset, shape: None, ..self.clone() })
     }
 
     /// The same sound from some seconds later, or sooner: all of its versions
@@ -394,7 +398,7 @@ impl Sound {
 
 impl Sound {
     pub fn new(take: &str, offset: f32) -> Self {
-        Sound { take: take.into(), offset, gain: 0.0, fade_in: 0.0, fade_out: 0.0, versions: Vec::new() }
+        Sound { take: take.into(), offset, gain: 0.0, fade_in: 0.0, fade_out: 0.0, versions: Vec::new(), shape: None }
     }
 }
 
@@ -437,6 +441,9 @@ impl Clip {
                 s.offset = s.offset.max(0.0);
                 if s.versions.len() > VERSIONS || s.versions.iter().any(|v| !v.offset.is_finite() || v.offset < 0.0) {
                     return Err(format!("the versions of clip {} cannot be", self.clip));
+                }
+                if let Some(shape) = &mut s.shape {
+                    shape.tidy(1e6);
                 }
                 s.gain = s.gain.clamp(-60.0, 24.0);
                 let fade = |x: f32| if x.is_finite() { x.clamp(0.0, 600.0) } else { 0.0 };
