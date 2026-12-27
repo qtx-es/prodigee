@@ -1,6 +1,7 @@
 use crate::audio::{self, Audio, Choice};
 use crate::chat::Chat;
 use crate::desk::Desk;
+use crate::export::{self, Choices, Exporter, Kind};
 use crate::hand::Hand;
 use crate::keys::{self, Chooser, Do, Keys};
 use crate::midi::Midi;
@@ -20,7 +21,7 @@ use prodigee_core::live::{Recorded, Source};
 use prodigee_core::project::{OUT, Project, Sound};
 use prodigee_core::take::{Take, Takes};
 use prodigee_core::tone::ops_to_match;
-use prodigee_core::{analysis, catalog, file, wav};
+use prodigee_core::{analysis, catalog, file, sounds};
 use prodigee_core::perform::{Played, quantize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -111,45 +112,40 @@ pub struct App {
     /// The last thing worth telling, at the bottom.
     notice: Option<String>,
     export: Option<Receiver<Result<String, String>>>,
+    exporter: Exporter,
 }
 
-/// Writes from the start, and the two seconds and a half that its echoes last.
-/// `bars`: how many, if not the whole song.
 /// A file where a plugin is missing should not look like a good one.
-fn whole(before: usize) -> Result<(), String> {
+pub(crate) fn whole(before: usize) -> Result<(), String> {
     match prodigee_plugins::lost() - before {
         0 => Ok(()),
         n => Err(format!("It was written, but {n} of its plugins did not work, so it is not as it should be")),
     }
 }
 
+/// Writes from the start, and the two seconds and a half that its echoes last.
+/// `bars`: how many, if not the whole song.
 pub fn export(project: &Project, takes: &Takes, path: &Path, bars: Option<f32>) -> Result<(), String> {
-    let steps = bars.map_or(project.end(), |b| project.bars().step(b as i64) as f32);
-    if steps <= 0.0 {
-        return Err("the song is empty".into());
-    }
-    let before = prodigee_plugins::lost();
-    let render = analysis::render(project, takes, 48000.0, 0.0, steps, 2.5, &[OUT]);
-    write(&render.tracks[OUT], path, wav::Format::Bits24)?;
-    whole(before)
+    let kind = if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("flac")) { Kind::Flac(true) } else { Choices::default().kind };
+    let part = bars.map(|b| (0.0, project.bars().step(b as i64) as f32));
+    export::mix(project, takes, path, &Choices { part, kind, ..Choices::default() }).map(drop)
 }
 
-fn write([l, r]: &[Vec<f64>; 2], path: &Path, format: wav::Format) -> Result<(), String> {
-    let mut data = Vec::new();
-    wav::write(&mut data, 48000, l, r, format).and_then(|()| std::fs::write(path, data)).map_err(|e| format!("{}: {e}", path.display()))
+/// The songs that were open, the last one first.
+fn recent() -> Vec<PathBuf> {
+    let text = config_folder().and_then(|f| std::fs::read(f.join("recent.json")).ok());
+    text.and_then(|t| serde_json::from_slice(&t).ok()).unwrap_or_default()
 }
 
-/// Each channel of the desk in its own file, to mix them in another place: all
-/// start at the same time.
-pub fn export_stems(project: &Project, takes: &Takes, folder: &Path) -> Result<(), String> {
-    let channels: Vec<&str> = project.modules.iter().filter(|m| m.kind == "channel").map(|m| m.id.as_str()).collect();
-    if channels.is_empty() || project.end() <= 0.0 {
-        return Err("the song is empty".into());
-    }
-    let before = prodigee_plugins::lost();
-    let render = analysis::render(project, takes, 48000.0, 0.0, project.end(), 2.5, &channels);
-    render.tracks.iter().try_for_each(|(id, track)| write(track, &folder.join(format!("{id}.wav")), wav::Format::Float))?;
-    whole(before)
+/// Without it nothing is lost, so a failure is not told.
+fn remember(path: &Path) {
+    let Some(folder) = config_folder() else { return };
+    let path = std::path::absolute(path).unwrap_or(path.into());
+    let mut all = recent();
+    all.retain(|p| *p != path);
+    all.insert(0, path);
+    all.truncate(12);
+    let _ = std::fs::create_dir_all(&folder).and_then(|()| std::fs::write(folder.join("recent.json"), serde_json::to_vec_pretty(&all).unwrap_or_default()));
 }
 
 pub fn load(path: &Path) -> Result<(Project, Takes), String> {
@@ -242,6 +238,7 @@ impl App {
             plugins_kept: Instant::now(),
             chat,
             export: None,
+            exporter: Exporter::default(),
         }
     }
 
@@ -315,8 +312,23 @@ impl App {
             return;
         }
         let Some(path) = self.dialog().and_then(|d| d.add_filter("prodigee", &["prodigee"]).pick_file()) else { return };
+        self.open_known(path);
+    }
+
+    fn open_file(&mut self, path: PathBuf) {
+        if self.can_leave() {
+            self.open_known(path);
+        }
+    }
+
+    fn open_known(&mut self, path: PathBuf) {
         match load(&path) {
-            Ok((project, takes)) => self.replace(project, takes, Some(path)),
+            Ok((project, takes)) => {
+                if self.keep {
+                    remember(&path);
+                }
+                self.replace(project, takes, Some(path));
+            }
             Err(e) => self.notice = Some(e),
         }
     }
@@ -333,6 +345,9 @@ impl App {
         match data.and_then(|data| write(data).map_err(|e| e.to_string())) {
             Ok(()) => {
                 self.notice = Some(format!("Saved in {}", path.display()));
+                if self.keep {
+                    remember(&path);
+                }
                 self.path = Some(path);
                 self.document.dirty = false;
             }
@@ -349,15 +364,15 @@ impl App {
         self.notice = Some(done.map_or_else(|e| format!("{}: {e}", path.display()), |()| "Kept: it is in File, New from".into()));
     }
 
-    fn export(&mut self, ctx: &Context, stems: bool) {
-        let Some(dialog) = self.dialog() else { return };
-        let path = if stems { dialog.pick_folder() } else { dialog.add_filter("WAV", &["wav"]).set_file_name("song.wav").save_file() };
+    fn export(&mut self, ctx: &Context, how: Choices, stems: bool) {
+        let name = self.path.as_ref().and_then(|p| p.file_stem()).map_or("song".into(), |n| n.to_string_lossy());
+        let path = self.dialog().and_then(|d| if stems { d.pick_folder() } else { d.add_filter(how.ending().to_uppercase(), &[how.ending()]).set_file_name(format!("{name}.{}", how.ending())).save_file() });
         let Some(path) = path else { return };
         self.gather(true);
         let (sender, receiver) = channel();
         let (project, takes, ctx) = (self.project().whole().into_owned(), self.document.takes().clone(), ctx.clone());
         std::thread::spawn(move || {
-            let _ = sender.send(if stems { export_stems(&project, &takes, &path) } else { export(&project, &takes, &path, None) }.map(|()| "Exported".to_string()));
+            let _ = sender.send(if stems { export::stems(&project, &takes, &path, &how) } else { export::mix(&project, &takes, &path, &how) });
             ctx.request_repaint();
         });
         self.export = Some(receiver);
@@ -365,21 +380,41 @@ impl App {
     }
 
     fn import(&mut self) {
-        for path in self.dialog().and_then(|d| d.add_filter("WAV and MIDI", &["wav", "mid", "midi"]).pick_files()).unwrap_or_default() {
-            if let Err(e) = std::fs::read(&path).map_err(|e| e.to_string()).and_then(|data| self.import_file(&data)) {
+        let endings: Vec<_> = sounds::endings().into_iter().chain(["mid", "midi"]).collect();
+        let paths = self.dialog().and_then(|d| d.add_filter("Sound and MIDI", &endings).pick_files()).unwrap_or_default();
+        self.bring_in(paths, None, None);
+    }
+
+    /// Files from outside: songs are opened, patches are added, and the rest goes
+    /// to its tracks.
+    fn bring_in(&mut self, paths: Vec<PathBuf>, track: Option<&str>, step: Option<f32>) {
+        for path in paths {
+            let ending = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+            if ending == "prodigee" {
+                return self.open_file(path);
+            }
+            let name = path.file_stem().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+            let read = std::fs::read(&path).map_err(|e| e.to_string());
+            let done = read.and_then(|data| if ending == "prodpatch" { self.bring_file(&data) } else { self.import_at(&data, &name, track, step) });
+            if let Err(e) = done {
                 self.notice = Some(format!("{}: {e}", path.display()));
             }
         }
     }
 
-    /// A WAV goes to an audio track, and a MIDI file to new instruments.
     pub fn import_file(&mut self, data: &[u8]) -> Result<(), String> {
+        self.import_at(data, "", None, None)
+    }
+
+    /// A sound goes to an audio track, and a MIDI file to new instruments. Where
+    /// the song is, if no other place is said.
+    pub fn import_at(&mut self, data: &[u8], name: &str, track: Option<&str>, step: Option<f32>) -> Result<(), String> {
+        let step = step.unwrap_or(self.audio.controller.step());
         if !data.starts_with(b"MThd") {
-            self.import_take(wav::read(data)?);
+            self.import_take(sounds::read(data)?, name, track, step);
             return Ok(());
         }
         let song = smf::read(data)?;
-        let step = self.audio.controller.step();
         let ops = self.project().ops_to_import(&song, if self.project().end() == 0.0 { 0.0 } else { self.project().bars().nearest(step as f64) as f32 });
         if ops.is_empty() {
             return Err("it has no notes".into());
@@ -498,7 +533,7 @@ impl App {
     fn sample(&mut self, id: &str, paths: Vec<PathBuf>, part: usize) {
         let many = self.project().module(id).is_some_and(|m| m.spec().zones > 0);
         let paths = if paths.is_empty() {
-            let Some(dialog) = self.dialog().map(|d| d.add_filter("WAV", &["wav"])) else { return };
+            let Some(dialog) = self.dialog().map(|d| d.add_filter("Sound", &sounds::endings())) else { return };
             if many { dialog.pick_files().unwrap_or_default() } else { dialog.pick_file().into_iter().collect() }
         } else {
             paths
@@ -506,7 +541,7 @@ impl App {
         let mut takes = Vec::new();
         for path in paths {
             let name = path.file_stem().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-            match std::fs::read(&path).map_err(|e| e.to_string()).and_then(|data| wav::read(&data)) {
+            match std::fs::read(&path).map_err(|e| e.to_string()).and_then(|data| sounds::read(&data)) {
                 Ok(take) => takes.push((name, take)),
                 Err(e) => return self.notice = Some(format!("{}: {e}", path.display())),
             }
@@ -545,21 +580,24 @@ impl App {
         self.notice = Some(pitch.map_or_else(|| format!("{take}: no clear pitch, so it sounds as it is at C4"), |p| format!("{take}: its pitch is {}", note_name(p))));
     }
 
-    /// Puts it where the song is, in the chosen audio track or in a new one.
-    pub fn import_take(&mut self, take: Take) {
-        let chosen = self.sequencer.selected.as_ref().and_then(|(id, _)| self.project().module(id));
-        let track = chosen.into_iter().chain(&self.project().modules).find(|m| m.spec().track == Track::Audio).map(|m| m.id.clone());
-        let track = track.or_else(|| {
+    /// Puts it in that audio track, in the chosen one or in a new one.
+    pub fn import_take(&mut self, take: Take, name: &str, track: Option<&str>, step: f32) {
+        let audio = |id: &str| self.project().module(id).filter(|m| m.spec().track == Track::Audio).map(|m| m.id.clone());
+        let known = match track {
+            Some(id) => audio(id),
+            None => self.sequencer.selected.as_ref().and_then(|(id, _)| audio(id)).or_else(|| self.project().modules.iter().find(|m| m.spec().track == Track::Audio).map(|m| m.id.clone())),
+        };
+        let track = known.or_else(|| {
+            let before: Vec<String> = self.project().modules.iter().map(|m| m.id.clone()).collect();
             self.add("audio");
-            self.project().modules.iter().find(|m| m.kind == "audio").map(|m| m.id.clone())
+            self.project().modules.iter().find(|m| m.kind == "audio" && !before.contains(&m.id)).map(|m| m.id.clone())
         });
         let Some(track) = track else { return };
-        let start = self.audio.controller.step();
-        self.place(vec![(track, take)], start, 0.0);
+        self.place(vec![(track, take)], step, 0.0, name);
     }
 
     /// Each take in its track, over what there was.
-    fn place(&mut self, takes: Vec<(String, Take)>, start: f32, offset: f32) {
+    fn place(&mut self, takes: Vec<(String, Take)>, start: f32, offset: f32, name: &str) {
         let mut ops = Vec::new();
         for (id, take) in takes {
             let len = self.project().steps_of(start, take.seconds() - offset);
@@ -574,10 +612,13 @@ impl App {
             ops.extend(clear);
             let sound = Sound::new(&self.document.add_take(take), offset);
             ops.push(Op::Clip { id: id.clone(), clip, start: Some(start), len: Some(len), cycle: None, notes: None, audio: Some(sound) });
+            if !name.is_empty() {
+                ops.push(Op::Mark { id: id.clone(), clip, name: Some(name.into()), color: None, mute: None });
+            }
             self.sequencer.selected = Some((id, clip));
         }
         if !ops.is_empty() {
-            self.edit("Record", &ops);
+            self.edit(if name.is_empty() { "Record" } else { "Import" }, &ops);
         }
     }
 
@@ -1111,6 +1152,18 @@ impl App {
                 if ui.button("Open…").clicked() {
                     self.open();
                 }
+                ui.menu_button("Open again", |ui| {
+                    let all = if self.keep { recent() } else { Vec::new() };
+                    if all.is_empty() {
+                        ui.label(RichText::new("The last songs that were open are here").color(DIM));
+                    }
+                    for path in all {
+                        let name = path.file_stem().unwrap_or_default().to_string_lossy().to_string();
+                        if ui.add_enabled(path.exists(), Button::new(name)).on_hover_text(path.display().to_string()).clicked() {
+                            self.open_file(path);
+                        }
+                    }
+                });
                 if ui.button("Save").clicked() {
                     self.save(false);
                 }
@@ -1124,11 +1177,11 @@ impl App {
                 if ui.button("Bring a patch…").on_hover_text("A chain that was kept in a file, or all that another song has").clicked() {
                     self.bring();
                 }
-                if ui.button("Import WAV or MIDI…").on_hover_text("Where the song is: sound in an audio track, and notes with new instruments").clicked() {
+                if ui.button("Import sound or MIDI…").on_hover_text("Where the song is: WAV, FLAC, MP3, Ogg, M4A or AIFF in an audio track, and notes with new instruments. Files can also be dropped on the tracks").clicked() {
                     self.import();
                 }
-                if ui.button("Export WAV…").on_hover_text("The whole song").clicked() {
-                    self.export(ui.ctx(), false);
+                if ui.button("Export…").on_hover_text("The song, a part of it or each channel, in WAV or FLAC").clicked() {
+                    self.exporter.open = true;
                 }
                 if ui.button("Export all the loudspeakers…").on_hover_text("A WAV with the format of the desk, 5.1 to 7.1.4").clicked() {
                     self.export_room(ui.ctx(), false);
@@ -1138,9 +1191,6 @@ impl App {
                 }
                 if ui.button("Export MIDI…").on_hover_text("The notes of all of the tracks, with the tempo and the bars").clicked() {
                     self.export_midi();
-                }
-                if ui.button("Export the channels…").on_hover_text("Each one in its WAV, to mix them in another place").clicked() {
-                    self.export(ui.ctx(), true);
                 }
                 ui.separator();
                 if ui.button("Keys of the commands…").clicked() {
@@ -1407,10 +1457,17 @@ impl eframe::App for App {
         actions.extend(middle.inner);
         self.tone(ui.ctx(), &mut actions);
         self.chooser.show(ui.ctx(), &mut self.keys, self.keep);
+        if let Some((how, stems)) = self.exporter.show(ui.ctx(), self.document.project(), self.export.is_some()) {
+            self.export(ui.ctx(), how, stems);
+        }
         self.left_behind(ui.ctx());
         let live = self.audio.controller.recording_aside().map(|sound| Live { sound, tracks: self.armed() });
         if let Some(Err(e)) = self.safe.as_mut().map(|s| s.look(&self.document, self.path.as_deref(), live)) {
             self.notice = Some(e);
+        }
+        let files = ui.input(crate::rack::dropped);
+        if !files.is_empty() && !actions.iter().any(|a| matches!(a, Action::Import(..) | Action::Sample(..))) {
+            self.bring_in(files, None, None);
         }
         for action in actions {
             if let Action::Edit(label, ops) | Action::Drag(label, ops) = &action {
@@ -1435,6 +1492,7 @@ impl eframe::App for App {
                     }
                 }
                 Action::Sample(id, paths, part) => self.sample(&id, paths, part),
+                Action::Import(paths, track, step) => self.bring_in(paths, track.as_deref(), Some(step)),
                 Action::Listen(id, part) => self.audio.controller.listen(&id, part),
                 Action::Match(id, reference) => self.match_tone(ui.ctx(), id, reference),
                 Action::Keep(id) => self.keep_patch(&id),

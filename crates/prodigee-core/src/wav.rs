@@ -11,6 +11,24 @@ pub enum Format {
     Float,
 }
 
+/// To whole numbers, with the noise that hides their steps.
+pub struct Whole {
+    top: f64,
+    noise: Noise,
+}
+
+impl Whole {
+    pub fn new(bits: u32) -> Self {
+        Whole { top: ((1 << (bits - 1)) - 1) as f64, noise: Noise::new(0x5eed) }
+    }
+
+    pub fn of(&mut self, x: f64) -> i32 {
+        let dither = (self.noise.tick() + self.noise.tick()) * 0.5;
+        // silence stays silent
+        if x == 0.0 { 0 } else { (x * self.top + dither).round().clamp(-self.top, self.top) as i32 }
+    }
+}
+
 /// Stereo.
 pub fn write<T: Copy + Into<f64>>(out: &mut impl Write, sr: u32, left: &[T], right: &[T], format: Format) -> io::Result<()> {
     let bytes = match format {
@@ -32,17 +50,12 @@ pub fn write<T: Copy + Into<f64>>(out: &mut impl Write, sr: u32, left: &[T], rig
     out.write_all(&(bytes as u16 * 8).to_le_bytes())?;
     out.write_all(b"data")?;
     out.write_all(&size.to_le_bytes())?;
-    let mut noise = Noise::new(0x5eed);
-    let mut whole = |x: f64, top: f64| {
-        let dither = (noise.tick() + noise.tick()) * 0.5;
-        // silence stays silent
-        if x == 0.0 { 0 } else { (x * top + dither).round().clamp(-top, top) as i32 }
-    };
+    let mut whole = Whole::new(if format == Format::Bits16 { 16 } else { 24 });
     for (l, r) in left.iter().zip(right) {
         for x in [(*l).into(), (*r).into()] {
             match format {
-                Format::Bits16 => out.write_all(&(whole(x, 32_767.0) as i16).to_le_bytes())?,
-                Format::Bits24 => out.write_all(&whole(x, 8_388_607.0).to_le_bytes()[..3])?,
+                Format::Bits16 => out.write_all(&(whole.of(x) as i16).to_le_bytes())?,
+                Format::Bits24 => out.write_all(&whole.of(x).to_le_bytes()[..3])?,
                 Format::Float => out.write_all(&(x as f32).to_le_bytes())?,
             }
         }

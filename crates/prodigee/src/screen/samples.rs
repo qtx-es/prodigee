@@ -248,7 +248,7 @@ fn empty(s: &mut Screen, rect: Rect, what: &str) {
     s.painter(rect).rect_filled(rect, 3.0, PIT);
     text(s.ui, rect.center() - vec2(0.0, 12.0), Align2::CENTER_CENTER, what, 12.0, DIM);
     let r = Rect::from_center_size(rect.center() + vec2(0.0, 12.0), vec2(90.0, 20.0));
-    if button(s, r, "Load WAV…", "load", false) {
+    if button(s, r, "Load a file…", "load", false) {
         s.actions.push(Action::Sample(s.id.into(), Vec::new(), s.page));
     }
 }
@@ -256,7 +256,7 @@ fn empty(s: &mut Screen, rect: Rect, what: &str) {
 fn sampler(s: &mut Screen, takes: &Takes) {
     let zones = s.module.zones.clone();
     if zones.is_empty() {
-        return empty(s, s.rect, "Drop WAVs here: each one goes to the keys of its note");
+        return empty(s, s.rect, "Drop files here: each one goes to the keys of its note");
     }
     let at = s.page.min(zones.len() - 1);
     let (map, rest) = s.rect.split_top_bottom_at_y(s.rect.top() + 128.0);
@@ -332,7 +332,7 @@ fn sampler(s: &mut Screen, takes: &Takes) {
         left += wide + 5.0;
         Rect::from_min_size(pos2(left - wide - 5.0, bar.top()), vec2(wide, bar.height()))
     };
-    if button(s, place(80.0), "Add WAVs…", "load", false) {
+    if button(s, place(80.0), "Add files…", "load", false) {
         s.actions.push(Action::Sample(s.id.into(), Vec::new(), at));
     }
     if button(s, place(110.0), "Spread by its note", "spread", false) {
@@ -517,7 +517,7 @@ fn pads(s: &mut Screen, takes: &Takes) {
     let key = FIRST + at as u8;
     let own = zones.iter().position(|z| (z.low..=z.high).contains(&key));
     text(s.ui, side.left_top() + vec2(0.0, 8.0), Align2::LEFT_CENTER, format!("Pad {}", at + 1), 13.0, LIT);
-    if button(s, Rect::from_min_size(side.min + vec2(60.0, 0.0), vec2(80.0, ROW - 2.0)), "Load WAV…", "load", false) {
+    if button(s, Rect::from_min_size(side.min + vec2(60.0, 0.0), vec2(80.0, ROW - 2.0)), "Load a file…", "load", false) {
         s.actions.push(Action::Sample(s.id.into(), Vec::new(), at));
     }
     let (body, row) = side.with_min_y(side.top() + ROW + 4.0).split_top_bottom_at_y(side.bottom() - ROW);

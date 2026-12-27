@@ -6,7 +6,7 @@ use std::path::PathBuf;
 const HELP: &str = "prodigee                             opens the demo
 prodigee song.prodigee                opens a project
 prodigee --render song.prodigee out.wav [bars]
-                                      writes a WAV of the song, without a window or a sound card
+                                      writes the song in a WAV or a FLAC, without a window or a sound card
 prodigee --demo name                 opens one of the demo songs: neon or lanterns
 prodigee --render-demo out.wav [bars] [name]
 prodigee --look format file           tells what is in a plugin: clap, vst3, vst2, lv2 or ladspa";

@@ -211,6 +211,81 @@ fn what_is_recorded_lands_in_its_track() {
     assert!((1.0..2.5).contains(&seconds), "{seconds}");
 }
 
+#[derive(Debug)]
+struct Dropped(std::path::PathBuf);
+
+impl eframe::egui::DroppedFile for Dropped {
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        std::fs::read(&self.0).map_err(|e| e.to_string())
+    }
+}
+
+/// Files are dropped on the tracks: sound goes where the mouse is, and takes the name of its file.
+#[test]
+fn files_are_dropped_on_the_tracks() {
+    let mut h = open(demo::project(), MockHttpClient::new());
+    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../prodigee-core/tests/sounds");
+    let let_go = |h: &mut Harness<App>, at: Pos2, name: &str| {
+        h.hover_at(at);
+        h.step();
+        h.input_mut().dropped_files.push(std::sync::Arc::new(Dropped(format!("{folder}/{name}").into())));
+        h.run_steps(3);
+    };
+    let ruler = rect(&h, "ruler");
+    let x = ruler.left() + 32.0 * 2.6;
+    let voice = rect(&h, "track voice");
+    let_go(&mut h, pos2(x, voice.center().y), "tone.mp3");
+    let clips = h.state().project().module("voice").unwrap().clips.clone();
+    assert_eq!((clips.len(), clips[0].start, clips[0].name.as_deref()), (1, 32.0, Some("tone")));
+    // over notes there is no place for it, so it gets a track
+    let bass = rect(&h, "track bass");
+    let count = h.state().project().modules.iter().filter(|m| m.kind == "audio").count();
+    let_go(&mut h, pos2(x, bass.center().y), "tone.flac");
+    let audio: Vec<_> = h.state().project().modules.iter().filter(|m| m.kind == "audio").collect();
+    assert_eq!(audio.len(), count + 1);
+    assert_eq!(audio.last().unwrap().clips.len() + audio[0].clips.len(), 2);
+}
+
+#[test]
+fn a_song_is_exported_in_every_way() {
+    use prodigee::export::{Choices, Kind, Level, mix, stems};
+    use prodigee_core::{analysis::measure, sounds, wav::Format};
+    let folder = std::env::temp_dir().join(format!("prodigee-export-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let (song, takes) = (demo::project(), Default::default());
+    let read = |name: &str| sounds::read(&std::fs::read(folder.join(name)).unwrap()).unwrap();
+    let level = |t: &Take| measure(&[&t.left, &t.right].map(|x| x.iter().map(|x| *x as f64).collect()), t.sr as f64);
+    let base = Choices { part: Some((64.0, 128.0)), tail: 0.0, ..Choices::default() };
+    let long = 64.0 * 15.0 / song.tempo;
+    for (name, kind, sr, how, loud) in [
+        ("a.wav", Kind::Wav(Format::Bits24), 48000, Level::Same, None),
+        ("b.flac", Kind::Flac(true), 44100, Level::Loud(-23.0), Some(-23.0)),
+        ("c.flac", Kind::Flac(false), 96000, Level::Peak(-6.0), None),
+        ("d.wav", Kind::Wav(Format::Float), 48000, Level::Loud(-1.0), None),
+    ] {
+        let said = mix(&song, &takes, &folder.join(name), &Choices { kind, sr, level: how, ..base }).unwrap();
+        let take = read(name);
+        assert_eq!(take.sr, sr as f32);
+        assert!((take.seconds() - long).abs() < 0.01, "{name}: {} and not {long}", take.seconds());
+        let is = level(&take);
+        if let Some(loud) = loud {
+            assert!((is.loudness_lufs - loud as f64).abs() < 0.3, "{name}: {}", is.loudness_lufs);
+        }
+        match how {
+            Level::Peak(db) => assert!((is.peak_db - db).abs() < 0.15, "{name}: {}", is.peak_db),
+            // its peaks do not let it
+            Level::Loud(-1.0) => assert!(is.peak_db < 0.1 && said.contains("Its peaks"), "{name}: {said}"),
+            _ => {}
+        }
+    }
+    let said = stems(&song, &takes, &folder, &Choices { kind: Kind::Flac(true), ..base }).unwrap();
+    assert!(said.contains("channels") && read("bass_ch.flac").seconds() > 1.0);
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
 #[test]
 fn a_file_goes_over_what_there_was() {
     let mut h = open(demo::project(), MockHttpClient::new());
@@ -218,11 +293,9 @@ fn a_file_goes_over_what_there_was() {
         let x: Vec<f32> = (0..(44100.0 * seconds) as usize).map(|i| (i as f32 * 0.05).sin() * (i as f32 / 9000.0).sin().abs()).collect();
         Take::new(44100.0, x.clone(), x)
     };
-    h.state_mut().import_take(tone(12.0));
+    h.state_mut().import_take(tone(12.0), "", None, 0.0);
     h.run_steps(2);
-    let ruler = rect(&h, "ruler");
-    click(&mut h, ruler.left_bottom() + vec2(32.0 * 2.6, -4.0));
-    h.state_mut().import_take(tone(2.0));
+    h.state_mut().import_take(tone(2.0), "", None, 32.0);
     h.run_steps(2);
     let clips = &h.state().project().module("voice").unwrap().clips;
     let shape: Vec<_> = clips.iter().map(|c| (c.start.round(), c.end().round())).collect();
@@ -1097,7 +1170,7 @@ fn notes_are_chosen_and_moved() {
 #[test]
 fn sound_is_faded_and_stretched() {
     let mut h = open(Project::default(), MockHttpClient::new());
-    h.state_mut().import_take(wave(440.0, 0.5, 2.0));
+    h.state_mut().import_take(wave(440.0, 0.5, 2.0), "", None, 0.0);
     h.run_steps(3);
     let sound = |h: &Harness<App>| match &clip(h, "audio1", 1).content { Content::Audio(s) => s.clone(), _ => panic!() };
     let at = rect(&h, "audio1 clip 1 fade in").center();

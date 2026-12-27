@@ -577,6 +577,7 @@ impl Sequencer {
         let row = Rect::from_min_size(pos2(all.left(), ruler.bottom()), vec2(all.width(), BLOCKS - 2.0));
         self.blocks(ui, row, project, controller, &x_of, &step_at, actions);
         let body = Rect::from_min_max(pos2(all.left(), ruler.bottom() + BLOCKS), pos2(all.right(), bar.top() - 1.0));
+        let mut under = None;
         ui.scope_builder(UiBuilder::new().max_rect(body).id_salt("tracks"), |ui| {
             ui.set_clip_rect(body.intersect(ui.clip_rect()));
             ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
@@ -639,6 +640,9 @@ impl Sequencer {
                     }
                     let mut inner = ui.new_child(UiBuilder::new().max_rect(lane).id_salt(("lane", &module.id)));
                     inner.set_clip_rect(lane.intersect(ui.clip_rect()));
+                    if ui.input(|i| i.pointer.latest_pos()).is_some_and(|p| row.contains(p)) {
+                        under = Some(module.id.clone());
+                    }
                     if let (Some(grab), Some(p)) = (&mut self.grab, ui.input(|i| i.pointer.latest_pos()))
                         && row.y_range().contains(p.y)
                     {
@@ -676,6 +680,14 @@ impl Sequencer {
                 }
             });
         });
+        let files = ui.input(crate::rack::dropped);
+        if !files.is_empty()
+            && let Some(p) = ui.input(|i| i.pointer.latest_pos()).filter(|p| all.contains(*p))
+        {
+            // where there is no audio track, a new one
+            let step = self.snapped(step_at(p.x.max(lanes.left())), project).max(0.0);
+            actions.push(Action::Import(files, Some(under.unwrap_or_default()), step));
+        }
         let x = x_of(controller.step());
         painter.add(Shape::convex_polygon(vec![pos2(x - 5.0, ruler.bottom() - 7.0), pos2(x + 5.0, ruler.bottom() - 7.0), pos2(x, ruler.bottom())], INK, Stroke::NONE));
 

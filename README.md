@@ -5,7 +5,7 @@ A rack of synthesizers, drums and effects in the spirit of Reason, with one sequ
     cargo run --release                          # opens the demo: press space
     cargo run --release -- --demo neon           # or lanterns: whole songs, also in File > Demo songs
     cargo run --release -- song.prodigee
-    cargo run --release -- --render song.prodigee out.wav   # the whole song, without a window or a sound card
+    cargo run --release -- --render song.prodigee out.flac  # or .wav: the whole song, without a window or a sound card
 
 On Linux it needs the ALSA headers (`alsa-lib` in Arch, `libasound2-dev` in Debian). Without them, or on a machine with no sound, `--no-default-features` compiles it silent.
 
@@ -39,6 +39,10 @@ Next to the meter of the master, **load** says how much of its time the sound ta
 A block is a part of the song that is written once and placed many times. **Blocks**, over the tracks, makes one, empty or from what is between the marks of the loop. While a block is open the tracks show what it has, and everything works as in the song: clips, automation, recording. Drag its end to change its length. **Song** goes back.
 
 In the song, a double click in that row places the chosen block. Dragged by its end it repeats, and by its start it begins later. Where two of them are, the last to start sounds, and the other one goes on after it. What the tracks have of their own goes over the blocks, and the tool **Mute** silences a track in one place only. With a right click a block is written in the tracks, to change it there.
+
+### Files
+
+**File > Import**, or files dropped on the tracks, brings WAV, FLAC, MP3, Ogg Vorbis, M4A (AAC and ALAC), AIFF and MIDI. The samplers open the same ones. **Export** writes the song, what is between the marks of the loop or each channel, in WAV or FLAC of 44.1 to 96 kHz, as loud as it is, with its peak at -1 dB or at the LUFS of streaming, podcasts or television. It is only turned up as far as its peaks allow. The whole song for loudspeakers, for Atmos and as MIDI have their own entries.
 
 ### Recording notes
 

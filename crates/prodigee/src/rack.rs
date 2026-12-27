@@ -49,9 +49,16 @@ pub enum Action {
     Window(String),
     /// Keep in a file the chain of a module, or put one that was kept.
     Keep(String),
-    /// Choose WAVs for a sampler, or these that were dropped on it, for the
+    /// Files that were dropped on a track, from a step on.
+    Import(Vec<std::path::PathBuf>, Option<String>, f32),
+    /// Choose files for a sampler, or these that were dropped on it, for the
     /// part of it that is chosen.
     Sample(String, Vec<std::path::PathBuf>, usize),
+}
+
+/// The files that were let go over the window now.
+pub fn dropped(i: &InputState) -> Vec<std::path::PathBuf> {
+    i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| !p.as_os_str().is_empty()).collect()
 }
 
 #[derive(Default)]
@@ -547,12 +554,12 @@ fn menus(ui: &mut Ui, rect: Rect, module: &Module, project: &Project, takes: &Ta
         });
         let page = screen::page(ui, id);
         // dropped from outside, over any part of the module
-        let dropped = ui.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| !p.as_os_str().is_empty()).collect::<Vec<_>>());
+        let dropped = ui.input(|i| dropped(i));
         if !dropped.is_empty() && ui.input(|i| i.pointer.latest_pos()).is_some_and(|p| rect.contains(p)) {
             actions.push(Action::Sample(id.clone(), dropped, page));
         }
-        Popup::menu(&button.on_hover_text(if spec.zones > 0 { "Adds a sample. WAVs can be dropped here too" } else { "For the engines sample and grains. A WAV can be dropped here too" })).show(|ui| {
-            if ui.button("Load WAV…").clicked() {
+        Popup::menu(&button.on_hover_text(if spec.zones > 0 { "Adds a sample. Files can be dropped here too" } else { "For the engines sample and grains. A file can be dropped here too" })).show(|ui| {
+            if ui.button("Load a file…").clicked() {
                 actions.push(Action::Sample(id.clone(), Vec::new(), page));
             }
             let mut choose = |ui: &mut Ui, label: &str, take: Option<String>| {
