@@ -24,7 +24,9 @@ pub static SPEC: Spec = Spec {
     buses: 0,
     presets: PRESETS,
     sampler: false,
+    zones: 0,
     latency: |_| 0,
+    plugin: None,
     build: |_| Box::new(Stereo::default()),
 };
 
@@ -41,11 +43,11 @@ struct Stereo {
 }
 
 impl Processor for Stereo {
-    fn process(&mut self, cx: &Context, p: &[f32], inputs: &Inputs, out: &mut [Signal]) {
+    fn process(&mut self, cx: &Context, p: &[f64], inputs: &Inputs, out: &mut [Signal]) {
         let g = |i: P| p[i as usize];
-        let cut = SvfCoef::new(g(P::mono_under), std::f32::consts::FRAC_1_SQRT_2, cx.sr);
+        let cut = SvfCoef::new(g(P::mono_under), std::f64::consts::FRAC_1_SQRT_2, cx.sr);
         let cutting = g(P::mono_under) > 20.5;
-        let (sin, cos) = (g(P::turn) * std::f32::consts::FRAC_PI_4).sin_cos();
+        let (sin, cos) = (g(P::turn) * std::f64::consts::FRAC_PI_4).sin_cos();
         let level = db(g(P::level));
         let [middle, side] = &mut self.gains;
         let middle = middle.to(db(g(P::middle)) * level, BLOCK);

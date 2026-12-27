@@ -38,8 +38,17 @@ unsafe impl GlobalAlloc for Counting {
 #[global_allocator]
 static ALLOCATOR: Counting = Counting;
 
+/// The presets go in several parts at once: each thread counts its own.
 #[test]
 fn the_audio_thread_does_not_touch_the_memory() {
+    std::thread::scope(|scope| {
+        for part in 0..6 {
+            scope.spawn(move || watch(part, 6));
+        }
+    });
+}
+
+fn watch(part: usize, parts: usize) {
     // every module there is, with its presets one after another
     let mut p = Project::default();
     for s in CATALOG.iter().filter(|s| s.kind != "output") {
@@ -57,8 +66,8 @@ fn the_audio_thread_does_not_touch_the_memory() {
         {"op": "clip", "id": "drums1", "clip": 1, "start": 0, "len": 16, "cycle": 2, "notes": [{"step": 0, "pitch": 36}, {"step": 1, "pitch": 42}]}
     ])).unwrap();
     p.apply(&ops).unwrap();
-    let x: Vec<f32> = (0..88200).map(|i| (i as f32 * 0.03).sin() * 0.5).collect();
-    let takes: Takes = [("t".to_string(), Arc::new(Take::new(44100.0, x.clone(), x)))].into();
+    let x: Vec<f64> = (0..88200).map(|i| (i as f64 * 0.03).sin() * 0.5).collect();
+    let takes: Takes = [("t".to_string(), Arc::new(Take::of(44100.0, &x, &x)))].into();
     let (mut control, mut player) = live::pair(&p, &takes, 48000.0);
     let mut midi = control.open_keyboard().unwrap();
     let mut input = control.open_input().unwrap();
@@ -79,12 +88,16 @@ fn the_audio_thread_does_not_touch_the_memory() {
         }
     };
     play(40);
-    for module in p.modules.clone() {
-        for preset in module.spec().presets {
+    let all = p.modules.clone();
+    for (n, (module, preset)) in all.iter().flat_map(|m| m.spec().presets.iter().map(move |preset| (m, preset))).enumerate() {
+        if n % parts == part {
             p.apply(&[Op::Preset { id: module.id.clone(), name: preset.name.into() }]).unwrap();
             control.sync(&p, &takes);
             play(2);
         }
+    }
+    if part > 0 {
+        return;
     }
     // the filter of linear phase is made while it sounds
     let set = |id: &str, params: serde_json::Value| vec![serde_json::from_value::<Op>(json!({"op": "set", "id": id, "params": params})).unwrap()];

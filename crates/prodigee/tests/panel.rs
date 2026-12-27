@@ -9,6 +9,7 @@ use egui_kittest::kittest::Queryable;
 use prodigee::app::App;
 use prodigee_ai::Assistant;
 use prodigee_core::demo;
+use prodigee_core::ops::Op;
 use prodigee_core::project::{Clip, Content, PortRef, Project};
 use prodigee_core::take::Take;
 use serde_json::json;
@@ -646,10 +647,10 @@ fn a_curve_is_drawn_by_hand() {
     h.event_modifiers(Event::PointerButton { pos: at(1.0), button: eframe::egui::PointerButton::Primary, pressed: false, modifiers: Modifiers::SHIFT }, Modifiers::SHIFT);
     h.run_steps(3);
     let m = h.state().project().module("tone").unwrap();
-    let values: Vec<f32> = m.spec().params.iter().map(|p| m.get(p)).collect();
-    let freq = |t: f32| 20.0 * 1000f32.powf(0.3 + 0.4 * t);
+    let values: Vec<f64> = m.spec().params.iter().map(|p| m.get(p) as f64).collect();
+    let freq = |t: f64| 20.0 * 1000f64.powf(0.3 + 0.4 * t);
     let have = prodigee_core::modules::equalizer::response(&values, None, &[freq(0.0), freq(0.5), freq(1.0)]);
-    let top = 70.0 / (screen.height() / 2.0) * 12.0;
+    let top = 70.0 / (screen.height() as f64 / 2.0) * 12.0;
     println!("{have:?}, top {top}");
     assert!(have[0].abs() < 1.2 && (have[1] - top).abs() < 0.8 && have[2].abs() < 1.2, "{have:?}, top {top}");
     shot(&mut h, "drawn");
@@ -762,4 +763,522 @@ fn the_view_has_a_piano_and_keeps_the_highest() {
     let note = 12.0 * (value(&h, "b1_freq") / 440.0).log2();
     assert!((note - note.round()).abs() < 0.01 && value(&h, "b1_freq") > 1200.0, "{note}");
     shot(&mut h, "view");
+}
+
+#[test]
+fn delete_removes_the_bands_that_are_chosen() {
+    let mut project = Project::default();
+    project.apply(&project.ops_to_add("synth")).unwrap();
+    project.apply(&project.ops_to_insert("equalizer", "synth1")).unwrap();
+    let ops = json!([{"op": "set", "id": "equalizer1", "params": {"b1_on": "on", "b1_freq": 200, "b2_on": "on", "b2_freq": 2000}}, {"op": "clip", "id": "synth1", "clip": 1, "start": 0, "len": 16, "notes": []}]);
+    project.apply(&serde_json::from_value::<Vec<Op>>(ops).unwrap()).unwrap();
+    let mut h = open(project, MockHttpClient::new());
+    let on = |h: &Harness<App>| ["b1_on", "b2_on"].map(|k| h.state().project().module("equalizer1").unwrap().params.get(k).copied().unwrap_or(0.0));
+    // with a clip chosen too: the key is for what was touched last
+    let at = rect(&h, "synth1 clip 1").center();
+    click(&mut h, at);
+    let at = rect(&h, "equalizer1 band 2").center();
+    click(&mut h, at);
+    h.key_press(Key::Delete);
+    h.run_steps(2);
+    assert_eq!(on(&h), [1.0, 0.0]);
+    assert!(h.state().project().module("synth1").unwrap().clip(1).is_some(), "the clip stays");
+    // and back to the clip
+    let at = rect(&h, "synth1 clip 1").center();
+    click(&mut h, at);
+    h.key_press(Key::Delete);
+    h.run_steps(2);
+    assert_eq!(on(&h), [1.0, 0.0]);
+    assert!(h.state().project().module("synth1").unwrap().clip(1).is_none());
+}
+
+#[test]
+fn players_go_before_the_instrument_and_can_be_written_down() {
+    let mut h = open(demo::project(), MockHttpClient::new());
+    let at = rect(&h, "track bass").center();
+    click(&mut h, at);
+    for (title, id) in [("Arpeggiator", "arp"), ("Chords", "chords")] {
+        h.get_by_label("Add").click();
+        h.run_steps(2);
+        let title = prodigee_core::catalog::CATALOG.iter().find(|s| s.kind == id).map_or(title, |s| s.title);
+        h.get_by_label(title).click();
+        h.run_steps(3);
+        let id = &format!("{id}1");
+        assert!(h.state().project().module(id).is_some(), "{id}");
+    }
+    let names = |h: &Harness<App>| h.state().project().players("bass").iter().map(|m| m.id.clone()).collect::<Vec<_>>();
+    assert_eq!(names(&h), ["arp1", "chords1"]);
+    h.get_by_label("chords1 Sooner").click();
+    h.run_steps(3);
+    assert_eq!(names(&h), ["chords1", "arp1"]);
+    let at = rect(&h, "arp1 step 3").center();
+    click(&mut h, at);
+    assert_eq!(h.state().project().module("arp1").unwrap().params["s3_on"], 0.0);
+    let at = rect(&h, "chords1 degree 2").center();
+    click(&mut h, at);
+    let chords = h.state().project().module("chords1").unwrap().clone();
+    assert_eq!((chords.params["scale"], chords.params["c1"], chords.params["c2"]), (15.0, 1.0, 1.0));
+    shot(&mut h, "players");
+    let before = clip(&h, "bass", 1);
+    h.get_by_label("arp1 Write in the track").click();
+    h.run_steps(3);
+    assert_eq!(h.state().project().module("arp1").unwrap().params["on"], 0.0);
+    assert_ne!(clip(&h, "bass", 1), before);
+}
+
+fn turned(h: &Harness<App>, id: &str, key: &str) -> f32 {
+    let m = h.state().project().module(id).unwrap();
+    m.get(m.spec().param(key).unwrap())
+}
+
+#[test]
+fn a_controller_moves_the_knob_that_learned_it() {
+    let mut h = open(demo::project(), MockHttpClient::new());
+    let menu = |h: &mut Harness<App>, item: &str| {
+        h.get_by_label("bass cutoff").click_secondary();
+        h.run_steps(3);
+        h.get_by_label(item).click();
+        h.run_steps(3);
+    };
+    menu(&mut h, "Tie to a MIDI control…");
+    let send = |h: &mut Harness<App>, m| {
+        h.state().midi(m);
+        h.run_steps(2);
+    };
+    send(&mut h, [0xb2, 74, 10]);
+    assert_eq!(h.state().project().control("bass", "cutoff").unwrap().cc, 74);
+    let cutoff = |h: &Harness<App>| turned(h, "bass", "cutoff");
+    send(&mut h, [0xb2, 74, 127]);
+    let top = cutoff(&h);
+    send(&mut h, [0xb0, 74, 0]);
+    let low = cutoff(&h);
+    let p = h.state().project().module("bass").unwrap().spec().param("cutoff").unwrap();
+    assert!(low == p.min && (top - p.max).abs() < 0.1, "from any channel");
+    send(&mut h, [0xb0, 75, 64]);
+    assert_eq!(cutoff(&h), low, "another control does nothing");
+    // it waits until it passes by
+    menu(&mut h, "Waits for its value");
+    let at = rect(&h, "bass cutoff").center();
+    drag(&mut h, at, at - vec2(0.0, 90.0));
+    let middle = cutoff(&h);
+    send(&mut h, [0xb0, 74, 10]);
+    assert_eq!(cutoff(&h), middle);
+    send(&mut h, [0xb0, 74, 100]);
+    assert!(cutoff(&h) > middle, "{middle} {}", cutoff(&h));
+    menu(&mut h, "Untie");
+    assert!(h.state().project().controls.is_empty());
+}
+
+#[test]
+fn lanes_are_drawn_and_edited() {
+    let mut h = open(demo::project(), MockHttpClient::new());
+    h.get_by_label("bass cutoff").click_secondary();
+    h.run_steps(3);
+    h.get_by_label("Automate").click();
+    h.run_steps(3);
+    let points = |h: &Harness<App>| h.state().project().module("bass").unwrap().lanes.get("cutoff").cloned().unwrap_or_default();
+    assert_eq!(points(&h).len(), 1);
+    let lane = rect(&h, "automation bass cutoff");
+    // a bar is 41.6 points wide
+    click(&mut h, lane.left_top() + vec2(41.6 * 4.0, 6.0));
+    assert_eq!(points(&h).len(), 2);
+    assert_eq!(points(&h)[1].step, 64.0);
+    let top = points(&h)[1].value;
+    drag(&mut h, lane.left_top() + vec2(41.6 * 4.0, 6.0), lane.left_bottom() + vec2(41.6 * 6.0, -6.0));
+    let p = points(&h);
+    assert!(p.len() == 2 && p[1].step == 96.0 && p[1].value < top / 10.0, "{p:?}");
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run_steps(2);
+    assert_eq!(points(&h)[1].step, 64.0, "the whole drag is one step");
+    shot(&mut h, "lanes");
+    h.hover_at(lane.left_top() + vec2(41.6 * 4.0, 6.0));
+    h.get_by_label("clear automation bass cutoff").click();
+    h.run_steps(2);
+    assert!(points(&h).is_empty());
+}
+
+fn wave(freq: f32, level: f32, seconds: f32) -> Take {
+    let x: Vec<f32> = (0..(48000.0 * seconds) as usize).map(|i| (i as f32 * freq / 48000.0 * std::f32::consts::TAU).sin() * level).collect();
+    Take::new(48000.0, x.clone(), x)
+}
+
+/// The samplers, the pads and the curves, by their screens.
+#[test]
+fn samples_are_put_in_their_keys() {
+    let mut p = Project::default();
+    for kind in ["sampler", "slicer", "pads", "curve"] {
+        p.apply(&p.ops_to_add(kind)).unwrap();
+    }
+    let mut h = sized(p, MockHttpClient::new(), 2600.0);
+    // each one to the keys of its note, and the two of the same note by how loud they are
+    let takes = [("low", 110.0, 0.5), ("mid soft", 220.0, 0.1), ("mid loud", 220.0, 0.8), ("high", 440.0, 0.5)];
+    h.state_mut().load_samples("sampler1", takes.map(|(n, f, l)| (n.to_string(), wave(f, l, 0.5))).into(), 0);
+    let zones = h.state().project().module("sampler1").unwrap().zones.clone();
+    assert_eq!(zones.iter().map(|z| (z.low, z.high, z.hard)).collect::<Vec<_>>(), [(0, 51, 1.0), (52, 63, 0.5), (52, 63, 1.0), (64, 127, 1.0)]);
+    let mut hits = vec![0f32; 48000];
+    for hit in 0..8 {
+        for i in 0..3000 {
+            hits[hit * 6000 + i] = (i as f32 * 0.2).sin() * (-(i as f32) / 600.0).exp();
+        }
+    }
+    let hits = || Take::new(48000.0, hits.clone(), hits.clone());
+    h.state_mut().load_samples("slicer1", vec![("loop".into(), hits())], 0);
+    assert_eq!(h.state().project().module("slicer1").unwrap().zones[0].slices.len(), 8);
+    h.run_steps(3);
+    let zone = |h: &Harness<App>, id: &str, i: usize| h.state().project().module(id).unwrap().zones[i].clone();
+
+    let at = rect(&h, "sampler1 zone 4").center();
+    click(&mut h, at);
+    let at = rect(&h, "sampler1 low key").center();
+    drag(&mut h, at, at + vec2(40.0, 0.0));
+    assert!(zone(&h, "sampler1", 3).low > 66, "{:?}", zone(&h, "sampler1", 3));
+    let at = rect(&h, "sampler1 sample start").center();
+    drag(&mut h, at, at + vec2(100.0, 0.0));
+    assert!((0.1..0.2).contains(&zone(&h, "sampler1", 3).start));
+    let at = rect(&h, "sampler1 sample looping").center();
+    click(&mut h, at);
+    assert_eq!(zone(&h, "sampler1", 3).looping, prodigee_core::project::Looping::Forward);
+
+    // enough for the last click not to count with these
+    h.run_steps(30);
+    // cuts: one more, one that moves, one less
+    let body = rect(&h, "slicer1 loop");
+    let at = pos2(body.left() + body.width() * 0.19, body.center().y);
+    double_click(&mut h, at);
+    assert_eq!(zone(&h, "slicer1", 0).slices.len(), 9);
+    let at = rect(&h, "slicer1 cut 2").center();
+    drag(&mut h, at, at + vec2(-20.0, 0.0));
+    assert!(zone(&h, "slicer1", 0).slices[2] < 0.18);
+
+    // a pad is chosen, gets a sample and its knobs appear
+    let at = rect(&h, "pads1 pad 7").center();
+    click(&mut h, at);
+    assert!(h.query_by_label("pads1 p7_decay").is_some() && h.query_by_label("pads1 p1_decay").is_none());
+    h.state_mut().load_samples("pads1", vec![("hat".into(), hits())], 6);
+    h.run_steps(3);
+    let z = zone(&h, "pads1", 0);
+    assert_eq!((z.low, z.high, z.take.as_str()), (42, 42, "hat"));
+    assert_eq!(h.state().project().module("pads1").unwrap().params["p7_sound"], 0.0);
+
+    // drawn from one side to the other
+    let area = rect(&h, "curve1 curve a");
+    drag(&mut h, area.left_top() + vec2(5.0, 5.0), area.right_bottom() - vec2(5.0, 5.0));
+    let curve = &h.state().project().module("curve1").unwrap().params;
+    assert!(curve["a1"] > 0.8 && curve["a16"] < -0.8, "{curve:?}");
+    shot(&mut h, "samples");
+}
+
+/// All that there is in the catalog can be drawn, front and back.
+#[test]
+fn every_module_has_a_face() {
+    let all: Vec<_> = prodigee_core::catalog::CATALOG.iter().filter(|s| s.kind != "output").collect();
+    for (n, some) in all.chunks(7).enumerate() {
+        let mut p = Project::default();
+        for s in some {
+            p.apply(&p.ops_to_add(s.kind)).unwrap();
+        }
+        let mut h = sized(p, MockHttpClient::new(), 3000.0);
+        shot(&mut h, &format!("faces{n}"));
+        h.key_press(Key::Tab);
+        h.run_steps(2);
+    }
+}
+
+/// Several clips at once, the tools, the fades, and the menus of the ruler.
+#[test]
+fn the_song_is_arranged() {
+    let mut h = open(demo::project(), MockHttpClient::new());
+    let starts = |h: &Harness<App>, id: &str| h.state().project().module(id).unwrap().clips.iter().map(|c| c.start).collect::<Vec<_>>();
+    let (bass, drums) = (starts(&h, "bass"), starts(&h, "drums"));
+    // one, another one with Ctrl, and both move
+    let a = rect(&h, "bass clip 1");
+    click(&mut h, a.left_center() + vec2(20.0, 0.0));
+    let b = rect(&h, "drums clip 1").left_center() + vec2(20.0, 0.0);
+    h.event(Event::ModifiersChanged(Modifiers::COMMAND));
+    click(&mut h, b);
+    h.event(Event::ModifiersChanged(Modifiers::NONE));
+    h.run_steps(30);
+    let bar = 16.0 * 2.6;
+    drag(&mut h, a.left_center() + vec2(60.0, 0.0), a.left_center() + vec2(60.0 + bar, 0.0));
+    assert_eq!((starts(&h, "bass")[0], starts(&h, "drums")[0]), (bass[0] + 16.0, drums[0] + 16.0));
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run_steps(2);
+    assert_eq!((starts(&h, "bass"), starts(&h, "drums")), (bass, drums));
+
+    // the tools
+    let count = |h: &Harness<App>| h.state().project().module("bass").unwrap().clips.len();
+    let before = count(&h);
+    let at = rect(&h, "Cut").center();
+    click(&mut h, at);
+    let at = rect(&h, "bass clip 1");
+    click(&mut h, at.left_center() + vec2(bar * 2.0, 0.0));
+    assert_eq!(count(&h), before + 1);
+    let at = rect(&h, "Mute").center();
+    click(&mut h, at);
+    let at = rect(&h, "bass clip 1").center();
+    click(&mut h, at);
+    assert!(clip(&h, "bass", 1).mute);
+    let at = rect(&h, "Erase").center();
+    click(&mut h, at);
+    let at = rect(&h, "bass clip 1").center();
+    click(&mut h, at);
+    assert_eq!(count(&h), before);
+    let at = rect(&h, "Select").center();
+    click(&mut h, at);
+
+    // the menu of a track
+    let at = rect(&h, "track bass").left_center() + vec2(60.0, 0.0);
+    h.hover_at(at);
+    h.step();
+    h.event(Event::PointerButton { pos: at, button: eframe::egui::PointerButton::Secondary, pressed: true, modifiers: Modifiers::NONE });
+    h.step();
+    h.event(Event::PointerButton { pos: at, button: eframe::egui::PointerButton::Secondary, pressed: false, modifiers: Modifiers::NONE });
+    h.run_steps(4);
+    shot(&mut h, "track");
+    let at = rect(&h, "Duplicate").center();
+    click(&mut h, at);
+    let p = h.state().project();
+    assert!(p.module("bass2").is_some_and(|m| m.clips == p.module("bass").unwrap().clips));
+    assert_eq!(p.channel_of("bass2").map(|c| c.id.as_str()), Some("bass2_ch"));
+}
+
+/// The notes of a clip are chosen, moved and changed together.
+#[test]
+fn notes_are_chosen_and_moved() {
+    let mut p = Project::default();
+    p.apply(&p.ops_to_add("synth")).unwrap();
+    let ops: Vec<Op> = serde_json::from_value(json!([{"op": "clip", "id": "synth1", "clip": 1, "start": 0, "len": 16, "notes": [{"step": 0, "pitch": 48}, {"step": 4, "pitch": 52}, {"step": 8, "pitch": 55}]}])).unwrap();
+    p.apply(&ops).unwrap();
+    let mut h = open(p, MockHttpClient::new());
+    let notes = |h: &Harness<App>| match &clip(h, "synth1", 1).content {
+        Content::Notes(n) => n.iter().map(|n| (n.step, n.pitch, n.len)).collect::<Vec<_>>(),
+        _ => panic!(),
+    };
+    let at = rect(&h, "synth1 clip 1").center();
+    double_click(&mut h, at);
+    let at = rect(&h, "synth1 select").center();
+    click(&mut h, at);
+    let field = rect(&h, "synth1 notes");
+    let (wide, high) = (field.width() / 16.0, field.height() / 24.0);
+    let place = |step: f32, pitch: u8| pos2(field.left() + (step + 0.4) * wide, field.bottom() - ((pitch - 48) as f32 + 0.5) * high);
+    // a box around the first two
+    drag(&mut h, place(6.0, 54), place(0.0, 48));
+    drag(&mut h, place(4.0, 52), place(6.0, 57));
+    assert_eq!(notes(&h), [(2.0, 53, 1.0), (6.0, 57, 1.0), (8.0, 55, 1.0)]);
+    h.key_press(Key::ArrowDown);
+    h.key_press(Key::ArrowRight);
+    h.run_steps(2);
+    assert_eq!(notes(&h), [(3.0, 52, 1.0), (7.0, 56, 1.0), (8.0, 55, 1.0)]);
+    h.key_press(Key::Delete);
+    h.run_steps(2);
+    assert_eq!(notes(&h), [(8.0, 55, 1.0)], "the clip stays, only the chosen notes go");
+    // its end, and how hard it is
+    let end = pos2(field.left() + 9.0 * wide - 2.0, place(8.0, 55).y);
+    drag(&mut h, end, end + vec2(3.0 * wide, 0.0));
+    assert_eq!(notes(&h), [(8.0, 55, 4.0)]);
+    let low = rect(&h, "synth1 velocities");
+    let at = pos2(low.left() + 8.0 * wide + 1.0, low.bottom() - low.height() * 0.3);
+    click(&mut h, at);
+    shot(&mut h, "roll");
+    let vel = match &clip(&h, "synth1", 1).content { Content::Notes(n) => n[0].vel, _ => 0.0 };
+    assert!((0.2..0.45).contains(&vel), "{vel}");
+}
+
+/// A clip of sound: its fades, and its new sounds.
+#[test]
+fn sound_is_faded_and_stretched() {
+    let mut h = open(Project::default(), MockHttpClient::new());
+    h.state_mut().import_take(wave(440.0, 0.5, 2.0));
+    h.run_steps(3);
+    let sound = |h: &Harness<App>| match &clip(h, "audio1", 1).content { Content::Audio(s) => s.clone(), _ => panic!() };
+    let at = rect(&h, "audio1 clip 1 fade in").center();
+    drag(&mut h, at, at + vec2(10.0, 0.0));
+    assert!(sound(&h).fade_in > 0.1, "{:?}", sound(&h));
+    let ctx = h.ctx.clone();
+    h.state_mut().rework(&ctx, "audio1", 1, prodigee::sequencer::Rework::Stretch(1.5, 0.0));
+    let start = Instant::now();
+    while sound(&h).take == "take1" && start.elapsed() < Duration::from_secs(20) {
+        std::thread::sleep(Duration::from_millis(20));
+        h.step();
+    }
+    assert!((clip(&h, "audio1", 1).len - 24.0).abs() < 0.1, "{}", clip(&h, "audio1", 1).len);
+    assert!((h.state().project().steps_of(0.0, 3.0) - 24.0).abs() < 0.01);
+}
+
+fn right_click(h: &mut Harness<App>, at: eframe::egui::Pos2) {
+    h.hover_at(at);
+    h.step();
+    for pressed in [true, false] {
+        h.event(Event::PointerButton { pos: at, button: eframe::egui::PointerButton::Secondary, pressed, modifiers: Modifiers::NONE });
+        h.step();
+    }
+    h.run_steps(4);
+}
+
+/// Channels are taken to their place among the loudspeakers.
+#[test]
+fn channels_are_placed_in_the_room() {
+    let mut p = demo::project();
+    p.apply(&[Op::set("out", "format", 5.0), Op::set("pad_ch", "spread", 0.0), Op::set("pad_ch", "pan", 0.0), Op::set("pad_ch", "y", 0.5)]).unwrap();
+    let mut h = open(p, MockHttpClient::new());
+    h.key_press(Key::F9);
+    h.run_steps(3);
+    shot(&mut h, "room");
+    let get = |h: &Harness<App>, key: &str| {
+        let m = h.state().project().module("pad_ch").unwrap();
+        m.get(m.spec().param(key).unwrap())
+    };
+    let from = rect(&h, "pad_ch place").center();
+    drag(&mut h, from, from + vec2(-60.0, 50.0));
+    assert!(get(&h, "pan") < -0.1 && get(&h, "y") < 0.4, "{} {}", get(&h, "pan"), get(&h, "y"));
+    let from = rect(&h, "pad_ch place height").center();
+    drag(&mut h, from, from - vec2(0.0, 30.0));
+    assert!(get(&h, "z") > 0.1);
+    let at = rect(&h, "Pair in front").center();
+    click(&mut h, at);
+    assert_eq!((get(&h, "spread"), get(&h, "z"), get(&h, "y")), (1.0, 0.0, 1.0));
+}
+
+/// From the strip of a channel: a group, a parallel one, and its knobs in another.
+#[test]
+fn strips_have_a_menu() {
+    let mut h = open(demo::project(), MockHttpClient::new());
+    h.key_press(Key::F5);
+    h.run_steps(2);
+    let menu = |h: &mut Harness<App>, id: &str, item: &str| {
+        let at = rect(h, &format!("{id} strip")).center();
+        right_click(h, at);
+        let at = rect(h, item).center();
+        click(h, at);
+        h.run_steps(2);
+    };
+    menu(&mut h, "bass_ch", "Copy its knobs");
+    menu(&mut h, "pad_ch", "Paste them here");
+    let knobs = |h: &Harness<App>, id: &str| { let m = h.state().project().module(id).unwrap(); m.get(m.spec().param("hpf").unwrap()) };
+    assert_eq!(knobs(&h, "pad_ch"), knobs(&h, "bass_ch"));
+    menu(&mut h, "drums_ch", "Parallel channel");
+    assert_eq!(h.state().project().cable_to("drums_par1", "in").unwrap().from.module, "drums");
+    menu(&mut h, "bass_ch", "Goes to");
+    shot(&mut h, "strip_menu");
+    let at = rect(&h, "A new group").center();
+    click(&mut h, at);
+    h.run_steps(2);
+    assert_eq!(h.state().project().module("bass_ch").unwrap().route.as_deref(), Some("group1"));
+    shot(&mut h, "desk_groups");
+}
+
+/// A module of knobs, tied from the menu of another; folding, and a patch.
+#[test]
+fn macros_folds_and_patches() {
+    let mut p = Project::default();
+    p.apply(&p.ops_to_add("synth")).unwrap();
+    p.apply(&p.ops_to_add("knobs")).unwrap();
+    p.apply(&p.ops_to_add("lanes")).unwrap();
+    let mut h = open(p, MockHttpClient::new());
+    let at = rect(&h, "synth1 cutoff").center();
+    right_click(&mut h, at);
+    for name in ["Move it with a knob of…", "knobs1", "3"] {
+        // the last ones are under the submenus: the one that was opened last
+        let all: Vec<_> = h.get_all_by_label(name).map(|n| n.rect()).collect();
+        let at = all.iter().max_by(|a, b| a.left().total_cmp(&b.left())).unwrap().center();
+        click(&mut h, at);
+        h.run_steps(3);
+    }
+    assert_eq!(h.state().project().link("synth1", "cutoff").map(|l| l.param.as_str()), Some("k3"));
+    h.key_press(Key::Escape);
+    h.run_steps(3);
+    let at = rect(&h, "knobs1 k3").center();
+    drag(&mut h, at, at - vec2(0.0, 120.0));
+    let p = h.state().project();
+    let m = p.module("synth1").unwrap();
+    assert!(p.value(m, m.spec().param("cutoff").unwrap(), 0.0) > m.get(m.spec().param("cutoff").unwrap()) + 100.0);
+    // a lane is drawn, and it is made shorter
+    let lane = rect(&h, "lanes1 lane Move");
+    drag(&mut h, lane.left_top() + vec2(10.0, 4.0), lane.left_top() + vec2(120.0, 30.0));
+    let end = rect(&h, "lanes1 end of Move").center();
+    drag(&mut h, end, end - vec2(lane.width() / 2.0, 0.0));
+    let m = h.state().project().module("lanes1").unwrap();
+    let steps: Vec<f32> = (1..5).map(|i| m.get(m.spec().param(&format!("n{i}")).unwrap())).collect();
+    assert!(steps[0] > 5.0 && steps[1] < steps[0] && steps[2] < steps[1] && (6.0..11.0).contains(&m.get(m.spec().param("n_len").unwrap())));
+    shot(&mut h, "macros");
+    // folded, its knobs are not there
+    h.run_steps(30);
+    let at = rect(&h, "synth1 name").center();
+    double_click(&mut h, at);
+    h.run_steps(2);
+    assert!(h.query_by_label("synth1 cutoff").is_none());
+    let data = prodigee_core::file::save(&h.state().project().part("synth1"), &Default::default()).unwrap();
+    h.state_mut().bring_file(&data).unwrap();
+    h.run_steps(2);
+    let p = h.state().project();
+    assert!(p.module("synth2").is_some() && p.link("synth2", "cutoff").is_some());
+}
+
+/// One of another program: its knobs in pages, and what happens without it.
+#[test]
+fn plugins_have_a_place() {
+    use prodigee_plugins::{Format, Found, Knob, register};
+    let knob = |i: usize| Knob {
+        key: format!("p{i}"),
+        name: format!("{} {i}", ["Cutoff", "A name that is much longer than its knob"][i % 2]),
+        group: format!("Group {}", i / 5),
+        max: 1.0,
+        default: 0.5,
+        texts: (0..5).map(|n| format!("{} Hz", n * 100)).collect(),
+        ..Default::default()
+    };
+    // there is no such file, so it has no sound: the rest is as with any other
+    let found = Found { format: Format::Clap, path: "/nowhere/great.clap".into(), id: "org.great".into(), name: "Great Synth".into(), vendor: "Somebody".into(), notes: true, inputs: vec![], outputs: vec![2, 2], knobs: (0..60).map(knob).collect(), window: true };
+    register(&found);
+    let mut h = open(Project::default(), MockHttpClient::new());
+    for name in ["Add", "Plugins"] {
+        h.get_by_label(name).click();
+        h.run_steps(3);
+    }
+    shot(&mut h, "plugins_menu");
+    h.get_by_label_contains("Great Synth").click();
+    h.run_steps(5);
+    h.key_press(Key::Escape);
+    h.run_steps(5);
+    let p = h.state().project();
+    let m = p.module("great_synth1").unwrap();
+    assert_eq!(p.channel_of("great_synth1").unwrap().id, "great_synth1_ch");
+    assert_eq!((m.kind.as_str(), m.spec().params[1].show(0.3)), ("clap:org.great/Great Synth", "120 Hz".into()));
+    assert!(h.query_by_label("great_synth1 p23").is_some() && h.query_by_label("great_synth1 p24").is_none());
+    h.get_by_label("great_synth1 next knobs").click();
+    h.run_steps(3);
+    let at = rect(&h, "great_synth1 p24").center();
+    drag(&mut h, at, at - vec2(0.0, 40.0));
+    assert!(h.state().project().module("great_synth1").unwrap().params["p24"] > 0.6);
+    shot(&mut h, "plugin");
+    // in another computer: nothing of it is lost
+    let text = h.state().project().to_json().replace("org.great", "org.other");
+    let p = Project::from_json(&text).unwrap();
+    assert_eq!(p.to_json(), text);
+    let h = open(p, MockHttpClient::new());
+    assert!(h.query_by_label("great_synth1 window").is_none() && h.query_by_label("great_synth1 p23").is_some());
+}
+
+/// What is recorded twice in the same place has two versions, and a click goes
+/// from one to the other.
+#[test]
+fn a_click_chooses_the_version() {
+    let ops = json!([{"op": "add", "kind": "audio", "id": "voice"}, {"op": "clip", "id": "voice", "clip": 1, "start": 0, "len": 32, "audio": {"take": "b", "offset": 1, "versions": [{"take": "a", "offset": 0.5}, {"take": "b", "offset": 1}]}}]);
+    let mut p = Project::default();
+    p.apply(&serde_json::from_value::<Vec<Op>>(ops).unwrap()).unwrap();
+    let mut h = open(p, MockHttpClient::new());
+    let now = |h: &Harness<App>| {
+        let Content::Audio(s) = clip(h, "voice", 1).content else { panic!() };
+        (s.take.clone(), s.offset, s.versions.len())
+    };
+    shot(&mut h, "versions");
+    h.get_by_label("voice clip 1 version").click();
+    h.run_steps(3);
+    assert_eq!(now(&h), ("a".into(), 0.5, 2));
+    h.get_by_label("voice clip 1 version").click();
+    h.run_steps(3);
+    assert_eq!(now(&h), ("b".into(), 1.0, 2));
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run_steps(3);
+    assert_eq!(now(&h).0, "a");
 }

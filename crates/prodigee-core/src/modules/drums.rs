@@ -1,7 +1,7 @@
-use crate::catalog::{Place, Track, Param, Spec, audio, lin, log};
+use crate::catalog::{Place, Track, Param, Spec, audio, lin, log, notes};
 use crate::dsp::*;
 use crate::engine::{BLOCK, Context, Inputs, Processor, Signal};
-use std::f32::consts::TAU;
+use std::f64::consts::TAU;
 
 /// The pads and their notes, which are those of General MIDI.
 pub static PADS: [(&str, u8); 8] =
@@ -36,14 +36,16 @@ pub static SPEC: Spec = Spec {
     about: "Synthesized drum machine. Pitches: kick 36, rim 37, snare 38, clap 39, closed hat 42, tom 45, open hat 46 (the closed one cuts it), crash 49. The length of the notes does not matter. `out` is the whole kit; `kick` is the kick alone, meant for the sidechain of a comp.",
     color: [168, 118, 40],
     params: PARAMS,
-    inputs: &[],
+    inputs: &[notes("notes")],
     outputs: &[audio("out"), audio("kick")],
     track: Track::Notes,
     place: Place::Rack,
     buses: 0,
     presets: &[],
     sampler: false,
+    zones: 0,
     latency: |_| 0,
+    plugin: None,
     build: |sr| {
         Box::new(Drums {
             hits: Default::default(),
@@ -59,10 +61,10 @@ pub static SPEC: Spec = Spec {
 #[derive(Default, Clone, Copy)]
 struct Hit {
     on: bool,
-    vel: f32,
+    vel: f64,
     /// Seconds since the blow.
-    t: f32,
-    phase: [f32; 6],
+    t: f64,
+    phase: [f64; 6],
     filter: Svf,
 }
 
@@ -88,8 +90,8 @@ fn pad(pitch: u8) -> Option<usize> {
 }
 
 /// Square waves that do not agree, as in the old machines.
-fn metal(hit: &mut Hit, tune: f32, dt: f32) -> f32 {
-    const FREQS: [f32; 6] = [205.3, 304.4, 369.6, 522.7, 540.0, 800.0];
+fn metal(hit: &mut Hit, tune: f64, dt: f64) -> f64 {
+    const FREQS: [f64; 6] = [205.3, 304.4, 369.6, 522.7, 540.0, 800.0];
     let mut sum = 0.0;
     for (phase, freq) in hit.phase.iter_mut().zip(FREQS) {
         let step = freq * 1.9 * tune * dt;
@@ -100,7 +102,7 @@ fn metal(hit: &mut Hit, tune: f32, dt: f32) -> f32 {
 }
 
 impl Processor for Drums {
-    fn process(&mut self, cx: &Context, p: &[f32], _: &Inputs, out: &mut [Signal]) {
+    fn process(&mut self, cx: &Context, p: &[f64], _: &Inputs, out: &mut [Signal]) {
         let [kit, kick] = out else { return };
         for x in [&mut kit.l, &mut kit.r, &mut kick.l, &mut kick.r] {
             x.fill(0.0);
@@ -109,7 +111,7 @@ impl Processor for Drums {
         let dt = 1.0 / cx.sr;
         for n in 0..PADS.len() {
             let [tune, decay, level] = p[n * PER_PAD..][..PER_PAD] else { continue };
-            let (tune, level) = (2f32.powf(tune / 12.0), db(level));
+            let (tune, level) = (2f64.powf(tune / 12.0), db(level));
             let hit = &mut self.hits[n];
             let mut next = events.iter().filter(|e| e.vel > 0.0).peekable();
             // a little to each side, as someone sitting at the kit
@@ -127,8 +129,8 @@ impl Processor for Drums {
                 }
                 let t = hit.t;
                 hit.t += dt;
-                let fall = |seconds: f32| (-t / (seconds * decay)).exp();
-                let mut tone = |k: usize, freq: f32| {
+                let fall = |seconds: f64| (-t / (seconds * decay)).exp();
+                let mut tone = |k: usize, freq: f64| {
                     hit.phase[k] = (hit.phase[k] + freq * tune * dt).fract();
                     (hit.phase[k] * TAU).sin()
                 };
@@ -163,8 +165,8 @@ impl Processor for Drums {
                 // it is over at -80 dB
                 hit.on = t < end * decay * 9.2 + 0.03;
                 let x = x * level * hit.vel * hit.vel.sqrt() * 0.8;
-                kit.l[i] += x * (1.0 - f32::max(pan, 0.0));
-                kit.r[i] += x * (1.0 + f32::min(pan, 0.0));
+                kit.l[i] += x * (1.0 - f64::max(pan, 0.0));
+                kit.r[i] += x * (1.0 + f64::min(pan, 0.0));
                 if n == 0 {
                     kick.l[i] = x;
                     kick.r[i] = x;

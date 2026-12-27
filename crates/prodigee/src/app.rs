@@ -1,9 +1,11 @@
 use crate::audio::{self, Audio, Choice};
 use crate::chat::Chat;
 use crate::desk::Desk;
+use crate::hand::Hand;
 use crate::midi::Midi;
 use crate::piano::{self, Piano};
 use crate::rack::{Action, Rack};
+use crate::screen;
 use crate::sequencer::{Ask, Sequencer};
 use crate::widgets::*;
 use eframe::egui::*;
@@ -15,16 +17,28 @@ use prodigee_core::live::Recorded;
 use prodigee_core::project::{OUT, Project, Sound};
 use prodigee_core::take::{Take, Takes};
 use prodigee_core::tone::ops_to_match;
-use prodigee_core::{analysis, file, wav};
+use prodigee_core::{analysis, catalog, file, wav};
 use prodigee_core::perform::{Played, quantize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::{Receiver, channel};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// What was asked, and the changes that do it.
 type Matched = (String, Result<Vec<Op>, String>);
+
+fn template_folder() -> Option<PathBuf> {
+    let config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".config")))?;
+    Some(config.join("prodigee/templates"))
+}
+
+fn templates() -> Vec<PathBuf> {
+    let files = template_folder().and_then(|f| std::fs::read_dir(f).ok());
+    let mut all: Vec<_> = files.into_iter().flatten().flatten().map(|f| f.path()).filter(|p| p.extension().is_some_and(|e| e == "prodigee")).collect();
+    all.sort();
+    all
+}
 
 pub struct App {
     document: Document,
@@ -35,8 +49,10 @@ pub struct App {
     sequencer: Sequencer,
     piano: Piano,
     midi: Midi,
+    hand: Hand,
     /// The outputs and the inputs that there are, since the menu was opened.
     devices: [Vec<String>; 2],
+    outputs: Vec<String>,
     /// Notes that were played and are not in their clips yet, and the clip that
     /// this recording made in each track.
     played: Vec<(String, Played)>,
@@ -50,18 +66,29 @@ pub struct App {
     to_master: bool,
     /// Below, the sequencer.
     arranging: bool,
-    /// A bar of click before recording.
+    /// Bars of click before recording.
     count_in: bool,
+    count: u8,
+    /// The new sound of a clip: whose, and how much longer it is.
+    rework: Option<Receiver<(String, u32, Take, f32)>>,
+    /// What is written in the list of plugins.
+    wanted_plugin: String,
+    /// One that was just added, whose window opens as soon as it runs.
+    new_plugin: Option<String>,
+    plugins_seen: usize,
+    /// When their windows last moved something, and when they were last asked.
+    plugins_moved: Option<Instant>,
+    plugins_kept: Instant,
     chat: Chat,
     /// The last thing worth telling, at the bottom.
     notice: Option<String>,
-    export: Option<Receiver<Result<(), String>>>,
+    export: Option<Receiver<Result<String, String>>>,
 }
 
 /// Writes from the start, and the two seconds and a half that its echoes last.
 /// `bars`: how many, if not the whole song.
 pub fn export(project: &Project, takes: &Takes, path: &Path, bars: Option<f32>) -> Result<(), String> {
-    let steps = bars.map_or(project.end(), |b| b * 16.0);
+    let steps = bars.map_or(project.end(), |b| project.bars().step(b as i64) as f32);
     if steps <= 0.0 {
         return Err("the song is empty".into());
     }
@@ -69,7 +96,7 @@ pub fn export(project: &Project, takes: &Takes, path: &Path, bars: Option<f32>) 
     write(&render.tracks[OUT], path, wav::Format::Bits24)
 }
 
-fn write([l, r]: &[Vec<f32>; 2], path: &Path, format: wav::Format) -> Result<(), String> {
+fn write([l, r]: &[Vec<f64>; 2], path: &Path, format: wav::Format) -> Result<(), String> {
     let mut data = Vec::new();
     wav::write(&mut data, 48000, l, r, format).and_then(|()| std::fs::write(path, data)).map_err(|e| format!("{}: {e}", path.display()))
 }
@@ -98,16 +125,13 @@ fn disarmed(mut project: Project) -> Project {
     project
 }
 
-fn note_name(pitch: f32) -> String {
-    const NAMES: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
-    let n = pitch.round() as i32;
-    let cents = ((pitch - n as f32) * 100.0).round();
-    format!("{}{}{}", NAMES[n.rem_euclid(12) as usize], n.div_euclid(12) - 1, if cents == 0.0 { String::new() } else { format!(" {cents:+} cents") })
-}
-
 fn on(project: &Project, id: &str, key: &str) -> bool {
     project.module(id).and_then(|m| Some(m.get(m.spec().param(key)?))).is_some_and(|v| v > 0.5)
 }
+
+use crate::sequencer::Rework;
+use prodigee_core::project::Content;
+use prodigee_core::{immersive, smf};
 
 impl App {
     pub fn new(ctx: &Context, project: Project, takes: Takes, path: Option<PathBuf>) -> Self {
@@ -126,7 +150,7 @@ impl App {
         });
         let project = disarmed(project);
         let mut audio = audio::start(&project, &takes, &Choice::default());
-        let mut midi = Midi::default();
+        let mut midi = Midi::new(ctx);
         midi.attach(&mut audio.controller);
         App {
             notice: audio.problem.clone(),
@@ -138,6 +162,7 @@ impl App {
             sequencer: Sequencer::default(),
             piano: Piano::default(),
             midi,
+            hand: Hand::default(),
             devices: Default::default(),
             played: Vec::new(),
             made: HashMap::new(),
@@ -147,9 +172,22 @@ impl App {
             to_master: false,
             arranging: true,
             count_in: true,
+            count: 1,
+            outputs: Vec::new(),
+            rework: None,
+            wanted_plugin: String::new(),
+            new_plugin: None,
+            plugins_seen: prodigee_plugins::revision(),
+            plugins_moved: None,
+            plugins_kept: Instant::now(),
             chat,
             export: None,
         }
+    }
+
+    /// As if a MIDI controller had sent it.
+    pub fn midi(&self, message: [u8; 3]) {
+        self.midi.teller.tell(message);
     }
 
     pub fn project(&self) -> &Project {
@@ -199,6 +237,7 @@ impl App {
     fn save(&mut self, ask: bool) {
         let known = self.path.clone().filter(|_| !ask);
         let Some(path) = known.or_else(|| rfd::FileDialog::new().add_filter("prodigee", &["prodigee"]).set_file_name("song.prodigee").save_file()) else { return };
+        self.gather(true);
         // to one side first, so that a failure does not leave half a file
         let aside = path.with_extension("prodigee.tmp");
         let data = file::save(self.project(), self.document.takes());
@@ -212,14 +251,24 @@ impl App {
         }
     }
 
+    fn keep_template(&mut self) {
+        let Some(folder) = template_folder() else { return };
+        let _ = std::fs::create_dir_all(&folder);
+        let Some(path) = rfd::FileDialog::new().add_filter("prodigee", &["prodigee"]).set_directory(&folder).set_file_name("template.prodigee").save_file() else { return };
+        self.gather(true);
+        let done = file::save(self.project(), self.document.takes()).and_then(|data| std::fs::write(&path, data).map_err(|e| e.to_string()));
+        self.notice = Some(done.map_or_else(|e| format!("{}: {e}", path.display()), |()| "Kept: it is in File, New from".into()));
+    }
+
     fn export(&mut self, ctx: &Context, stems: bool) {
         let dialog = rfd::FileDialog::new();
         let path = if stems { dialog.pick_folder() } else { dialog.add_filter("WAV", &["wav"]).set_file_name("song.wav").save_file() };
         let Some(path) = path else { return };
+        self.gather(true);
         let (sender, receiver) = channel();
         let (project, takes, ctx) = (self.project().clone(), self.document.takes().clone(), ctx.clone());
         std::thread::spawn(move || {
-            let _ = sender.send(if stems { export_stems(&project, &takes, &path) } else { export(&project, &takes, &path, None) });
+            let _ = sender.send(if stems { export_stems(&project, &takes, &path) } else { export(&project, &takes, &path, None) }.map(|()| "Exported".to_string()));
             ctx.request_repaint();
         });
         self.export = Some(receiver);
@@ -227,20 +276,161 @@ impl App {
     }
 
     fn import(&mut self) {
-        let Some(path) = rfd::FileDialog::new().add_filter("WAV", &["wav"]).pick_file() else { return };
-        match std::fs::read(&path).map_err(|e| e.to_string()).and_then(|data| wav::read(&data)) {
-            Ok(take) => self.import_take(take),
-            Err(e) => self.notice = Some(format!("{}: {e}", path.display())),
+        for path in rfd::FileDialog::new().add_filter("WAV and MIDI", &["wav", "mid", "midi"]).pick_files().unwrap_or_default() {
+            if let Err(e) = std::fs::read(&path).map_err(|e| e.to_string()).and_then(|data| self.import_file(&data)) {
+                self.notice = Some(format!("{}: {e}", path.display()));
+            }
         }
     }
 
-    fn sample(&mut self, id: &str, path: Option<PathBuf>) {
-        let Some(path) = path.or_else(|| rfd::FileDialog::new().add_filter("WAV", &["wav"]).pick_file()) else { return };
-        let name = path.file_stem().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-        match std::fs::read(&path).map_err(|e| e.to_string()).and_then(|data| wav::read(&data)) {
-            Ok(take) => self.load_sample(id, &name, take),
-            Err(e) => self.notice = Some(format!("{}: {e}", path.display())),
+    /// A WAV goes to an audio track, and a MIDI file to new instruments.
+    pub fn import_file(&mut self, data: &[u8]) -> Result<(), String> {
+        if !data.starts_with(b"MThd") {
+            self.import_take(wav::read(data)?);
+            return Ok(());
         }
+        let song = smf::read(data)?;
+        let step = self.audio.controller.step();
+        let ops = self.project().ops_to_import(&song, if self.project().end() == 0.0 { 0.0 } else { self.project().bars().nearest(step as f64) as f32 });
+        if ops.is_empty() {
+            return Err("it has no notes".into());
+        }
+        self.edit("Import MIDI", &ops);
+        Ok(())
+    }
+
+    fn export_room(&mut self, ctx: &Context, atmos: bool) {
+        let name = if atmos { "song_atmos.wav" } else { "song_surround.wav" };
+        let Some(path) = rfd::FileDialog::new().add_filter("WAV", &["wav"]).set_file_name(name).save_file() else { return };
+        self.gather(true);
+        let (sender, receiver) = channel();
+        let (project, takes, ctx) = (self.project().clone(), self.document.takes().clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let done = if atmos { immersive::atmos(&project, &takes, &path) } else { immersive::speakers(&project, &takes, &path) };
+            let _ = sender.send(done.map(|d| {
+                let down = if d.down_db > 0.05 { format!(", turned down {:.1} dB so that nothing clips", d.down_db) } else { String::new() };
+                format!("Exported: {} tracks, {:.1} LUFS, peak {:.1} dB{down}{}", d.tracks, d.lufs, d.peak_db, if atmos && d.lufs > -18.0 { ". For Atmos -18 is the most that is asked for" } else { "" })
+            }));
+            ctx.request_repaint();
+        });
+        self.export = Some(receiver);
+        self.notice = Some("Exporting…".into());
+    }
+
+    fn keep_patch(&mut self, id: &str) {
+        let Some(path) = rfd::FileDialog::new().add_filter("Patch", &["prodpatch"]).set_file_name(format!("{id}.prodpatch")).save_file() else { return };
+        self.gather(true);
+        let done = file::save(&self.project().part(id), self.document.takes()).and_then(|data| std::fs::write(&path, data).map_err(|e| e.to_string()));
+        self.notice = Some(done.map_or_else(|e| format!("Not kept: {}: {e}", path.display()), |()| format!("{id} is kept in {}", path.display())));
+    }
+
+    fn bring(&mut self) {
+        let Some(path) = rfd::FileDialog::new().add_filter("Patches and songs", &["prodpatch", "prodigee"]).pick_file() else { return };
+        if let Err(e) = std::fs::read(&path).map_err(|e| e.to_string()).and_then(|data| self.bring_file(&data)) {
+            self.notice = Some(format!("{}: {e}", path.display()));
+        }
+    }
+
+    pub fn bring_file(&mut self, data: &[u8]) -> Result<(), String> {
+        let (mut part, takes) = file::load(data)?;
+        let new: HashMap<String, String> = takes.iter().map(|(name, take)| (name.clone(), self.document.add_take(Take::new(take.sr, take.left.clone(), take.right.clone())))).collect();
+        let change = |name: &mut String| {
+            if let Some(new) = new.get(name) {
+                name.clone_from(new);
+            }
+        };
+        for m in &mut part.modules {
+            m.sample.iter_mut().for_each(change);
+            m.zones.iter_mut().for_each(|z| change(&mut z.take));
+            for c in &mut m.clips {
+                if let Content::Audio(sound) = &mut c.content {
+                    change(&mut sound.take);
+                    sound.versions.iter_mut().for_each(|v| change(&mut v.take));
+                }
+            }
+        }
+        let (mut ops, _) = self.project().ops_to_bring(&part);
+        if ops.is_empty() {
+            return Err("there is nothing in it".into());
+        }
+        ops.push(Op::Move { id: OUT.into(), index: usize::MAX });
+        self.edit("Bring a patch", &ops);
+        Ok(())
+    }
+
+    fn export_midi(&mut self) {
+        let Some(path) = rfd::FileDialog::new().add_filter("MIDI", &["mid"]).set_file_name("song.mid").save_file() else { return };
+        self.notice = Some(std::fs::write(&path, smf::write(self.project())).map_or_else(|e| format!("Not exported: {}: {e}", path.display()), |()| "Exported".into()));
+    }
+
+    /// Makes in another thread the new sound of a clip, which takes its place.
+    pub fn rework(&mut self, ctx: &Context, id: &str, n: u32, what: Rework) {
+        let project = self.project();
+        let Some(clip) = project.module(id).and_then(|m| m.clip(n)) else { return };
+        let Content::Audio(sound) = &clip.content else { return };
+        let Some(take) = self.document.takes().get(&sound.take).cloned() else { return };
+        let time = project.time();
+        let long = time.seconds((clip.start + clip.inside()) as f64) - time.seconds(clip.start as f64);
+        let from = (sound.offset * take.sr) as usize;
+        let to = (from + (long * take.sr as f64).round() as usize).min(take.left.len());
+        let bpm = time.bpm(clip.start as f64) as f32;
+        let (sender, receiver) = channel();
+        let (ctx, id) = (ctx.clone(), id.to_string());
+        self.notice = Some("Working on the sound…".into());
+        std::thread::spawn(move || {
+            let part = Take::new(take.sr, take.left[from.min(to)..to].to_vec(), take.right[from.min(to)..to].to_vec());
+            let (times, new) = match what {
+                Rework::Stretch(times, semitones) => (times, part.stretched(times, semitones)),
+                Rework::Fit => {
+                    let times = (part.tempo(bpm) / bpm) as f64;
+                    (times, part.stretched(times, 0.0))
+                }
+                Rework::Reverse => (1.0, part.reversed()),
+                Rework::Normalize => (1.0, part.normalized(-0.3)),
+            };
+            let _ = sender.send((id, n, new, times as f32));
+            ctx.request_repaint();
+        });
+        self.rework = Some(receiver);
+    }
+
+    fn keep_rework(&mut self, id: String, n: u32, take: Take, times: f32) {
+        let Some(clip) = self.project().module(&id).and_then(|m| m.clip(n)).cloned() else { return };
+        let Content::Audio(old) = clip.content else { return };
+        let sound = Sound { take: self.document.add_take(take), offset: 0.0, versions: Vec::new(), ..old };
+        self.edit(&format!("Sound of a clip of {id}"), &[Op::Clip { id: id.clone(), clip: n, start: None, len: Some(clip.len * times), cycle: clip.cycle.map(|c| c * times), notes: None, audio: Some(sound) }]);
+        self.notice = None;
+    }
+
+    fn sample(&mut self, id: &str, paths: Vec<PathBuf>, part: usize) {
+        let many = self.project().module(id).is_some_and(|m| m.spec().zones > 0);
+        let paths = if paths.is_empty() {
+            let dialog = rfd::FileDialog::new().add_filter("WAV", &["wav"]);
+            if many { dialog.pick_files().unwrap_or_default() } else { dialog.pick_file().into_iter().collect() }
+        } else {
+            paths
+        };
+        let mut takes = Vec::new();
+        for path in paths {
+            let name = path.file_stem().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+            match std::fs::read(&path).map_err(|e| e.to_string()).and_then(|data| wav::read(&data)) {
+                Ok(take) => takes.push((name, take)),
+                Err(e) => return self.notice = Some(format!("{}: {e}", path.display())),
+            }
+        }
+        if many {
+            self.load_samples(id, takes, part);
+        } else if let Some((name, take)) = takes.into_iter().next() {
+            self.load_sample(id, &name, take);
+        }
+    }
+
+    /// Adds samples to a module that plays many.
+    pub fn load_samples(&mut self, id: &str, takes: Vec<(String, Take)>, part: usize) {
+        let names: Vec<String> = takes.into_iter().filter(|(_, t)| !t.left.is_empty()).map(|(name, take)| self.document.add_sample(&name, take)).collect();
+        let Some(module) = self.project().module(id).filter(|_| !names.is_empty()) else { return };
+        let ops = crate::screen::samples::ops_to_add(module, self.document.takes(), &names, part);
+        self.edit(&format!("Samples of {id}"), &ops);
     }
 
     /// Gives it to a sampler, in tune if its pitch can be heard, and turns an
@@ -279,7 +469,7 @@ impl App {
     fn place(&mut self, takes: Vec<(String, Take)>, start: f32, offset: f32) {
         let mut ops = Vec::new();
         for (id, take) in takes {
-            let len = (take.seconds() - offset) * self.project().tempo / 15.0;
+            let len = self.project().steps_of(start, take.seconds() - offset);
             if len < 0.25 {
                 self.notice = Some("Too short: nothing was kept".into());
                 continue;
@@ -289,7 +479,7 @@ impl App {
             let made = clear.iter().filter_map(|op| if let Op::Clip { clip, .. } = op { Some(clip + 1) } else { None });
             let clip = made.chain(self.project().module(&id).map(|m| m.free_clip())).max().unwrap_or(1);
             ops.extend(clear);
-            let sound = Sound { take: self.document.add_take(take), offset, gain: 0.0 };
+            let sound = Sound::new(&self.document.add_take(take), offset);
             ops.push(Op::Clip { id: id.clone(), clip, start: Some(start), len: Some(len), cycle: None, notes: None, audio: Some(sound) });
             self.sequencer.selected = Some((id, clip));
         }
@@ -304,9 +494,9 @@ impl App {
         let (project, takes, ctx, id, sr) = (self.project().clone(), self.document.takes().clone(), ctx.clone(), id.to_string(), self.audio.controller.sr);
         self.notice = Some(format!("Turning {id} into audio…"));
         std::thread::spawn(move || {
-            let mut render = analysis::render(&project, &takes, sr, 0.0, project.end(), 2.5, &[&id]);
+            let mut render = analysis::render(&project, &takes, sr as f64, 0.0, project.end(), 2.5, &[&id]);
             if let Some([l, r]) = render.tracks.remove(&id) {
-                let _ = sender.send((id, Take::new(sr, l, r)));
+                let _ = sender.send((id, Take::of(sr as f64, &l, &r)));
             }
             ctx.request_repaint();
         });
@@ -330,8 +520,8 @@ impl App {
         let mut ops = self.project().ops_to_add("audio");
         ops.push(Op::Move { id: OUT.into(), index: usize::MAX });
         let Some(Op::Add { id: track, .. }) = ops.first().cloned() else { return };
-        let len = take.seconds() * self.project().tempo / 15.0;
-        let sound = Sound { take: self.document.add_take(take), offset: 0.0, gain: 0.0 };
+        let len = self.project().steps_of(0.0, take.seconds());
+        let sound = Sound::new(&self.document.add_take(take), 0.0);
         ops.push(Op::Clip { id: track.clone(), clip: 1, start: Some(0.0), len: Some(len), cycle: None, notes: None, audio: Some(sound) });
         self.edit(&format!("Turn {id} into audio"), &ops);
         self.notice = Some(format!("{id} is now also in {track}: mute one of them"));
@@ -372,7 +562,19 @@ impl App {
             let input = self.project().module(&id).and_then(|m| m.params.get("input").copied()).unwrap_or(0.0);
             (id, recorded.take(input))
         }).collect();
-        self.place(takes, recorded.start, recorded.delay);
+        let mut ops = Vec::new();
+        for (id, take) in takes {
+            match self.document.ops_to_record(&id, take, recorded.start, recorded.delay, &recorded.turns) {
+                Ok((clip, new)) => {
+                    ops.extend(new);
+                    self.sequencer.selected = Some((id, clip));
+                }
+                Err(e) => self.notice = Some(e),
+            }
+        }
+        if !ops.is_empty() {
+            self.edit("Record", &ops);
+        }
     }
 
     fn toggle_play(&mut self) {
@@ -402,7 +604,8 @@ impl App {
             });
             self.document.seal();
             self.made.clear();
-            self.audio.controller.record(if self.count_in { 16.0 } else { 0.0 }, audio);
+            let bar = self.project().bars().meter(self.audio.controller.step() as f64).bar() as f32;
+            self.audio.controller.record(if self.count_in { bar * self.count as f32 } else { 0.0 }, audio);
         }
     }
 
@@ -417,19 +620,27 @@ impl App {
     }
 
     fn add(&mut self, kind: &str) {
+        let spec = catalog::spec(kind);
+        let player = spec.is_some_and(|s| s.player());
+        let name = spec.map_or(kind, |s| if s.plugin.is_some() { s.title } else { s.kind });
+        let target = if player { self.sequencer.track(self.project()).map(|m| m.id.clone()) } else { self.target() };
         // an effect goes to the track that is chosen, already plugged in
-        if let Some(track) = self.target() {
+        if let Some(track) = target {
             let ops = self.project().ops_to_insert(kind, &track);
             if let Some(Op::Add { id, .. }) = ops.first() {
-                self.notice = Some(if track == OUT { format!("{id} is in the master, after its compressor") } else { format!("{id} is in {track}, before the desk") });
-                self.edit(&format!("Add {kind} to {track}"), &ops);
+                self.notice = Some(if player { format!("{id} plays {track}") } else if track == OUT { format!("{id} is in the master, after its compressor") } else { format!("{id} is in {track}, before the desk") });
+                self.new_plugin = spec.and_then(|s| s.plugin).map(|_| id.clone());
+                self.edit(&format!("Add {name} to {track}"), &ops);
                 return;
             }
         }
         let mut ops = self.project().ops_to_add(kind);
         // the output likes to be the last one
         ops.push(Op::Move { id: OUT.into(), index: usize::MAX });
-        self.edit(&format!("Add {kind}"), &ops);
+        if let Some(Op::Add { id, .. }) = ops.first().filter(|_| spec.is_some_and(|s| s.plugin.is_some())) {
+            self.new_plugin = Some(id.clone());
+        }
+        self.edit(&format!("Add {name}"), &ops);
     }
 
     fn shortcuts(&mut self, ui: &Ui) {
@@ -454,8 +665,10 @@ impl App {
         if hit(Modifiers::NONE, Key::F4) {
             self.piano.toggle(&mut self.audio.controller);
         }
-        if hit(Modifiers::NONE, Key::F5) {
-            self.mixing = true;
+        for (key, placing) in [(Key::F5, false), (Key::F9, true)] {
+            if hit(Modifiers::NONE, key) {
+                (self.mixing, self.desk.placing) = (true, placing);
+            }
         }
         if hit(Modifiers::NONE, Key::F6) {
             (self.mixing, self.rack.equalizers) = (false, false);
@@ -483,10 +696,117 @@ impl App {
             if hit(Modifiers::NONE, Key::L) {
                 self.toggle_loop();
             }
+            if hit(Modifiers::NONE, Key::W) && !self.piano.open {
+                self.hand.write = !self.hand.write;
+            }
             if hit(Modifiers::NONE, Key::C) {
                 let on = self.audio.controller.click;
                 self.audio.controller.set_click(!on);
             }
+        }
+    }
+
+    fn plugins_menu(&mut self, ui: &mut Ui) {
+        ui.set_min_width(320.0);
+        let mut all = catalog::plugins();
+        all.retain(|s| !s.title.ends_with("(missing)"));
+        all.sort_by_key(|s| (s.title.to_lowercase(), s.kind));
+        ui.horizontal(|ui| {
+            let r = ui.add(TextEdit::singleline(&mut self.wanted_plugin).hint_text("Name or maker").desired_width(200.0));
+            r.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, "Look for a plugin"));
+            if prodigee_plugins::looking() {
+                ui.label(RichText::new("looking…").color(DIM));
+            } else if ui.button("Look again").on_hover_text("In the folders where plugins go, also for those that did not open before").clicked()
+                && let Ok(program) = std::env::current_exe()
+            {
+                prodigee_plugins::start(program, true);
+            }
+        });
+        let words: Vec<String> = self.wanted_plugin.to_lowercase().split_whitespace().map(str::to_string).collect();
+        let says = |s: &Spec| format!("{} {} {}", s.title, s.about, s.kind.split(':').next().unwrap_or("")).to_lowercase();
+        all.retain(|s| words.iter().all(|w| says(s).contains(w)));
+        if all.is_empty() {
+            ui.label(RichText::new(if words.is_empty() { "There are none. They are looked for in ~/.clap, ~/.vst3, ~/.vst, ~/.lv2, ~/.ladspa and the same in /usr/lib" } else { "None is like that" }).color(DIM));
+        }
+        let mut chosen = None;
+        ScrollArea::vertical().max_height(460.0).show(ui, |ui| {
+            for (title, notes) in [("Instruments", true), ("Effects, to what is chosen below", false)] {
+                let mut these = all.iter().filter(|s| (s.track == Track::Notes) == notes).peekable();
+                if these.peek().is_some() {
+                    ui.label(RichText::new(title).color(DIM).size(11.0));
+                }
+                for spec in these {
+                    let format = spec.kind.split(':').next().unwrap_or("").to_uppercase();
+                    if ui.add(Button::new(spec.title).shortcut_text(format).min_size(vec2(300.0, 0.0))).on_hover_text(spec.about).clicked() {
+                        chosen = Some(spec.kind);
+                    }
+                }
+            }
+        });
+        let broken = prodigee_plugins::broken();
+        if !broken.is_empty() {
+            let list: Vec<_> = broken.iter().map(|(path, e)| format!("{}: {e}", path.file_name().unwrap_or_default().to_string_lossy())).collect();
+            ui.label(RichText::new(format!("{} could not be opened", broken.len())).color(DIM).size(11.0)).on_hover_text(list.join("\n"));
+        }
+        if let Some(kind) = chosen {
+            self.add(kind);
+            ui.close();
+        }
+    }
+
+    /// What the plugins did by themselves, and what they are asked to do.
+    fn plugins(&mut self) {
+        let revision = prodigee_plugins::revision();
+        if std::mem::replace(&mut self.plugins_seen, revision) != revision && self.project().modules.iter().any(|m| m.plugin.is_some()) {
+            // one that was missing may be here now
+            self.audio.controller.renew();
+        }
+        prodigee_plugins::tidy(self.document.project());
+        for news in prodigee_plugins::news(self.document.project()) {
+            match news {
+                prodigee_plugins::News::Late => self.audio.controller.renew(),
+                prodigee_plugins::News::Knobs(id, values) => {
+                    let label = format!("In the window of {id}");
+                    let ops: Vec<Op> = values.iter().map(|(key, value)| Op::set(&id, key, *value)).collect();
+                    self.hand.follow(&label, &ops, true, self.document.project(), &self.audio.controller);
+                    if let Err(e) = self.document.drag(&label, &ops) {
+                        self.notice = Some(e);
+                    }
+                    self.plugins_moved = Some(Instant::now());
+                }
+            }
+        }
+        // one gesture is one step of undo
+        if self.plugins_moved.is_some_and(|t| t.elapsed() > Duration::from_millis(700)) {
+            self.plugins_moved = None;
+            self.document.seal();
+        }
+        if self.plugins_moved.is_none() && self.plugins_kept.elapsed() > Duration::from_millis(700) {
+            self.gather(false);
+        }
+        if let Some(problem) = prodigee_plugins::problems().pop() {
+            self.notice = Some(problem);
+        }
+    }
+
+    /// The song gets what its plugins have inside.
+    fn gather(&mut self, all: bool) {
+        self.plugins_kept = Instant::now();
+        let ops = prodigee_plugins::gather(self.document.project(), all);
+        if let Err(e) = self.document.note(&ops) {
+            self.notice = Some(e);
+        }
+    }
+
+    fn plugin_window(&mut self, id: &str) {
+        if prodigee_plugins::is_open(id) {
+            prodigee_plugins::close(id);
+            return;
+        }
+        let Some(module) = self.project().module(id) else { return };
+        let title = format!("{} · {}", module.title(), module.spec().title);
+        if let Err(e) = prodigee_plugins::open(id, &title) {
+            self.notice = Some(format!("The window of {id} does not open: {e}. Its knobs are in the rack"));
         }
     }
 
@@ -511,6 +831,13 @@ impl App {
                 }
             }
         });
+        ui.horizontal(|ui| {
+            ui.label("Click");
+            let mut level = 20.0 * self.audio.controller.click_level.max(1e-3).log10();
+            if called(ui.add(DragValue::new(&mut level).range(-40.0..=12.0).speed(0.2).fixed_decimals(1).suffix(" dB")), "Level of the click").changed() {
+                self.audio.controller.set_click_level(10f32.powf(level / 20.0));
+            }
+        });
         ui.separator();
         ui.label(RichText::new("MIDI keyboards").color(DIM).size(11.0));
         if self.midi.names.is_empty() {
@@ -518,6 +845,22 @@ impl App {
         }
         for name in &self.midi.names {
             ui.label(name);
+        }
+        ui.separator();
+        ui.label(RichText::new("MIDI output, for the modules MIDI Out").color(DIM).size(11.0));
+        let outputs = &self.outputs;
+        let mut out = self.midi.out.clone();
+        if ui.selectable_label(out.is_none(), "None").clicked() {
+            out = None;
+        }
+        for name in outputs {
+            if ui.selectable_label(out.as_ref() == Some(name), name).clicked() {
+                out = Some(name.clone());
+            }
+        }
+        if out != self.midi.out {
+            self.midi.out = out;
+            self.midi.attach(&mut self.audio.controller);
         }
         if choice != self.audio.choice && !self.audio.controller.recording() {
             let output = choice.output != self.audio.choice.output;
@@ -537,6 +880,22 @@ impl App {
                 if ui.button("New").clicked() && self.can_leave() {
                     self.replace(Project::default(), Takes::new(), None);
                 }
+                ui.menu_button("New from", |ui| {
+                    let all = templates();
+                    if all.is_empty() {
+                        ui.label(RichText::new("What is kept as a template is here").color(DIM));
+                    }
+                    for path in all {
+                        let name = path.file_stem().unwrap_or_default().to_string_lossy().to_string();
+                        if ui.button(name).clicked() && self.can_leave() {
+                            match load(&path) {
+                                // without its name, so that saving does not change it
+                                Ok((project, takes)) => self.replace(project, takes, None),
+                                Err(e) => self.notice = Some(e),
+                            }
+                        }
+                    }
+                });
                 if ui.button("Open…").clicked() {
                     self.open();
                 }
@@ -547,11 +906,26 @@ impl App {
                     self.save(true);
                 }
                 ui.separator();
-                if ui.button("Import WAV…").on_hover_text("Where the song is, in an audio track").clicked() {
+                if ui.button("Keep as a template…").on_hover_text("To start other songs from this one").clicked() {
+                    self.keep_template();
+                }
+                if ui.button("Bring a patch…").on_hover_text("A chain that was kept in a file, or all that another song has").clicked() {
+                    self.bring();
+                }
+                if ui.button("Import WAV or MIDI…").on_hover_text("Where the song is: sound in an audio track, and notes with new instruments").clicked() {
                     self.import();
                 }
                 if ui.button("Export WAV…").on_hover_text("The whole song").clicked() {
                     self.export(ui.ctx(), false);
+                }
+                if ui.button("Export all the loudspeakers…").on_hover_text("A WAV with the format of the desk, 5.1 to 7.1.4").clicked() {
+                    self.export_room(ui.ctx(), false);
+                }
+                if ui.button("Export for Atmos…").on_hover_text("An ADM master with a bed and an object for each channel that goes as one. The compressor and the limiter of the master do not touch it").clicked() {
+                    self.export_room(ui.ctx(), true);
+                }
+                if ui.button("Export MIDI…").on_hover_text("The notes of all of the tracks, with the tempo and the bars").clicked() {
+                    self.export_midi();
                 }
                 if ui.button("Export the channels…").on_hover_text("Each one in its WAV, to mix them in another place").clicked() {
                     self.export(ui.ctx(), true);
@@ -562,7 +936,18 @@ impl App {
             containers::menu::MenuButton::new("Add").config(stay).ui(ui, |ui| {
                 let effect = |s: &&Spec| s.track == Track::None && s.inputs.iter().any(|p| p.key == "in") && s.outputs.iter().any(|p| p.key == "out");
                 let button = |ui: &mut Ui, spec: &Spec| ui.button(spec.title).on_hover_text(spec.about).clicked();
-                for spec in CATALOG.iter().copied().filter(|s| s.kind != "output" && !effect(s)) {
+                ui.menu_button("Plugins", |ui| self.plugins_menu(ui)).response.on_hover_text("Those of this computer: CLAP, VST3, VST2, LV2 and LADSPA");
+                ui.separator();
+                for spec in CATALOG.iter().copied().filter(|s| s.kind != "output" && !effect(s) && !s.player()) {
+                    if button(ui, spec) {
+                        self.add(spec.kind);
+                        ui.close();
+                    }
+                }
+                ui.separator();
+                let before = self.sequencer.track(self.document.project()).map_or("an instrument", |m| &m.id);
+                ui.label(RichText::new(format!("Before {before}")).color(DIM).size(11.0));
+                for spec in CATALOG.iter().copied().filter(|s| s.player()) {
                     if button(ui, spec) {
                         self.add(spec.kind);
                         ui.close();
@@ -588,12 +973,16 @@ impl App {
             let menu = ui.menu_button("Audio", |ui| self.audio_menu(ui));
             if menu.response.clicked() {
                 self.devices = audio::devices();
+                self.outputs = self.midi.outputs();
             }
             for (name, mixing, equalizers, key) in [("Mixer", true, false, "F5"), ("Rack", false, false, "F6"), ("EQs", false, true, "All the equalizers, big (F8)")] {
-                if ui.add(Button::new(name).selected(self.mixing == mixing && (mixing || self.rack.equalizers == equalizers))).on_hover_text(key).clicked() {
-                    (self.mixing, self.rack.equalizers) = (mixing, equalizers);
+                if ui.add(Button::new(name).selected(self.mixing == mixing && if mixing { !self.desk.placing } else { self.rack.equalizers == equalizers })).on_hover_text(key).clicked() {
+                    (self.mixing, self.rack.equalizers, self.desk.placing) = (mixing, equalizers, false);
                     self.rack.back &= !equalizers;
                 }
+            }
+            if ui.add(Button::new("Room").selected(self.mixing && self.desk.placing)).on_hover_text("Where each channel sounds from, with loudspeakers around (F9)").clicked() {
+                (self.mixing, self.desk.placing) = (true, true);
             }
             if ui.add(Button::new("Sequencer").selected(self.arranging)).on_hover_text("F7").clicked() {
                 self.arranging = !self.arranging;
@@ -614,6 +1003,10 @@ impl App {
             if ui.add(record).on_hover_text("What you play in the chosen track, and what comes in to the audio tracks with their R on (Ctrl Enter)").clicked() {
                 self.toggle_record();
             }
+            let write = self.hand.write;
+            if ui.add(Button::new("Write").selected(write)).on_hover_text("The knobs that are moved while the song plays, with the mouse or a MIDI controller, stay in the song (W)").clicked() {
+                self.hand.write = !write;
+            }
             let looping = self.project().looping.on;
             if ui.add(Button::new("Loop").selected(looping)).on_hover_text("L").clicked() {
                 self.toggle_loop();
@@ -622,11 +1015,17 @@ impl App {
             if ui.add(Button::new("Click").selected(click)).on_hover_text("C").clicked() {
                 self.audio.controller.set_click(!click);
             }
-            ui.checkbox(&mut self.count_in, "Count-in").on_hover_text("A bar of click before recording");
-            let step = self.audio.controller.step() as u32;
-            ui.label(RichText::new(format!("{:>3}.{}.{}", step / 16 + 1, step / 4 % 4 + 1, step % 4 + 1)).monospace().color(LIT));
+            ui.checkbox(&mut self.count_in, "Count-in").on_hover_text("Click before recording, and how many bars");
+            if self.count_in {
+                called(ui.add(DragValue::new(&mut self.count).range(1..=4).speed(0.03)), "Bars of count-in");
+            }
+            let step = self.audio.controller.step() as f64;
+            let (bar, beat, part) = self.project().bars().place(step);
+            ui.label(RichText::new(format!("{bar:>3}.{beat}.{part}")).monospace().color(LIT));
             let mut tempo = self.project().tempo;
-            if ui.add(DragValue::new(&mut tempo).range(30.0..=300.0).speed(0.25).max_decimals(1).suffix(" bpm")).changed() {
+            if !self.project().tempos.is_empty() {
+                ui.label(RichText::new(format!("{:.1} bpm", self.project().time().bpm(step))).color(INK)).on_hover_text("The song has its own curve of tempo: its lane is over the tracks");
+            } else if ui.add(DragValue::new(&mut tempo).range(30.0..=300.0).speed(0.25).max_decimals(1).suffix(" bpm")).changed() {
                 let _ = self.document.drag("Tempo", &[Op::Tempo { bpm: tempo }]);
             }
             ui.separator();
@@ -655,8 +1054,12 @@ impl eframe::App for App {
         self.shortcuts(ui);
         self.chat.attend(&mut self.document);
         if let Some(Ok(result)) = self.export.as_ref().map(|e| e.try_recv()) {
-            self.notice = Some(result.map_or_else(|e| format!("Not exported: {e}"), |()| "Exported".into()));
+            self.notice = Some(result.unwrap_or_else(|e| format!("Not exported: {e}")));
             self.export = None;
+        }
+        if let Some(Ok((id, n, take, times))) = self.rework.as_ref().map(|r| r.try_recv()) {
+            self.rework = None;
+            self.keep_rework(id, n, take, times);
         }
         if self.audio.lost.swap(false, Relaxed) {
             let (playing, step, click) = (self.audio.controller.playing(), self.audio.controller.step(), self.audio.controller.click);
@@ -678,6 +1081,20 @@ impl eframe::App for App {
             self.notice = self.audio.problem.clone();
             if let Some(recorded) = cut {
                 self.keep(&recorded);
+            }
+        }
+        if self.hand.learning.is_some() && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+            (self.hand.learning, self.notice) = (None, None);
+        }
+        for message in self.midi.moved() {
+            for (label, ops) in self.hand.midi(message, self.document.project(), self.audio.controller.step()) {
+                if matches!(ops[..], [Op::Control(_)]) {
+                    self.notice = Some(label.clone());
+                }
+                self.hand.follow(&label, &ops, true, self.document.project(), &self.audio.controller);
+                if let Err(e) = self.document.drag(&label, &ops) {
+                    self.notice = Some(e);
+                }
             }
         }
         if let Some(news) = self.midi.look() {
@@ -714,6 +1131,9 @@ impl eframe::App for App {
             ui.add(Label::new(RichText::new(notice).color(LIT).size(12.0)).truncate());
         });
         let mut actions = Vec::new();
+        if !self.mixing {
+            screen::keys(ui.ctx(), self.document.project(), &mut actions);
+        }
         let dark = Frame::new().fill(Color32::from_rgb(18, 18, 20));
         if self.arranging {
             let tall = ui.available_height();
@@ -738,25 +1158,50 @@ impl eframe::App for App {
         });
         actions.extend(middle.inner);
         for action in actions {
+            if let Action::Edit(label, ops) | Action::Drag(label, ops) = &action {
+                self.hand.follow(label, ops, false, self.document.project(), &self.audio.controller);
+            }
             match action {
+                Action::Learn(id, param) => {
+                    self.notice = Some(format!("Move the control of the MIDI controller that will move {param} of {id} (Esc: none)"));
+                    self.hand.learning = Some((id, param));
+                }
+                Action::WriteDown(id) => match self.project().ops_to_write_down(&id, self.document.takes()) {
+                    Ok(ops) => {
+                        self.edit(&format!("Write in {id}"), &ops);
+                        self.notice = Some(format!("{id} has now in its clips what its players played, and these are off"));
+                    }
+                    Err(e) => self.notice = Some(e),
+                },
                 Action::Edit(label, ops) => self.edit(&label, &ops),
                 Action::Drag(label, ops) => {
                     if let Err(e) = self.document.drag(&label, &ops) {
                         self.notice = Some(e);
                     }
                 }
-                Action::Sample(id, path) => self.sample(&id, path),
+                Action::Sample(id, paths, part) => self.sample(&id, paths, part),
                 Action::Listen(id, part) => self.audio.controller.listen(&id, part),
                 Action::Match(id, reference) => self.match_tone(ui.ctx(), id, reference),
+                Action::Keep(id) => self.keep_patch(&id),
+                Action::Window(id) => self.plugin_window(&id),
+                Action::Rework(id, clip, what) => self.rework(ui.ctx(), &id, clip, what),
                 Action::Bounce(id) => self.bounce(ui.ctx(), &id),
                 Action::Preview(id, pitch) => self.audio.controller.preview(&id, pitch),
             }
+        }
+        let held = ui.input(|i| i.pointer.any_down());
+        if let Err(e) = self.hand.settle(held, &mut self.document, &self.audio.controller) {
+            self.notice = Some(e);
         }
         // what is played in a recording is one step of undo
         if ui.input(|i| i.pointer.any_released()) && !self.audio.controller.recording() {
             self.document.seal();
         }
+        self.plugins();
         self.audio.controller.sync(self.document.project(), self.document.takes());
+        if let Some(id) = self.new_plugin.take() {
+            self.plugin_window(&id);
+        }
 
         if ui.input(|i| i.viewport().close_requested()) && !self.can_leave() {
             ui.ctx().send_viewport_cmd(ViewportCommand::CancelClose);

@@ -12,7 +12,7 @@ pub enum Format {
 }
 
 /// Stereo.
-pub fn write(out: &mut impl Write, sr: u32, left: &[f32], right: &[f32], format: Format) -> io::Result<()> {
+pub fn write<T: Copy + Into<f64>>(out: &mut impl Write, sr: u32, left: &[T], right: &[T], format: Format) -> io::Result<()> {
     let bytes = match format {
         Format::Bits16 => 2,
         Format::Bits24 => 3,
@@ -33,17 +33,17 @@ pub fn write(out: &mut impl Write, sr: u32, left: &[f32], right: &[f32], format:
     out.write_all(b"data")?;
     out.write_all(&size.to_le_bytes())?;
     let mut noise = Noise::new(0x5eed);
-    let mut whole = |x: f32, top: f64| {
-        let dither = (noise.tick() + noise.tick()) as f64 * 0.5;
+    let mut whole = |x: f64, top: f64| {
+        let dither = (noise.tick() + noise.tick()) * 0.5;
         // silence stays silent
-        if x == 0.0 { 0 } else { (x as f64 * top + dither).round().clamp(-top, top) as i32 }
+        if x == 0.0 { 0 } else { (x * top + dither).round().clamp(-top, top) as i32 }
     };
     for (l, r) in left.iter().zip(right) {
-        for x in [*l, *r] {
+        for x in [(*l).into(), (*r).into()] {
             match format {
                 Format::Bits16 => out.write_all(&(whole(x, 32_767.0) as i16).to_le_bytes())?,
                 Format::Bits24 => out.write_all(&whole(x, 8_388_607.0).to_le_bytes()[..3])?,
-                Format::Float => out.write_all(&x.to_le_bytes())?,
+                Format::Float => out.write_all(&(x as f32).to_le_bytes())?,
             }
         }
     }

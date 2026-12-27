@@ -93,8 +93,8 @@ impl Section {
         (if self.inverse { y.under() } else { y }).scaled(self.gain)
     }
 
-    pub fn digital(&self, sr: f32) -> Biquad {
-        let w = std::f64::consts::TAU * (self.freq / sr as f64).clamp(1e-5, 0.497);
+    pub fn digital(&self, sr: f64) -> Biquad {
+        let w = std::f64::consts::TAU * (self.freq / sr).clamp(1e-5, 0.497);
         let filter = match self.kind {
             Kind::Two => Biquad::matched(self.freq, sr, Analog { b: self.b, a: self.a }),
             Kind::One => {
@@ -113,14 +113,14 @@ impl Section {
             }
             Kind::Hole(at) => {
                 let [a1, a2] = Biquad::matched(self.freq, sr, Analog { b: [0.0, 0.0, 1.0], a: self.a }).poles();
-                let c = (std::f64::consts::TAU * (at / sr as f64).min(0.4999)).cos();
+                let c = (std::f64::consts::TAU * (at / sr).min(0.4999)).cos();
                 // as loud as it has to be at the end where it is not
-                let k = if c > 0.0 { (1.0 - a1 + a2) / (2.0 + 2.0 * c) * self.at(sr as f64 / 2.0).size() } else { (1.0 + a1 + a2) / (2.0 - 2.0 * c) * self.b[2] };
+                let k = if c > 0.0 { (1.0 - a1 + a2) / (2.0 + 2.0 * c) * self.at(sr / 2.0).size() } else { (1.0 + a1 + a2) / (2.0 - 2.0 * c) * self.b[2] };
                 Biquad::raw([k, -2.0 * c * k, k], [a1, a2])
             }
         };
         let filter = if self.inverse { filter.inverse(1.0) } else { filter };
-        if self.gain == 1.0 { filter } else { filter.times(self.gain as f32) }
+        if self.gain == 1.0 { filter } else { filter.times(self.gain) }
     }
 }
 
@@ -180,13 +180,13 @@ fn around(pole: Complex) -> [Complex; 2] {
 }
 
 /// `p` are the parameters of a band; its gain comes apart, because it moves.
-pub fn sections(p: &[f32], gain: f32) -> Sections {
-    let (kind, freq, q, slope) = (p[1] as usize, p[2] as f64, p[4] as f64, p[8] as usize);
+pub fn sections(p: &[f64], gain: f64) -> Sections {
+    let (kind, freq, q, slope) = (p[1] as usize, p[2], p[4], p[8] as usize);
     let mut to = Sections::none();
     if has_gain(p[1]) && gain.abs() < 0.02 {
         return to;
     }
-    let boost = 10f64.powf(gain.abs() as f64 / 20.0);
+    let boost = 10f64.powf(gain.abs() / 20.0);
     let up = gain > 0.0;
     let high = move |s: Section, all: f64| if up { Section { inverse: true, gain: all, ..s } } else { Section { gain: 1.0 / all, ..s } };
     match kind {
@@ -250,20 +250,20 @@ pub fn sections(p: &[f32], gain: f32) -> Sections {
 }
 
 /// Its gain counts, and it can be dynamic.
-pub fn has_gain(kind: f32) -> bool {
+pub fn has_gain(kind: f64) -> bool {
     matches!(kind as usize, BELL | LOW_SHELF | HIGH_SHELF | TILT | FLAT_TILT)
 }
 
 /// Its slope counts.
-pub fn has_slope(kind: f32) -> bool {
+pub fn has_slope(kind: f64) -> bool {
     !matches!(kind as usize, TILT | FLAT_TILT | ALL_PASS)
 }
 
 /// What a filter without phase leaves of a frequency.
-pub fn straight(p: &[f32], sections: &Sections, freq: f64) -> f64 {
+pub fn straight(p: &[f64], sections: &Sections, freq: f64) -> f64 {
     match p[1] as usize {
-        LOW_CUT if p[8] as usize == WALL => (freq >= p[2] as f64) as u8 as f64,
-        HIGH_CUT if p[8] as usize == WALL => (freq <= p[2] as f64) as u8 as f64,
+        LOW_CUT if p[8] as usize == WALL => (freq >= p[2]) as u8 as f64,
+        HIGH_CUT if p[8] as usize == WALL => (freq <= p[2]) as u8 as f64,
         ALL_PASS => 1.0,
         _ => sections.at(freq).size(),
     }

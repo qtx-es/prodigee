@@ -1,0 +1,24 @@
+[package]
+name = "prodigee-plugins"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+base64 = "0.23.1"
+clap-sys = "0.6.0"
+libc = "0.2.192"
+libloading = "0.9.1"
+oxrdf = "0.3.6"
+oxttl = "0.2.6"
+prodigee-core = { path = "../prodigee-core" }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+vst3 = "0.3.0"
+x11rb = "0.14.0"
+
+[[example]]
+name = "tiny"
+crate-type = ["cdylib"]
+
+[dev-dependencies]
+x11rb = { version = "0.14.0", features = ["xtest"] }

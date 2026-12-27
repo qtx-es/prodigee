@@ -12,32 +12,32 @@ const BINS: usize = N / 2 + 1;
 
 pub const LATE: usize = N - BLOCK;
 
-pub fn is_spectral(p: &[f32]) -> bool {
+pub fn is_spectral(p: &[f64]) -> bool {
     active(p) && p[12] > 0.5 && p[6].abs() > 0.05 && has_gain(p[1])
 }
 
 pub struct Spectral {
-    window: Vec<f32>,
-    before: [Vec<f32>; 2],
-    after: [Vec<f32>; 2],
+    window: Vec<f64>,
+    before: [Vec<f64>; 2],
+    after: [Vec<f64>; 2],
     at: usize,
-    re: Vec<f32>,
-    im: Vec<f32>,
+    re: Vec<f64>,
+    im: Vec<f64>,
     /// Of each band: how much of its range each frequency gets, and what it has.
-    shape: Vec<f32>,
-    moved: Vec<f32>,
+    shape: Vec<f64>,
+    moved: Vec<f64>,
     /// The parameters that the shapes were made with.
-    made: [[f32; 5]; BANDS],
-    level: Vec<f32>,
-    sum: Vec<f32>,
-    want: Vec<f32>,
+    made: [[f64; 5]; BANDS],
+    level: Vec<f64>,
+    sum: Vec<f64>,
+    want: Vec<f64>,
 }
 
 impl Spectral {
     pub fn new() -> Self {
         let room = |n: usize| vec![0.0; n];
         Spectral {
-            window: (0..N).map(|i| (std::f32::consts::PI * i as f32 / N as f32).sin()).collect(),
+            window: (0..N).map(|i| (std::f64::consts::PI * i as f64 / N as f64).sin()).collect(),
             before: [room(N), room(N)],
             after: [room(N), room(N)],
             at: 0,
@@ -60,7 +60,7 @@ impl Spectral {
     }
 
     /// `told` gets the farthest that each band moved something.
-    pub fn tick(&mut self, x: &mut [[f32; BLOCK]; 2], p: &[f32], scale: f32, sr: f32, told: &mut [f32; BANDS]) {
+    pub fn tick(&mut self, x: &mut [[f64; BLOCK]; 2], p: &[f64], scale: f64, sr: f64, told: &mut [f64; BANDS]) {
         for (line, x) in self.before.iter_mut().zip(x.iter()) {
             line[self.at..self.at + BLOCK].copy_from_slice(x);
         }
@@ -77,7 +77,7 @@ impl Spectral {
     }
 
     /// `first` is the oldest sample.
-    fn frame(&mut self, first: usize, p: &[f32], scale: f32, sr: f32, told: &mut [f32; BANDS]) {
+    fn frame(&mut self, first: usize, p: &[f64], scale: f64, sr: f64, told: &mut [f64; BANDS]) {
         for i in 0..N {
             let w = self.window[i];
             self.re[i] = self.before[0][(first + i) % N] * w;
@@ -100,12 +100,12 @@ impl Spectral {
                 self.made[band] = now;
                 let filters = sections(p, 12.0 * now[4]);
                 for (k, s) in shape.iter_mut().enumerate() {
-                    *s = (to_db(filters.at(k as f64 * sr as f64 / N as f64).size() as f32) / (12.0 * now[4])).clamp(-1.0, 1.0);
+                    *s = (to_db(filters.at(k as f64 * sr / N as f64).size()) / (12.0 * now[4])).clamp(-1.0, 1.0);
                 }
             }
             let side = p[5] as usize;
             // a full sine is 0 dB
-            const FULL: f32 = 4.0 / N as f32 / (4.0 / std::f32::consts::PI);
+            const FULL: f64 = 4.0 / N as f64 / (4.0 / std::f64::consts::PI);
             for k in 0..BINS {
                 let m = (N - k) % N;
                 let (lr, li) = ((self.re[k] + self.re[m]) * 0.5, (self.im[k] - self.im[m]) * 0.5);
@@ -124,17 +124,17 @@ impl Spectral {
             for k in 0..BINS {
                 let over = if auto {
                     // over what is around it, a third of an octave to each side
-                    let (a, b) = ((k as f32 * 0.79) as usize, ((k as f32 * 1.26) as usize + 2).min(BINS));
-                    let around = (self.sum[b] - self.sum[a]) / (b - a) as f32;
+                    let (a, b) = ((k as f64 * 0.79) as usize, ((k as f64 * 1.26) as usize + 2).min(BINS));
+                    let around = (self.sum[b] - self.sum[a]) / (b - a) as f64;
                     if self.level[k] < -85.0 { 0.0 } else { (self.level[k] - around - 5.0) / 8.0 }
                 } else {
                     (self.level[k] - p[7]) / 10.0
                 };
                 self.want[k] = range * shape[k] * over.clamp(0.0, 1.0);
             }
-            let hop = sr / HOP as f32;
+            let hop = sr / HOP as f64;
             let (up, down) = (pole(0.006 * p[9], hop), pole(0.12 * p[10], hop));
-            let mut far = 0f32;
+            let mut far = 0f64;
             for k in 0..BINS {
                 let near = (self.want[k.saturating_sub(1)] + 2.0 * self.want[k] + self.want[(k + 1).min(BINS - 1)]) * 0.25;
                 // a peak keeps all that it needs
@@ -150,7 +150,7 @@ impl Spectral {
                     continue;
                 }
                 let m = (N - k) % N;
-                let gain = 10f32.powf(moved[k] / 20.0);
+                let gain = 10f64.powf(moved[k] / 20.0);
                 let (l, r) = ([(self.re[k] + self.re[m]) * 0.5, (self.im[k] - self.im[m]) * 0.5], [(self.im[k] + self.im[m]) * 0.5, (self.re[m] - self.re[k]) * 0.5]);
                 let (l, r) = match side {
                     0 => (l.map(|x| x * gain), r.map(|x| x * gain)),
@@ -177,7 +177,7 @@ impl Spectral {
         fft(&mut self.re, &mut self.im);
         for i in 0..N {
             // the squares of four windows add up to 2
-            let w = self.window[i] / (2 * N) as f32;
+            let w = self.window[i] / (2 * N) as f64;
             self.after[0][(first + i) % N] += self.re[i] * w;
             self.after[1][(first + i) % N] -= self.im[i] * w;
         }

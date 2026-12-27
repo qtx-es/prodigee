@@ -7,7 +7,8 @@ const HELP: &str = "prodigee                             opens the demo
 prodigee song.prodigee                opens a project
 prodigee --render song.prodigee out.wav [bars]
                                       writes a WAV of the song, without a window or a sound card
-prodigee --render-demo out.wav [bars]";
+prodigee --render-demo out.wav [bars]
+prodigee --look format file           tells what is in a plugin: clap, vst3, vst2, lv2 or ladspa";
 
 fn render(project: &Project, takes: &Takes, out: &str, bars: Option<&String>) -> Result<(), String> {
     let bars = bars.map(|b| b.parse().ok().filter(|b| (0.25..=5000.0).contains(b)).ok_or(format!("`{b}` is not a number of bars from 0.25 to 5000"))).transpose()?;
@@ -17,6 +18,16 @@ fn render(project: &Project, takes: &Takes, out: &str, bars: Option<&String>) ->
 fn main() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let list: Vec<&str> = args.iter().map(String::as_str).collect();
+    // it is how it looks for plugins: one that breaks takes only that process
+    if let ["--look", format, file] = list[..] {
+        return prodigee_plugins::answer(format, file.as_ref());
+    }
+    // those of the last time are known before opening a song that has them
+    if !matches!(list[..], ["--help" | "-h"])
+        && let Ok(program) = std::env::current_exe()
+    {
+        prodigee_plugins::start(program, false);
+    }
     let ((project, takes), path) = match list[..] {
         ["--help" | "-h"] => {
             println!("{HELP}");

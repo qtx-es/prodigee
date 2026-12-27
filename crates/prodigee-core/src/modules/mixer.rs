@@ -31,7 +31,9 @@ pub static SPEC: Spec = Spec {
     buses: 0,
     presets: &[],
     sampler: false,
+    zones: 0,
     latency: |_| 0,
+    plugin: None,
     build: |_| Box::new(Mixer::default()),
 };
 
@@ -42,7 +44,7 @@ struct Mixer {
 }
 
 impl Processor for Mixer {
-    fn process(&mut self, _: &Context, p: &[f32], inputs: &Inputs, out: &mut [Signal]) {
+    fn process(&mut self, _: &Context, p: &[f64], inputs: &Inputs, out: &mut [Signal]) {
         let [main, send] = out else { return };
         let back = inputs.audio(CHANNELS);
         main.l = *back.0;

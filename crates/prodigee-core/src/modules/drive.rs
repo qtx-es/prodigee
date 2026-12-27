@@ -27,7 +27,9 @@ pub static SPEC: Spec = Spec {
     buses: 0,
     presets: PRESETS,
     sampler: false,
+    zones: 0,
     latency: |_| Quad::LATE,
+    plugin: None,
     build: |_| Box::new(Drive { quad: Quad::default(), dry: Dry::new(Quad::LATE), smooth: Default::default(), still: Default::default(), before: Default::default(), after: Default::default(), gain: Ramp::default() }),
 };
 
@@ -53,11 +55,11 @@ struct Drive {
 }
 
 impl Processor for Drive {
-    fn process(&mut self, cx: &Context, p: &[f32], inputs: &Inputs, out: &mut [Signal]) {
+    fn process(&mut self, cx: &Context, p: &[f64], inputs: &Inputs, out: &mut [Signal]) {
         let g = |i: P| p[i as usize];
         let shape = g(P::shape) as usize;
         let (mix, level) = (g(P::mix), db(g(P::level)));
-        let bias = g(P::bias) as f64 * 0.6;
+        let bias = g(P::bias) * 0.6;
         let before = [Biquad::highpass(g(P::tight), 0.707, cx.sr), Biquad::peak(g(P::focus), 0.7, g(P::push), cx.sr)];
         let after = Biquad::lowpass(g(P::tone), 0.6, cx.sr);
         let open = g(P::tone) > 17_900.0;
@@ -69,7 +71,7 @@ impl Processor for Drive {
                 *x = before[1].tick(&mut states[1], y);
             }
         }
-        let gains: [f32; BLOCK] = {
+        let gains: [f64; BLOCK] = {
             let mut ramp = self.gain.to(db(g(P::drive)), BLOCK);
             std::array::from_fn(|_| ramp.next().unwrap_or(1.0))
         };
@@ -95,10 +97,10 @@ impl Processor for Drive {
                     _ => {
                         // the steps of few bits, the fewer the more drive
                         let steps = 2f64.powf(8.0 - gains[i / 4].log2() as f64 * 0.75).max(2.0);
-                        (((*x as f64 + bias / steps) * steps).round() / steps).clamp(-1.0, 1.0)
+                        (((*x + bias / steps) * steps).round() / steps).clamp(-1.0, 1.0)
                     }
                 };
-                *x = self.still[c].tick(y, 0.99985) as f32;
+                *x = self.still[c].tick(y, 0.99985) as f64;
             }
         }
         let y = self.quad.down(&fine);

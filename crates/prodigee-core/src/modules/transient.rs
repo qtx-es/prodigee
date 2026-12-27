@@ -23,7 +23,9 @@ pub static SPEC: Spec = Spec {
     buses: 0,
     presets: PRESETS,
     sampler: false,
+    zones: 0,
     latency: |_| 0,
+    plugin: None,
     build: |_| Box::new(Transient::default()),
 };
 
@@ -38,16 +40,16 @@ const PRESETS: &[Preset] = &[
 struct Transient {
     cut: [BiquadState; 2],
     /// The wave without its holes, and four that follow it at their own pace.
-    peak: f32,
-    fast: f32,
-    lazy: f32,
-    long: f32,
-    short: f32,
-    gain: f32,
+    peak: f64,
+    fast: f64,
+    lazy: f64,
+    long: f64,
+    short: f64,
+    gain: f64,
 }
 
 impl Processor for Transient {
-    fn process(&mut self, cx: &Context, p: &[f32], inputs: &Inputs, out: &mut [Signal]) {
+    fn process(&mut self, cx: &Context, p: &[f64], inputs: &Inputs, out: &mut [Signal]) {
         let g = |i: P| p[i as usize];
         let cut = Biquad::highpass(g(P::focus), 0.707, cx.sr);
         let [fall, quick, slow, short, long, soft] = [0.012, 0.0008, 0.018, 0.045, 0.45, 0.0006].map(|t| pole(t, cx.sr));

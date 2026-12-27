@@ -1,3 +1,4 @@
+#![recursion_limit = "256"]
 //! Claude at the rack. It runs in its own thread; it never touches the project,
 //! but asks the panel to do it with the same operations that a person uses.
 
@@ -212,6 +213,10 @@ async fn run_tool(call: &BetaToolUseBlock, out: &Out) -> BetaToolResultBlockPara
             Ok(input) => match_tone(input, out).await,
             Err(e) => Err(e.to_string()),
         },
+        "plugins" => match call.parse_input::<tools::PluginsInput>() {
+            Ok(input) => Ok(plugins(&input.words)),
+            Err(e) => Err(e.to_string()),
+        },
         "get_rack" => out.snapshot().await.map(|(p, _)| rack(&p)),
         name => Err(format!("there is no tool `{name}`")),
     };
@@ -250,30 +255,92 @@ async fn hear(from_bar: f32, bars: f32, out: &Out) -> Result<String, String> {
     serde_json::to_string(&heard).map_err(|e| e.to_string())
 }
 
+fn points(points: &[prodigee_core::project::Point]) -> String {
+    // a long recording says little point by point
+    let every = points.len().div_ceil(60).max(1);
+    let list: Vec<_> = points.iter().step_by(every).map(|p| format!("{}:{}", p.step, (p.value * 1000.0).round() / 1000.0)).collect();
+    format!("{}{}", list.join(" "), if every > 1 { format!(" (one of each {every} points)") } else { String::new() })
+}
+
+/// Those that have all of these words.
+fn plugins(words: &str) -> String {
+    let says = |s: &catalog::Spec| format!("{} {} {}", s.title, s.about, s.kind).to_lowercase();
+    let words: Vec<String> = words.to_lowercase().split_whitespace().map(str::to_string).collect();
+    let mut all = catalog::plugins();
+    all.retain(|s| words.iter().all(|w| says(s).contains(w)));
+    all.sort_by_key(|s| s.title.to_lowercase());
+    match all[..] {
+        [] => "There are none like that in this computer.".into(),
+        [one] => catalog::describe_these(std::iter::once(one)),
+        _ => {
+            let list: Vec<_> = all.iter().take(300).map(|s| format!("{}: {}. {}, {} parameters", s.kind, s.title, s.about, s.params.len())).collect();
+            format!("{}{}", list.join("\n"), if all.len() > 300 { "\n…and more: say some word" } else { "" })
+        }
+    }
+}
+
 /// The project in few words: parameters only where they are not the default.
 fn rack(project: &Project) -> String {
     use std::fmt::Write;
     let mut out = format!("tempo {}, swing {}, loop {} from step {} to {}, the song ends at step {}\n", project.tempo, project.swing, if project.looping.on { "on" } else { "off" }, project.looping.start, project.looping.end, project.end());
+    if !project.tempos.is_empty() {
+        let _ = writeln!(out, "tempos: {}", points(&project.tempos));
+    }
+    for m in &project.meters {
+        let _ = writeln!(out, "bars of {}/{} from step {}", m.beats, m.unit, m.step);
+    }
+    for m in &project.markers {
+        let _ = writeln!(out, "{:?} starts at step {}", m.name, m.step);
+    }
     for m in &project.modules {
         let _ = write!(out, "{} ({})", m.id, m.kind);
+        if let Some(name) = &m.name {
+            let _ = write!(out, " called {name:?}");
+        }
+        if m.groove != Default::default() {
+            let g = &m.groove;
+            let _ = write!(out, " groove swing {:?} late {} loose {} accent {}", g.swing, g.late, g.loose, g.accent);
+        }
         if let Some(name) = m.preset() {
             let _ = write!(out, " preset {name:?}:");
         }
+        if let Some(to) = &m.route {
+            let _ = write!(out, " goes to {to}");
+        }
+        if let Some(plugin) = &m.plugin {
+            let _ = write!(out, " plugin {:?}", plugin.name);
+        }
         if let Some(take) = &m.sample {
             let _ = write!(out, " sample {take:?}");
+        }
+        for z in &m.zones {
+            let _ = write!(out, " zone {:?} root {} keys {}-{}", z.take, z.root, z.low, z.high);
+            if !z.slices.is_empty() {
+                let _ = write!(out, " in {} slices", z.slices.len());
+            }
         }
         for p in m.spec().params.iter().filter(|p| m.get(p) != p.default) {
             let value = match p.scale {
                 catalog::Scale::Choice(_) => p.show(m.get(p)),
                 _ => format!("{}", (m.get(p) * 1000.0).round() / 1000.0),
             };
-            let _ = write!(out, " {}={value}", p.key);
+            // the keys of a plugin say nothing
+            let _ = if m.plugin.is_some() { write!(out, " {} ({})={value}", p.key, p.label) } else { write!(out, " {}={value}", p.key) };
         }
         out.push('\n');
+        for (key, lane) in &m.lanes {
+            let _ = writeln!(out, "  the song moves {key}: {}", points(lane));
+        }
         for c in &m.clips {
             let _ = write!(out, "  clip {}: start {}, len {}", c.clip, c.start, c.len);
             if let Some(cycle) = c.cycle {
                 let _ = write!(out, ", cycle {cycle}");
+            }
+            if let Some(name) = &c.name {
+                let _ = write!(out, ", called {name:?}");
+            }
+            if c.mute {
+                out.push_str(", muted");
             }
             match &c.content {
                 Content::Notes(notes) => {
@@ -284,10 +351,16 @@ fn rack(project: &Project) -> String {
                 }
                 Content::Audio(s) => {
                     let _ = write!(out, ", recorded sound {}", s.take);
+                    if s.versions.len() > 1 {
+                        let _ = write!(out, " (one of {} versions, which the person chooses)", s.versions.len());
+                    }
                 }
             }
             out.push('\n');
         }
+    }
+    for l in &project.links {
+        let _ = writeln!(out, "{} of {} moves {} of {} from {} to {}", l.param, l.id, l.key, l.to, l.low, l.high);
     }
     for c in &project.cables {
         let _ = writeln!(out, "{} -> {}", c.from, c.to);

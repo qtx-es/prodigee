@@ -22,7 +22,9 @@ pub static SPEC: Spec = Spec {
     buses: 0,
     presets: PRESETS,
     sampler: false,
+    zones: 0,
     latency: |_| Quad::LATE + Limiter::LATE,
+    plugin: None,
     build: |sr| Box::new(Loud { quad: Quad::default(), smooth: Default::default(), limiter: Limiter::default(), gain: Ramp::default(), down: 0.0, loudness: Loudness::new(sr), peaks: Default::default(), most: 0.0, playing: false }),
 };
 
@@ -37,25 +39,25 @@ struct Loud {
     smooth: [Smooth; 2],
     limiter: Limiter,
     gain: Ramp,
-    down: f32,
+    down: f64,
     /// Since the song started to play.
     loudness: Loudness,
     peaks: [TruePeak; 2],
-    most: f32,
+    most: f64,
     playing: bool,
 }
 
 impl Processor for Loud {
-    fn process(&mut self, cx: &Context, p: &[f32], inputs: &Inputs, out: &mut [Signal]) {
+    fn process(&mut self, cx: &Context, p: &[f64], inputs: &Inputs, out: &mut [Signal]) {
         let g = |i: P| p[i as usize];
-        let ceiling = 10f32.powf(g(P::ceiling) / 20.0);
+        let ceiling = 10f64.powf(g(P::ceiling) / 20.0);
         let (fast, slow) = (pole(g(P::release), cx.sr), pole(g(P::release) * 8.0, cx.sr));
         // over this, only so many dB get to the limiter
         let clip = g(P::clip);
-        let room = (ceiling * 10f32.powf((6.0 - clip) / 20.0)) as f64;
+        let room = ceiling * 10f64.powf((6.0 - clip) / 20.0);
         let (l, r) = inputs.audio(0);
         let mut fine = self.quad.up(l, r);
-        let gains: [f32; BLOCK] = {
+        let gains: [f64; BLOCK] = {
             let mut ramp = self.gain.to(db(g(P::gain)), BLOCK);
             std::array::from_fn(|_| ramp.next().unwrap_or(1.0))
         };
@@ -64,7 +66,7 @@ impl Processor for Loud {
                 *x *= gains[i / 4];
                 if clip > 0.05 {
                     // straight up to 3/4, and then a curve that ends flat at 5/4
-                    let z = *x as f64 / room;
+                    let z = *x / room;
                     let curve = |z: f64| {
                         let a = z.abs();
                         if a < 0.75 { z } else if a < 1.25 { (a - (a - 0.75).powi(2)).copysign(z) } else { z.signum() }
@@ -74,13 +76,13 @@ impl Processor for Loud {
                         let bend = |a: f64| 0.5 * a * a - (a - 0.75).powi(3) / 3.0;
                         if a < 0.75 { 0.5 * a * a } else if a < 1.25 { bend(a) } else { bend(1.25) + a - 1.25 }
                     };
-                    *x = (smooth.tick(z, curve, integral) * room) as f32;
+                    *x = smooth.tick(z, curve, integral) * room;
                 }
             }
         }
         let y = self.quad.down(&fine);
         let out = &mut out[0];
-        let mut lowest = 1f32;
+        let mut lowest = 1f64;
         if cx.playing && !self.playing {
             self.loudness.reset();
             self.most = 0.0;
@@ -96,11 +98,11 @@ impl Processor for Loud {
         self.down = -to_db(lowest);
     }
 
-    fn reduction(&self) -> f32 {
+    fn reduction(&self) -> f64 {
         self.down
     }
 
-    fn tell(&self, said: &mut [f32; SAID]) {
+    fn tell(&self, said: &mut [f64; SAID]) {
         let l = &self.loudness;
         said[..4].copy_from_slice(&[l.momentary, l.short, l.whole, to_db(self.most)]);
     }

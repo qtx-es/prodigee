@@ -7,13 +7,13 @@ mod osc;
 mod presets;
 mod tables;
 
-use crate::catalog::{Place, SAMPLE_GROUP, Spec, Track, audio, choice, cv, lin, log};
+use crate::catalog::{Place, SAMPLE_GROUP, Spec, Track, audio, choice, cv, lin, log, notes};
 use crate::dsp::*;
 use crate::engine::{BLOCK, Context, Inputs, NoteEvent, Processor, Signal};
 use filter::{Filter, FilterCoef, TYPES};
 use neural::{MODEL, Model};
 use osc::{COPIES, ENGINES, LOOPS, Osc, Shape, WARPS};
-use std::f32::consts::{PI, TAU};
+use std::f64::consts::{PI, TAU};
 use tables::{NAMES, TABLES, Tables, wrap};
 
 const SHAPES: &[&str] = &["sine", "triangle", "saw", "square", "random", "smooth", "chaos"];
@@ -149,14 +149,16 @@ Warps, with `*_warp_amt`: bend, sync, formant, fm (by the other oscillator, even
 Modulation: 8 slots, each adds from * amount to its target. At 1 it moves a pitch 24 semitones, a cutoff 5 octaves, `decay` and the rates of the LFOs 4 octaves, detune 100 cents, scan 2, and the rest their whole travel. The LFOs are per voice and go from -1 to 1; random changes with each note; key is 0 at middle C and 1 two octaves up. Give movement: a sound with env3 or an LFO on the shape is much more alive. In mono, notes that overlap slide. CV: cv1 and cv2 go to the matrix, pitch_cv moves 1 semitone.",
     color: [44, 78, 104],
     params: PARAMS,
-    inputs: &[cv("cv1"), cv("cv2"), cv("pitch_cv")],
+    inputs: &[cv("cv1"), cv("cv2"), cv("pitch_cv"), notes("notes")],
     outputs: &[audio("out")],
     track: Track::Notes,
     place: Place::Rack,
     buses: 0,
     presets: presets::PRESETS,
     sampler: true,
+    zones: 0,
     latency: |_| 0,
+    plugin: None,
     build: |sr| {
         // made here, and not in the thread of the audio
         let (tables, model) = (&*TABLES, &*MODEL);
@@ -190,12 +192,12 @@ const SLOT: usize = P::m2_from as usize - P::m1_from as usize;
 
 struct Lfo {
     noise: Noise,
-    phase: f32,
-    fade: f32,
+    phase: f64,
+    fade: f64,
     /// The last two draws.
-    random: [f32; 2],
-    lorenz: [f32; 3],
-    value: f32,
+    random: [f64; 2],
+    lorenz: [f64; 3],
+    value: f64,
 }
 
 impl Lfo {
@@ -211,7 +213,7 @@ impl Lfo {
     }
 
     /// `rate` is cycles in this part; `song` is the phase that the song says.
-    fn tick(&mut self, shape: usize, rate: f32, song: Option<f32>, fade: f32) -> f32 {
+    fn tick(&mut self, shape: usize, rate: f64, song: Option<f64>, fade: f64) -> f64 {
         let last = self.phase;
         self.phase = song.unwrap_or(wrap(last + rate));
         if self.phase < last {
@@ -244,9 +246,9 @@ impl Lfo {
 }
 
 struct Voice {
-    pitch: f32,
-    target: f32,
-    vel: f32,
+    pitch: f64,
+    target: f64,
+    vel: f64,
     gate: bool,
     age: u64,
     /// A note that started, for the next part.
@@ -255,18 +257,18 @@ struct Voice {
     envs: [Adsr; 2],
     lfos: [Lfo; 2],
     noise: Noise,
-    random: f32,
-    wander: [f32; 2],
+    random: f64,
+    wander: [f64; 2],
     osc: [Osc; 2],
-    sub: f32,
+    sub: f64,
     /// By filter and by side.
     filters: [[Filter; 2]; 2],
     /// Of A, B, the sub and each side at the end; where they were.
-    gains: [f32; 5],
+    gains: [f64; 5],
 }
 
 impl Voice {
-    fn new(i: u32, sr: f32) -> Self {
+    fn new(i: u32, sr: f64) -> Self {
         let filter = || [Filter::new(sr), Filter::new(sr)];
         Voice {
             pitch: 60.0,
@@ -288,7 +290,7 @@ impl Voice {
         }
     }
 
-    fn start(&mut self, vel: f32, clock: u64) {
+    fn start(&mut self, vel: f64, clock: u64) {
         self.vel = vel;
         self.gate = true;
         self.age = clock;
@@ -314,7 +316,7 @@ struct Prism {
 impl Prism {
     fn note(&mut self, e: &NoteEvent, mono: bool) {
         self.clock += 1;
-        let (pitch, clock) = (e.pitch as f32, self.clock);
+        let (pitch, clock) = (e.pitch as f64, self.clock);
         if mono {
             let v = &mut self.voices[0];
             self.held.retain(|h| *h != e.pitch);
@@ -329,7 +331,7 @@ impl Prism {
                     v.start(e.vel, clock);
                 }
             } else if let Some(&last) = self.held.last() {
-                v.target = last as f32;
+                v.target = last as f64;
             } else {
                 v.gate = false;
             }
@@ -350,22 +352,22 @@ impl Prism {
 
 /// What is the same for all the voices in a block.
 struct Common<'a> {
-    p: &'a [f32],
+    p: &'a [f64],
     cx: &'a Context<'a>,
     /// Of the double rate.
-    sr: f32,
-    cv: [f32; 3],
+    sr: f64,
+    cv: [f64; 3],
     amp: AdsrCoef,
     envs: [AdsrCoef; 2],
-    glide: f32,
+    glide: f64,
 }
 
 impl Voice {
     /// Adds `FINE` samples to `out`.
-    fn part(&mut self, c: &Common, from: usize, (tables, model): (&Tables, &Model), out: [&mut [f32]; 2]) {
+    fn part(&mut self, c: &Common, from: usize, (tables, model): (&Tables, &Model), out: [&mut [f64]; 2]) {
         let g = |i: P| c.p[i as usize];
         let nth = |i: P, step: usize, n: usize| c.p[i as usize + step * n];
-        let seconds = PART as f32 / c.cx.sr;
+        let seconds = PART as f64 / c.cx.sr;
         // the old sound is gone, so nothing clicks if everything starts anew
         let fresh = self.struck && self.amp.level < 1e-3;
         self.pitch += (self.target - self.pitch) * c.glide;
@@ -375,7 +377,7 @@ impl Voice {
         for (i, env) in self.envs.iter_mut().enumerate() {
             sources[1 + i] = env.tick(self.gate, &c.envs[i]);
         }
-        let slots = |sources: &[f32; SOURCES.len()], mods: &mut [f32; TARGETS.len()], rates: bool| {
+        let slots = |sources: &[f64; SOURCES.len()], mods: &mut [f64; TARGETS.len()], rates: bool| {
             for n in 0..SLOTS {
                 let to = nth(P::m1_to, SLOT, n) as usize;
                 if rates == (T::Rate as usize..T::Scan as usize).contains(&to) {
@@ -392,12 +394,12 @@ impl Voice {
             let shape = nth(P::lfo1_shape, LFO, i) as usize;
             let faster = (4.0 * mods[T::Rate as usize + i]).clamp(-8.0, 8.0).exp2();
             let rate = if steps > 0.0 { 1.0 / (steps * c.cx.step_seconds) } else { nth(P::lfo1_rate, LFO, i) * faster };
-            let song = (steps > 0.0 && c.cx.playing).then(|| ((c.cx.from + c.cx.per_sample * from as f64) / steps as f64).fract() as f32);
+            let song = (steps > 0.0 && c.cx.playing).then(|| ((c.cx.from + c.cx.per_sample * from as f64) / steps).fract());
             sources[3 + i] = lfo.tick(shape, (rate * seconds).min(0.5), song, seconds / nth(P::lfo1_fade, LFO, i));
         }
         slots(&sources, &mut mods, false);
         let m = |t: T| mods[t as usize];
-        let unit = |x: f32| x.clamp(0.0, 1.0);
+        let unit = |x: f64| x.clamp(0.0, 1.0);
 
         // the oscillators
         let shapes: [Shape; 2] = std::array::from_fn(|i| {
@@ -432,7 +434,7 @@ impl Voice {
                 n: FINE,
             }
         });
-        let levels: [f32; 2] = std::array::from_fn(|i| unit(nth(P::a_level, OSC, i) + mods[T::Level as usize + i]));
+        let levels: [f64; 2] = std::array::from_fn(|i| unit(nth(P::a_level, OSC, i) + mods[T::Level as usize + i]));
         // one that is not heard only works if the other needs it
         let used = [0, 1].map(|i| levels[i] + self.gains[i] > 1e-5 || matches!(shapes[1 - i].warp, 4 | 7));
         if self.struck {
@@ -470,7 +472,7 @@ impl Voice {
         if fresh {
             self.gains = targets;
         }
-        let steps: [f32; 5] = std::array::from_fn(|i| (targets[i] - self.gains[i]) / FINE as f32);
+        let steps: [f64; 5] = std::array::from_fn(|i| (targets[i] - self.gains[i]) / FINE as f64);
         let sub = shapes[0].dt * 0.5;
         let [left, right] = out;
         for (l, r) in left.iter_mut().zip(right) {
@@ -485,7 +487,7 @@ impl Voice {
                 }
             }
             let [first, second] = &mut self.filters;
-            let mut y: [f32; 2] = std::array::from_fn(|s| {
+            let mut y: [f64; 2] = std::array::from_fn(|s| {
                 let both = x[0][s] + x[1][s];
                 match route {
                     0 => second[s].tick(first[s].tick(both, &coefs[0]), &coefs[1]),
@@ -506,19 +508,19 @@ impl Voice {
 }
 
 impl Processor for Prism {
-    fn process(&mut self, cx: &Context, p: &[f32], inputs: &Inputs, out: &mut [Signal]) {
+    fn process(&mut self, cx: &Context, p: &[f64], inputs: &Inputs, out: &mut [Signal]) {
         let g = |i: P| p[i as usize];
         let mono = g(P::mode) > 0.5;
-        let env = |n: usize, sr: f32| {
+        let env = |n: usize, sr: f64| {
             let q = |k: P| p[k as usize + ENV * n];
             AdsrCoef::new(q(P::e1_attack), q(P::e1_decay), q(P::e1_sustain), q(P::e1_release), sr)
         };
-        let slow = cx.sr / PART as f32;
+        let slow = cx.sr / PART as f64;
         let common = Common {
             p,
             cx,
             sr: cx.sr * 2.0,
-            cv: [inputs.cv(0), inputs.cv(1), inputs.cv(2)],
+            cv: [inputs.cv(0), inputs.cv(1), inputs.cv(2) + cx.bend],
             amp: env(0, cx.sr * 2.0),
             envs: [env(1, slow), env(2, slow)],
             glide: if g(P::glide) <= 0.0011 { 1.0 } else { pole(g(P::glide) / 3.0, slow) },
@@ -553,31 +555,31 @@ const TAPS: usize = 63;
 /// what would come back over it.
 struct Halver {
     /// One of each two taps; the others are zero, except for the one in the middle.
-    taps: [f32; TAPS / 2 + 1],
+    taps: [f64; TAPS / 2 + 1],
     /// The end of the block before, and this one.
-    past: [f32; TAPS - 1 + BLOCK * 2],
+    past: [f64; TAPS - 1 + BLOCK * 2],
 }
 
 impl Halver {
     fn new() -> Self {
         // the window of Kaiser with beta 7.9
-        let bessel = |x: f32| (1..20).fold((1.0, 1.0), |(sum, term): (f32, f32), k| { let term = term * (x / 2.0 / k as f32).powi(2); (sum + term, term) }).0;
-        let middle = (TAPS / 2) as f32;
-        let mut taps: [f32; TAPS / 2 + 1] = std::array::from_fn(|i| {
-            let x = 2.0 * i as f32 - middle;
+        let bessel = |x: f64| (1..20).fold((1.0, 1.0), |(sum, term): (f64, f64), k| { let term = term * (x / 2.0 / k as f64).powi(2); (sum + term, term) }).0;
+        let middle = (TAPS / 2) as f64;
+        let mut taps: [f64; TAPS / 2 + 1] = std::array::from_fn(|i| {
+            let x = 2.0 * i as f64 - middle;
             (PI * x / 2.0).sin() / (PI * x) * bessel(7.9 * (1.0 - (x / (middle + 1.0)).powi(2)).sqrt()) / bessel(7.9)
         });
-        let sum: f32 = taps.iter().sum();
+        let sum: f64 = taps.iter().sum();
         taps.iter_mut().for_each(|t| *t *= 0.5 / sum);
         Halver { taps, past: [0.0; TAPS - 1 + BLOCK * 2] }
     }
 
-    fn run(&mut self, x: &[f32; BLOCK * 2], y: &mut [f32; BLOCK]) {
+    fn run(&mut self, x: &[f64; BLOCK * 2], y: &mut [f64; BLOCK]) {
         self.past.copy_within(BLOCK * 2.., 0);
         self.past[TAPS - 1..].copy_from_slice(x);
         for (i, y) in y.iter_mut().enumerate() {
             let past = &self.past[i * 2 + 1..][..TAPS];
-            let sides: f32 = self.taps.iter().zip(past.iter().step_by(2)).map(|(t, x)| t * x).sum();
+            let sides: f64 = self.taps.iter().zip(past.iter().step_by(2)).map(|(t, x)| t * x).sum();
             *y = sides + 0.5 * past[TAPS / 2];
         }
     }

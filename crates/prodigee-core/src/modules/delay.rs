@@ -27,7 +27,9 @@ pub static SPEC: Spec = Spec {
     buses: 0,
     presets: PRESETS,
     sampler: false,
+    zones: 0,
     latency: |_| 0,
+    plugin: None,
     build: |sr| Box::new(Echo { lines: [(); 2].map(|_| Delay::new((sr * 8.2) as usize)), low: [0.0; 2], high: [0.0; 2], length: 0.0, turn: 0.0, loud: 0.0, ducked: 0.0 }),
 };
 
@@ -41,29 +43,29 @@ const PRESETS: &[Preset] = &[
 
 struct Echo {
     lines: [Delay; 2],
-    low: [f32; 2],
-    high: [f32; 2],
-    length: f32,
-    turn: f32,
-    loud: f32,
-    ducked: f32,
+    low: [f64; 2],
+    high: [f64; 2],
+    length: f64,
+    turn: f64,
+    loud: f64,
+    ducked: f64,
 }
 
 impl Processor for Echo {
-    fn process(&mut self, cx: &Context, p: &[f32], inputs: &Inputs, out: &mut [Signal]) {
+    fn process(&mut self, cx: &Context, p: &[f64], inputs: &Inputs, out: &mut [Signal]) {
         let steps = [1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 4.0 / 3.0, 8.0 / 3.0, 12.0, 16.0][p[P::time as usize] as usize];
         let target = steps * cx.step_seconds * cx.sr;
         if self.length == 0.0 {
             self.length = target;
         }
         let glide = pole(0.08, cx.sr);
-        let tone = pole(1.0 / (std::f32::consts::TAU * p[P::tone as usize]), cx.sr);
+        let tone = pole(1.0 / (std::f64::consts::TAU * p[P::tone as usize]), cx.sr);
         let (feedback, mix) = (p[P::feedback as usize], p[P::mix as usize]);
         let cross = p[P::mode as usize] > 0.5;
-        let cut = if p[P::low_cut as usize] > 10.5 { pole(1.0 / (std::f32::consts::TAU * p[P::low_cut as usize]), cx.sr) } else { 0.0 };
+        let cut = if p[P::low_cut as usize] > 10.5 { pole(1.0 / (std::f64::consts::TAU * p[P::low_cut as usize]), cx.sr) } else { 0.0 };
         // the more of it, the sooner it rounds
         let dirt = p[P::dirt as usize] * 3.0;
-        let soil = |x: f32| if dirt > 0.01 { (x * dirt).tanh() / dirt } else { x };
+        let soil = |x: f64| if dirt > 0.01 { (x * dirt).tanh() / dirt } else { x };
         let far = p[P::moving as usize].powi(2) * 0.0025 * cx.sr;
         let duck = p[P::duck as usize];
         let (up, down) = (pole(0.005, cx.sr), pole(0.3, cx.sr));
@@ -72,7 +74,7 @@ impl Processor for Echo {
         for i in 0..BLOCK {
             self.length += (target - self.length) * glide;
             self.turn = (self.turn + 0.7 / cx.sr).fract();
-            let wave = |t: f32| (t * std::f32::consts::TAU).sin();
+            let wave = |t: f64| (t * std::f64::consts::TAU).sin();
             let moved = (wave(self.turn) + 0.35 * wave(self.turn * 7.0)) * far;
             let wet = [0, 1].map(|c| self.lines[c].read_smooth((self.length + if c == 0 { moved } else { -moved }).max(1.0)));
             for ((low, high), wet) in self.low.iter_mut().zip(&mut self.high).zip(wet) {

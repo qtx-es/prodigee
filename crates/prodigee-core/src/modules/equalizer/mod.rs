@@ -65,12 +65,12 @@ const POLARITY: usize = OUTPUT + 4;
 const BALANCE: usize = OUTPUT + 5;
 const LEVEL: usize = OUTPUT + 6;
 
-fn active(p: &[f32]) -> bool {
+fn active(p: &[f64]) -> bool {
     p[0] == 1.0
 }
 
 /// Its gain, with the knob that makes all the curve more or less.
-fn gain_of(p: &[f32], scale: f32) -> f32 {
+fn gain_of(p: &[f64], scale: f64) -> f64 {
     (p[3] * scale).clamp(-36.0, 36.0)
 }
 
@@ -87,7 +87,9 @@ pub static SPEC: Spec = Spec {
     buses: 0,
     presets: PRESETS,
     sampler: false,
+    zones: 0,
     latency: |p| line::late(p[PHASE] as usize) + if p[..OUTPUT].as_chunks::<EACH>().0.iter().any(|p| is_spectral(p)) { spectral::LATE } else { 0 } + if p[CHARACTER] > 0.5 { Quad::LATE } else { 0 },
+    plugin: None,
     build: |_| Box::new(Equalizer {
         bands: Default::default(),
         line: Line::new(),
@@ -155,7 +157,7 @@ const PRESETS: &[Preset] = &[
 
 /// Decibels at a frequency, for drawing it: of one band, or of all of them.
 /// `values` are the parameters in the order of the catalog.
-pub fn response(values: &[f32], band: Option<usize>, freqs: &[f32]) -> Vec<f32> {
+pub fn response(values: &[f64], band: Option<usize>, freqs: &[f64]) -> Vec<f64> {
     let mut out = vec![if band.is_none() { values[LEVEL] } else { 0.0 }; freqs.len()];
     for (n, p) in values[..OUTPUT].as_chunks::<EACH>().0.iter().enumerate() {
         // one that is bypassed can be drawn alone
@@ -164,7 +166,7 @@ pub fn response(values: &[f32], band: Option<usize>, freqs: &[f32]) -> Vec<f32> 
         }
         let filters = sections(p, gain_of(p, values[SCALE]));
         for (y, freq) in out.iter_mut().zip(freqs) {
-            *y += to_db(filters.at(*freq as f64).size() as f32);
+            *y += to_db(filters.at(*freq).size());
         }
     }
     out
@@ -180,24 +182,24 @@ struct Band {
     filters: [Biquad; MOST],
     count: usize,
     /// What the filters were made with.
-    made: [f32; 5],
+    made: [f64; 5],
     ear: [BiquadState; 2],
-    loud: f32,
+    loud: f64,
     /// How loud it usually is, in dB.
-    usual: f32,
+    usual: f64,
     /// Decibels that the dynamic part adds.
-    moved: f32,
+    moved: f64,
     awake: bool,
 }
 
 impl Default for Band {
     fn default() -> Self {
-        Band { states: Default::default(), filters: [Biquad::default(); MOST], count: 0, made: [f32::NAN; 5], ear: Default::default(), loud: 0.0, usual: -90.0, moved: 0.0, awake: false }
+        Band { states: Default::default(), filters: [Biquad::default(); MOST], count: 0, made: [f64::NAN; 5], ear: Default::default(), loud: 0.0, usual: -90.0, moved: 0.0, awake: false }
     }
 }
 
 impl Band {
-    fn design(&mut self, p: &[f32], gain: f32, sr: f32) {
+    fn design(&mut self, p: &[f64], gain: f64, sr: f64) {
         let now = [p[1], p[2], p[4], p[8], gain];
         if now == self.made {
             return;
@@ -218,22 +220,22 @@ struct Equalizer {
     started: bool,
     spectral: Spectral,
     spectral_on: bool,
-    spectral_moves: [f32; BANDS],
+    spectral_moves: [f64; BANDS],
     quad: Quad,
     curves: [(Smooth, Still); 2],
     /// The band that is heard alone, from 1.
     listening: usize,
     ear: [[BiquadState; 2]; 2],
-    level: [f32; 2],
+    level: [f64; 2],
     /// The parameters for which the automatic gain was found, and the gain.
-    louder: (Vec<f32>, f32),
+    louder: (Vec<f64>, f64),
 }
 
 /// How often the dynamic bands change.
 const PART: usize = 16;
 
 /// What a band hears: where it acts.
-fn ear(p: &[f32], sr: f32) -> Biquad {
+fn ear(p: &[f64], sr: f64) -> Biquad {
     let (kind, freq, q) = (p[1] as usize, p[2], p[4]);
     match kind {
         band::LOW_SHELF | band::LOW_CUT => Biquad::lowpass(freq, 0.707, sr),
@@ -243,7 +245,7 @@ fn ear(p: &[f32], sr: f32) -> Biquad {
 }
 
 /// To the middle and the sides, if the band works there. Back with `false`.
-fn sides(x: &mut [[f32; BLOCK]; 2], side: usize, there: bool) {
+fn sides(x: &mut [[f64; BLOCK]; 2], side: usize, there: bool) {
     if side != 1 && side != 2 {
         return;
     }
@@ -264,7 +266,7 @@ fn which(side: usize) -> std::ops::Range<usize> {
 
 impl Processor for Equalizer {
     #[allow(clippy::needless_range_loop)]
-    fn process(&mut self, cx: &Context, p: &[f32], inputs: &Inputs, out: &mut [Signal]) {
+    fn process(&mut self, cx: &Context, p: &[f64], inputs: &Inputs, out: &mut [Signal]) {
         let (l, r) = inputs.audio(0);
         let mut x = [*l, *r];
         let key = inputs.get(1).map(|s| [s.l, s.r]);
@@ -309,7 +311,7 @@ impl Processor for Equalizer {
                 let ear = ear(p, cx.sr);
                 // the lower it listens, the slower it can be
                 let (up, down) = (pole((0.004 + 0.5 / freq) * p[9], cx.sr), pole((0.09 + 2.0 / freq) * p[10], cx.sr));
-                let usual = pole(2.5, cx.sr / BLOCK as f32);
+                let usual = pole(2.5, cx.sr / BLOCK as f64);
                 // with nothing connected there, it hears silence
                 let mut other = (p[11] > 0.5).then(|| key.unwrap_or([[0.0; BLOCK]; 2]));
                 if let Some(other) = &mut other {
@@ -318,7 +320,7 @@ impl Processor for Equalizer {
                 for from in (0..BLOCK).step_by(PART) {
                     let heard = other.as_ref().unwrap_or(&x);
                     for i in from..from + PART {
-                        let level = which(side).map(|c| ear.tick(&mut band.ear[c], heard[c][i]).abs()).fold(0.0, f32::max);
+                        let level = which(side).map(|c| ear.tick(&mut band.ear[c], heard[c][i]).abs()).fold(0.0, f64::max);
                         band.loud += (level - band.loud) * if level > band.loud { up } else { down };
                     }
                     let level = to_db(band.loud);
@@ -364,7 +366,7 @@ impl Processor for Equalizer {
             let mut fine = self.quad.up(&x[0], &x[1]);
             for (x, (smooth, still)) in fine.iter_mut().zip(&mut self.curves) {
                 for x in x {
-                    let z = *x as f64;
+                    let z = *x;
                     let y = if character == 1 {
                         // iron: both halves the same, late and soft
                         smooth.tick(z * 0.6, |z| z / (1.0 + z * z).sqrt(), |z| (1.0 + z * z).sqrt()) / 0.6
@@ -375,7 +377,7 @@ impl Processor for Equalizer {
                         let ln_cosh = |x: f64| x.abs() + (-2.0 * x.abs()).exp().ln_1p() - std::f64::consts::LN_2;
                         (smooth.tick(z + AT, f64::tanh, ln_cosh) - AT.tanh()) / slope
                     };
-                    *x = still.tick(y, 0.9999) as f32;
+                    *x = still.tick(y, 0.9999);
                 }
             }
             x = self.quad.down(&fine);
@@ -406,16 +408,16 @@ impl Processor for Equalizer {
         let from = if self.level == [0.0; 2] { level } else { self.level };
         self.level = level;
         for i in 0..BLOCK {
-            let at = |c: usize| x[c][i] * (from[c] + (level[c] - from[c]) * (i + 1) as f32 / BLOCK as f32);
+            let at = |c: usize| x[c][i] * (from[c] + (level[c] - from[c]) * (i + 1) as f64 / BLOCK as f64);
             (out[0].l[i], out[0].r[i]) = (at(0), at(1));
         }
     }
 
-    fn reduction(&self) -> f32 {
-        self.bands.iter().map(|b| -b.moved).chain(self.spectral_moves.map(|x| -x)).fold(0.0, f32::max)
+    fn reduction(&self) -> f64 {
+        self.bands.iter().map(|b| -b.moved).chain(self.spectral_moves.map(|x| -x)).fold(0.0, f64::max)
     }
 
-    fn tell(&self, said: &mut [f32; SAID]) {
+    fn tell(&self, said: &mut [f64; SAID]) {
         for ((s, b), spectral) in said.iter_mut().zip(&self.bands).zip(self.spectral_moves) {
             *s = b.moved + spectral;
         }
@@ -428,20 +430,20 @@ impl Processor for Equalizer {
 
 /// Decibels that the curve adds to a sound like music: as much in each octave,
 /// and less at the ends, where it is heard less.
-fn louder(p: &[f32]) -> f32 {
+fn louder(p: &[f64]) -> f64 {
     const AT: usize = 20;
-    let mut power = [1f32; AT];
+    let mut power = [1f64; AT];
     let freq = |i: usize| 50.0 * 300f64.powf(i as f64 / (AT - 1) as f64);
     for band in p[..OUTPUT].as_chunks::<EACH>().0.iter().filter(|p| active(*p)) {
         let filters = sections(band, gain_of(band, p[SCALE]));
         // one of the two halves of the sound
         let part = if band[5] > 0.5 { 0.5 } else { 1.0 };
         for (i, power) in power.iter_mut().enumerate() {
-            let gain = filters.at(freq(i)).size() as f32;
+            let gain = filters.at(freq(i)).size();
             *power *= 1.0 + (gain * gain - 1.0) * part;
         }
     }
     let weight = |i: usize| if (2..AT - 2).contains(&i) { 1.0 } else { 0.5 };
-    let sum: f32 = power.iter().enumerate().map(|(i, x)| x * weight(i)).sum();
-    10.0 * (sum / (AT as f32 - 2.0)).max(1e-3).log10()
+    let sum: f64 = power.iter().enumerate().map(|(i, x)| x * weight(i)).sum();
+    10.0 * (sum / (AT as f64 - 2.0)).max(1e-3).log10()
 }

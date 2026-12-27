@@ -8,27 +8,28 @@ use serde::Serialize;
 use std::collections::BTreeMap;
 
 pub struct Render {
-    pub sr: f32,
+    pub sr: f64,
     /// The most that the limiter of the master turned down.
-    pub limiter_db: f32,
+    pub limiter_db: f64,
     /// Left and right of each module that gives sound; `out` is the whole song.
-    pub tracks: BTreeMap<String, [Vec<f32>; 2]>,
+    pub tracks: BTreeMap<String, [Vec<f64>; 2]>,
 }
 
 /// `from` and `steps` say which part of the song, and `tail` how many seconds
 /// more after it. `only`: keep the sound of these modules; empty, of all.
-pub fn render(project: &Project, takes: &Takes, sr: f32, from: f32, steps: f32, tail: f32, only: &[&str]) -> Render {
+pub fn render(project: &Project, takes: &Takes, sr: f64, from: f32, steps: f32, tail: f32, only: &[&str]) -> Render {
     let mut engine = Engine::new(Box::new(Plan::new(project, takes, sr, |_| Default::default())), sr);
     engine.handle(Message::Loop(Loop::default()));
     engine.handle(Message::Seek(from as f64));
     engine.handle(Message::Play);
-    let song = steps as f64 * 15.0 / project.tempo as f64 * sr as f64;
+    let time = project.time();
+    let song = (time.seconds((from + steps) as f64) - time.seconds(from as f64)) * sr;
     let blocks = |samples: f64| (samples / BLOCK as f64).ceil() as usize;
-    let mut tracks = BTreeMap::<String, [Vec<f32>; 2]>::new();
-    let mut limiting = 1f32;
-    let wanted = (blocks(song) + blocks((tail * sr) as f64)) * BLOCK;
+    let mut tracks = BTreeMap::<String, [Vec<f64>; 2]>::new();
+    let mut limiting = 1f64;
+    let wanted = (blocks(song) + blocks(tail as f64 * sr)) * BLOCK;
     let latency = engine.latency();
-    for (n, playing) in [(blocks(song), true), (blocks((tail * sr) as f64) + latency.div_ceil(BLOCK), false)] {
+    for (n, playing) in [(blocks(song), true), (blocks(tail as f64 * sr) + latency.div_ceil(BLOCK), false)] {
         if !playing {
             engine.handle(Message::Stop);
         }
@@ -60,17 +61,17 @@ pub fn render(project: &Project, takes: &Takes, sr: f32, from: f32, steps: f32, 
 
 #[derive(Serialize, Debug, Clone)]
 pub struct Report {
-    pub peak_db: f32,
-    pub loudness_lufs: f32,
+    pub peak_db: f64,
+    pub loudness_lufs: f64,
     /// Peak minus RMS: high is punchy, low is squashed.
-    pub crest_db: f32,
+    pub crest_db: f64,
     /// 1 is mono, 0 is wide, negative loses sound when it is added to mono.
-    pub correlation: f32,
+    pub correlation: f64,
     /// Level of each band compared with the whole, in dB.
-    pub bands_db: BTreeMap<&'static str, f32>,
+    pub bands_db: BTreeMap<&'static str, f64>,
 }
 
-const BANDS: [(&str, f32, f32); 6] = [
+const BANDS: [(&str, f64, f64); 6] = [
     ("1 sub 20-60", 20.0, 60.0),
     ("2 bass 60-200", 60.0, 200.0),
     ("3 low mid 200-600", 200.0, 600.0),
@@ -79,18 +80,18 @@ const BANDS: [(&str, f32, f32); 6] = [
     ("6 high 6k-20k", 6000.0, 20000.0),
 ];
 
-fn round(x: f32) -> f32 {
+fn round(x: f64) -> f64 {
     (x * 10.0).round() / 10.0
 }
 
-pub fn measure(track: &[Vec<f32>; 2], sr: f32) -> Report {
+pub fn measure(track: &[Vec<f64>; 2], sr: f64) -> Report {
     let [l, r] = track;
-    let peak = l.iter().chain(r).fold(0f32, |m, x| m.max(x.abs()));
-    let power = |x: &[f32]| x.iter().map(|x| (x * x) as f64).sum::<f64>();
+    let peak = l.iter().chain(r).fold(0f64, |m, x| m.max(x.abs()));
+    let power = |x: &[f64]| x.iter().map(|x| x * x).sum::<f64>();
     let (pl, pr) = (power(l), power(r));
-    let rms = ((pl + pr) / (2 * l.len()).max(1) as f64).sqrt() as f32;
-    let cross: f64 = l.iter().zip(r).map(|(a, b)| (a * b) as f64).sum();
-    let correlation = if pl * pr > 0.0 { (cross / (pl * pr).sqrt()) as f32 } else { 1.0 };
+    let rms = ((pl + pr) / (2 * l.len()).max(1) as f64).sqrt();
+    let cross: f64 = l.iter().zip(r).map(|(a, b)| a * b).sum();
+    let correlation = if pl * pr > 0.0 { cross / (pl * pr).sqrt() } else { 1.0 };
     Report {
         peak_db: round(to_db(peak)),
         loudness_lufs: round(loudness(track, sr)),
@@ -100,37 +101,79 @@ pub fn measure(track: &[Vec<f32>; 2], sr: f32) -> Report {
     }
 }
 
-/// Integrated loudness as in ITU BS.1770, with its two gates.
-fn loudness(track: &[Vec<f32>; 2], sr: f32) -> f32 {
-    let (shelf, cut) = (Biquad::shelf(-1.0, 1500.0, 4.0, sr), Biquad::highpass(38.0, 0.5, sr));
-    let weighted = track.each_ref().map(|x| {
-        let (mut a, mut b) = (BiquadState::default(), BiquadState::default());
-        x.iter().map(|&x| cut.tick(&mut b, shelf.tick(&mut a, x))).collect::<Vec<_>>()
-    });
-    let (window, hop) = ((0.4 * sr) as usize, (0.1 * sr) as usize);
-    let mean = |x: &[f64]| x.iter().sum::<f64>() / x.len().max(1) as f64;
-    let lufs = |power: f64| (-0.691 + 10.0 * power.max(1e-12).log10()) as f32;
-    let powers: Vec<f64> = (0..track[0].len().saturating_sub(window - 1))
-        .step_by(hop)
-        .map(|i| weighted.iter().map(|x| x[i..i + window].iter().map(|x| (x * x) as f64).sum::<f64>() / window as f64).sum())
-        .filter(|&p| lufs(p) > -70.0)
-        .collect();
-    let gate = lufs(mean(&powers)) - 10.0;
-    let loud: Vec<f64> = powers.into_iter().filter(|&p| lufs(p) > gate).collect();
-    lufs(mean(&loud)).max(-70.0)
+fn loudness([l, r]: &[Vec<f64>; 2], sr: f64) -> f64 {
+    let mut meter = Loudness::new(sr, &[1.0, 1.0]);
+    l.iter().zip(r).for_each(|(l, r)| meter.push(&[*l, *r]));
+    meter.value()
 }
 
-fn bands(track: &[Vec<f32>; 2], sr: f32) -> BTreeMap<&'static str, f32> {
+/// Integrated loudness as in ITU BS.1770, with its two gates, of any number of
+/// channels and as they come.
+pub struct Loudness {
+    shelf: Biquad,
+    cut: Biquad,
+    /// How much each channel counts, and its filters.
+    channels: Vec<(f64, BiquadState, BiquadState)>,
+    /// Samples of a tenth of a second, those that it has and their power.
+    hop: usize,
+    n: usize,
+    sum: f64,
+    /// The power of the last four tenths.
+    last: [f64; 4],
+    count: usize,
+    powers: Vec<f64>,
+}
+
+impl Loudness {
+    pub fn new(sr: f64, weights: &[f64]) -> Self {
+        Loudness {
+            shelf: Biquad::shelf(-1.0, 1500.0, 4.0, sr),
+            cut: Biquad::highpass(38.0, 0.5, sr),
+            channels: weights.iter().map(|w| (*w, BiquadState::default(), BiquadState::default())).collect(),
+            hop: (0.1 * sr) as usize,
+            n: 0,
+            sum: 0.0,
+            last: [0.0; 4],
+            count: 0,
+            powers: Vec::new(),
+        }
+    }
+
+    pub fn push(&mut self, frame: &[f64]) {
+        for ((weight, a, b), x) in self.channels.iter_mut().zip(frame).filter(|c| c.0.0 > 0.0) {
+            self.sum += *weight * self.cut.tick(b, self.shelf.tick(a, *x)).powi(2);
+        }
+        self.n += 1;
+        if self.n == self.hop {
+            self.last[self.count % 4] = self.sum / self.hop as f64;
+            (self.n, self.sum, self.count) = (0, 0.0, self.count + 1);
+            if self.count >= 4 {
+                self.powers.push(self.last.iter().sum::<f64>() / 4.0);
+            }
+        }
+    }
+
+    pub fn value(&self) -> f64 {
+        let lufs = |power: f64| -0.691 + 10.0 * power.max(1e-12).log10();
+        let mean = |over: f64| {
+            let (n, sum) = self.powers.iter().filter(|&&p| lufs(p) > over).fold((0, 0.0), |(n, s), p| (n + 1, s + p));
+            sum / n.max(1) as f64
+        };
+        lufs(mean((lufs(mean(-70.0)) - 10.0).max(-70.0))).max(-70.0)
+    }
+}
+
+fn bands(track: &[Vec<f64>; 2], sr: f64) -> BTreeMap<&'static str, f64> {
     const N: usize = 4096;
     let mut power = [0f64; BANDS.len()];
     for x in track {
         for part in x.as_chunks::<N>().0 {
-            let hann = |i: usize| 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / N as f32).cos();
-            let mut re: Vec<f32> = part.iter().enumerate().map(|(i, x)| x * hann(i)).collect();
+            let hann = |i: usize| 0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / N as f64).cos();
+            let mut re: Vec<f64> = part.iter().enumerate().map(|(i, x)| x * hann(i)).collect();
             let mut im = vec![0.0; N];
             fft(&mut re, &mut im);
             for i in 1..N / 2 {
-                let freq = i as f32 * sr / N as f32;
+                let freq = i as f64 * sr / N as f64;
                 if let Some(band) = BANDS.iter().position(|b| (b.1..b.2).contains(&freq)) {
                     power[band] += (re[i] * re[i] + im[i] * im[i]) as f64;
                 }
@@ -138,7 +181,7 @@ fn bands(track: &[Vec<f32>; 2], sr: f32) -> BTreeMap<&'static str, f32> {
         }
     }
     let all = power.iter().sum::<f64>();
-    let level = |p: f64| if all > 0.0 { round((10.0 * (p / all).max(1e-9).log10()) as f32) } else { -90.0 };
+    let level = |p: f64| if all > 0.0 { round(10.0 * (p / all).max(1e-9).log10()) } else { -90.0 };
     BANDS.iter().zip(power).map(|(b, p)| (b.0, level(p))).collect()
 }
 
@@ -147,7 +190,7 @@ pub struct Listening {
     pub from_bar: f32,
     pub bars: f32,
     /// How much the limiter of the master had to turn down the loudest peak.
-    pub limiter_db: f32,
+    pub limiter_db: f64,
     pub mix: Report,
     /// What each module gives: the instruments before the desk, and the
     /// channels after their fader. Those that are silent are not here.
@@ -161,7 +204,7 @@ pub fn listen(project: &Project, takes: &Takes, from_bar: f32, bars: f32) -> Lis
     let sr = 48000.0;
     let mut render = render(project, takes, sr, (from_bar - 1.0) * 16.0, bars * 16.0, 0.0, &[]);
     let mix = render.tracks.remove(OUT).expect("every project has an output");
-    let sounding = |id: &str, t: &[Vec<f32>; 2]| project.module(id).is_some_and(|m| m.kind != "lfo") && t.iter().flatten().any(|x| x.abs() > 1e-4);
+    let sounding = |id: &str, t: &[Vec<f64>; 2]| project.module(id).is_some_and(|m| m.kind != "lfo") && t.iter().flatten().any(|x| x.abs() > 1e-4);
     render.tracks.retain(|id, t| sounding(id, t));
     Listening {
         from_bar,

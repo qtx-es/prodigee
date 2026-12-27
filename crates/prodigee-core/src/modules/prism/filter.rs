@@ -2,7 +2,7 @@
 
 use super::osc::tanh;
 use crate::dsp::{Delay, Svf, SvfCoef};
-use std::f32::consts::PI;
+use std::f64::consts::PI;
 
 pub const TYPES: &[&str] = &["off", "ladder", "lp24", "lp12", "bp", "hp", "notch", "comb", "disperse"];
 
@@ -10,19 +10,19 @@ pub struct FilterCoef {
     kind: usize,
     svf: SvfCoef,
     flat: SvfCoef,
-    q: f32,
+    q: f64,
     /// Of the ladder: gain of a stage, and of the four with the feedback.
-    g: f32,
-    k: f32,
-    delay: f32,
-    drive: f32,
+    g: f64,
+    k: f64,
+    delay: f64,
+    drive: f64,
 }
 
 impl FilterCoef {
-    pub fn new(kind: usize, cutoff: f32, reso: f32, drive: f32, sr: f32) -> Self {
+    pub fn new(kind: usize, cutoff: f64, reso: f64, drive: f64, sr: f64) -> Self {
         let cutoff = cutoff.clamp(20.0, 20000.0);
         let reso = reso.clamp(0.0, 1.0);
-        let q = if kind == 8 { 0.5 + 3.5 * reso } else { 0.6 * 40f32.powf(reso) };
+        let q = if kind == 8 { 0.5 + 3.5 * reso } else { 0.6 * 40f64.powf(reso) };
         let g = (PI * cutoff / sr).tan();
         FilterCoef { kind, svf: SvfCoef::new(cutoff, q, sr), flat: SvfCoef::new(cutoff, 0.6, sr), q, g: g / (1.0 + g), k: 4.15 * reso, delay: sr / cutoff - 1.0, drive }
     }
@@ -30,13 +30,13 @@ impl FilterCoef {
 
 pub struct Filter {
     svf: [Svf; 6],
-    stages: [f32; 4],
+    stages: [f64; 4],
     comb: Delay,
-    damp: f32,
+    damp: f64,
 }
 
 impl Filter {
-    pub fn new(sr: f32) -> Self {
+    pub fn new(sr: f64) -> Self {
         Filter { svf: Default::default(), stages: [0.0; 4], comb: Delay::new((sr / 20.0) as usize), damp: 0.0 }
     }
 
@@ -49,7 +49,7 @@ impl Filter {
         self.damp = 0.0;
     }
 
-    pub fn tick(&mut self, x: f32, c: &FilterCoef) -> f32 {
+    pub fn tick(&mut self, x: f64, c: &FilterCoef) -> f64 {
         if c.kind == 0 {
             return x;
         }

@@ -2,15 +2,20 @@
 //! handles to change it there. Each one draws over its own module.
 
 mod bands;
+mod draw;
 mod equalizer;
 mod level;
+mod players;
+mod plugin;
+pub mod samples;
 mod shape;
+
+pub use equalizer::keys;
 
 use crate::rack::Action;
 use crate::widgets::*;
 use eframe::egui::*;
 use prodigee_core::catalog::Spec;
-use prodigee_core::dsp::fft;
 use prodigee_core::engine::SEEN;
 use prodigee_core::live::Controller;
 use prodigee_core::ops::Op;
@@ -21,9 +26,13 @@ use prodigee_core::take::Takes;
 pub fn height(spec: &Spec) -> f32 {
     match spec.kind {
         "equalizer" => equalizer::TALL,
+        "knobs" => 34.0,
+        _ if spec.plugin.is_some() => 34.0,
         "comp" | "limiter" | "gate" | "deesser" => 136.0,
         "multiband" | "heat" => 176.0,
         "filter" | "reverb" => 146.0,
+        "sampler" | "slicer" | "pads" | "curve" => samples::height(spec.kind) + 6.0,
+        kind if spec.player() => players::height(kind) + 6.0,
         _ => 0.0,
     }
 }
@@ -33,10 +42,29 @@ pub fn whole(spec: &Spec) -> bool {
     spec.kind == "equalizer"
 }
 
+/// The part of a module that is chosen in its screen: a pad, or a sample.
+pub fn page(ui: &Ui, id: &str) -> usize {
+    ui.data(|d| d.get_temp(Id::unique(("page", id)))).unwrap_or(0)
+}
+
+/// This group of knobs is already in the screen, or belongs to another page.
+pub fn drawn(spec: &Spec, group: &str, page: usize) -> bool {
+    if spec.kind == "pads" {
+        return group.strip_prefix("Pad ").is_some_and(|n| n != (page + 1).to_string());
+    }
+    if spec.kind == "curve" {
+        return group.starts_with("Curve");
+    }
+    spec.kind == "lanes" && ["Move", "Velocity", "Length", "Chance"].contains(&group) || spec.kind == "arp" && group.starts_with("Step ") || spec.kind == "chords" && group == "Custom scale"
+}
+
 pub fn show(ui: &mut Ui, rect: Rect, module: &Module, project: &Project, takes: &Takes, controller: &Controller, actions: &mut Vec<Action>) {
     let values: Vec<f32> = module.spec().params.iter().map(|p| module.get(p)).collect();
-    let mut s = Screen { ui, rect, id: &module.id, module, values, controller, actions };
+    let page = page(ui, &module.id);
+    let mut s = Screen { ui, rect, id: &module.id, module, values, controller, actions, page };
     match module.kind.as_str() {
+        "knobs" => {}
+        _ if module.spec().plugin.is_some() => plugin::show(&mut s),
         "equalizer" => equalizer::show(&mut s, project, takes),
         "comp" => level::comp(&mut s),
         "limiter" => level::limiter(&mut s),
@@ -45,6 +73,8 @@ pub fn show(ui: &mut Ui, rect: Rect, module: &Module, project: &Project, takes: 
         "multiband" => bands::multiband(&mut s),
         "heat" => bands::heat(&mut s),
         "filter" => shape::filter(&mut s),
+        "sampler" | "slicer" | "pads" | "curve" => samples::show(&mut s, takes),
+        _ if module.spec().player() => players::show(&mut s),
         _ => shape::reverb(&mut s),
     }
 }
@@ -61,6 +91,7 @@ struct Screen<'a> {
     values: Vec<f32>,
     controller: &'a Controller,
     actions: &'a mut Vec<Action>,
+    page: usize,
 }
 
 /// Where each frequency is in a screen.
@@ -89,11 +120,10 @@ fn spectrum(sound: &[f32], sr: f32, freqs: &[f32]) -> Vec<f32> {
     if sound.len() != SEEN {
         return vec![-120.0; freqs.len() - 1];
     }
-    let mut re: Vec<f32> = sound.iter().enumerate().map(|(i, x)| x * (0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / SEEN as f32).cos())).collect();
-    let mut im = vec![0.0; SEEN];
-    fft(&mut re, &mut im);
+    let windowed: Vec<f32> = sound.iter().enumerate().map(|(i, x)| x * (0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / SEEN as f32).cos())).collect();
+    let powers = draw::powers(&windowed);
     let bin = sr / SEEN as f32;
-    let power = |i: usize| re.get(i).map_or(0.0, |re| (re * re + im[i] * im[i]) * (4.0 / SEEN as f32).powi(2));
+    let power = |i: usize| powers.get(i).map_or(0.0, |p| p * (4.0 / SEEN as f32).powi(2));
     freqs.windows(2).map(|w| {
         let (a, b) = (w[0] / bin, w[1] / bin);
         let most = if b - a < 1.0 {
@@ -156,6 +186,11 @@ impl Screen<'_> {
         for (x, db) in xs.windows(2).zip(&levels) {
             painter.rect_filled(Rect::from_min_max(pos2(x[0], place(rect, *db)), pos2(x[1], rect.bottom())), 0.0, color);
         }
+    }
+
+    fn choose(&mut self, page: usize) {
+        self.page = page;
+        self.ui.data_mut(|d| d.insert_temp(Id::unique(("page", self.id)), page));
     }
 
     /// Something to drag. Returns what it answers.

@@ -1,4 +1,4 @@
-use crate::catalog::{Place, Track, Spec, audio, choice, cv, lin, log};
+use crate::catalog::{Place, Track, Spec, audio, choice, cv, lin, log, notes};
 use crate::dsp::*;
 use crate::engine::{BLOCK, Context, Inputs, NoteEvent, Processor, Signal};
 
@@ -37,17 +37,19 @@ pub static SPEC: Spec = Spec {
     about: "Subtractive synthesizer of 12 voices: two oscillators, noise, filter with its own envelope. `env` and `vel` open the filter by that many octaves with the envelope and with the velocity. In mono, notes that overlap (len longer than the distance to the next one) slide without restarting the envelopes, as in an acid bass; `glide` is how long the slide takes. CV: 1 moves the cutoff 4 octaves and the pitch 1 semitone.",
     color: [150, 62, 48],
     params: PARAMS,
-    inputs: &[cv("cutoff_cv"), cv("pitch_cv")],
+    inputs: &[cv("cutoff_cv"), cv("pitch_cv"), notes("notes")],
     outputs: &[audio("out")],
     track: Track::Notes,
     place: Place::Rack,
     buses: 0,
     presets: &[],
     sampler: false,
+    zones: 0,
     latency: |_| 0,
+    plugin: None,
     build: |_| {
         Box::new(Synth {
-            voices: std::array::from_fn(|i| Voice { phase: [i as f32 * 0.137 % 1.0, i as f32 * 0.371 % 1.0], ..Default::default() }),
+            voices: std::array::from_fn(|i| Voice { phase: [i as f64 * 0.137 % 1.0, i as f64 * 0.371 % 1.0], ..Default::default() }),
             held: Vec::with_capacity(32),
             clock: 0,
             noise: Noise::new(77),
@@ -58,12 +60,12 @@ pub static SPEC: Spec = Spec {
 
 #[derive(Default, Clone, Copy)]
 struct Voice {
-    pitch: f32,
-    target: f32,
-    vel: f32,
+    pitch: f64,
+    target: f64,
+    vel: f64,
     gate: bool,
     age: u64,
-    phase: [f32; 2],
+    phase: [f64; 2],
     amp: Adsr,
     env: Adsr,
     /// Two in series for each side.
@@ -73,7 +75,7 @@ struct Voice {
 struct Synth {
     voices: [Voice; 12],
     /// In mono, the keys that are down, the last one at the end.
-    held: Vec<(u8, f32)>,
+    held: Vec<(u8, f64)>,
     clock: u64,
     noise: Noise,
     level: Ramp,
@@ -82,7 +84,7 @@ struct Synth {
 impl Synth {
     fn note(&mut self, e: &NoteEvent, mono: bool) {
         self.clock += 1;
-        let (pitch, clock) = (e.pitch as f32, self.clock);
+        let (pitch, clock) = (e.pitch as f64, self.clock);
         let start = |v: &mut Voice| {
             v.vel = e.vel;
             v.gate = true;
@@ -104,7 +106,7 @@ impl Synth {
                     start(v);
                 }
             } else if let Some(&(last, _)) = self.held.last() {
-                v.target = last as f32;
+                v.target = last as f64;
             } else {
                 v.gate = false;
             }
@@ -124,7 +126,7 @@ impl Synth {
 }
 
 impl Processor for Synth {
-    fn process(&mut self, cx: &Context, p: &[f32], inputs: &Inputs, out: &mut [Signal]) {
+    fn process(&mut self, cx: &Context, p: &[f64], inputs: &Inputs, out: &mut [Signal]) {
         let g = |i: P| p[i as usize];
         let out = &mut out[0];
         out.l.fill(0.0);
@@ -134,15 +136,16 @@ impl Processor for Synth {
         let amp = AdsrCoef::new(g(P::a_attack), g(P::a_decay), g(P::a_sustain), g(P::a_release), cx.sr);
         let env = AdsrCoef::new(g(P::f_attack), g(P::f_decay), g(P::f_sustain), g(P::f_release), cx.sr);
         let shapes = [g(P::osc1) as usize, g(P::osc2) as usize];
-        let offsets = [inputs.cv(1) - g(P::detune) / 200.0, inputs.cv(1) + g(P::semi).round() + g(P::detune) / 200.0];
+        let bend = inputs.cv(1) + cx.bend;
+        let offsets = [bend - g(P::detune) / 200.0, bend + g(P::semi).round() + g(P::detune) / 200.0];
         let mix = g(P::mix);
         let gains = [(1.0 - mix).min(0.5) * 2.0, mix.min(0.5) * 2.0];
         let side = g(P::width) * 0.5;
         let drive = db(g(P::drive));
-        let q = 0.6 * 30f32.powf(g(P::reso));
+        let q = 0.6 * 30f64.powf(g(P::reso));
         let filter = g(P::filter) as usize;
         const PART: usize = 16;
-        let glide = if g(P::glide) <= 0.0011 { 1.0 } else { pole(g(P::glide) / 3.0, cx.sr / PART as f32) };
+        let glide = if g(P::glide) <= 0.0011 { 1.0 } else { pole(g(P::glide) / 3.0, cx.sr / PART as f64) };
         let mut next = 0;
 
         for from in (0..BLOCK).step_by(PART) {
@@ -156,10 +159,10 @@ impl Processor for Synth {
                     continue;
                 }
                 v.pitch += (v.target - v.pitch) * glide;
-                let dt = offsets.map(|o| (440.0 * 2f32.powf((v.pitch + o - 69.0) / 12.0) / cx.sr).min(0.45));
+                let dt = offsets.map(|o| (440.0 * 2f64.powf((v.pitch + o - 69.0) / 12.0) / cx.sr).min(0.45));
                 let octaves = v.env.level * g(P::env) + v.vel * g(P::vel) + inputs.cv(0) * 4.0;
                 // from here up it is only harmonics that nobody hears
-                let cutoff = (g(P::cutoff) * 2f32.powf(octaves)).clamp(20.0, 18000.0);
+                let cutoff = (g(P::cutoff) * 2f64.powf(octaves)).clamp(20.0, 18000.0);
                 let coef = SvfCoef::new(cutoff, q, cx.sr);
                 let flat = SvfCoef::new(cutoff, 0.6, cx.sr);
                 let loud = 0.35 * (0.3 + 0.7 * v.vel);

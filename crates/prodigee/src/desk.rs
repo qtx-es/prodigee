@@ -1,14 +1,17 @@
 //! The mixing desk: a strip for each channel, with the order of the classic
 //! consoles, and the master at the right.
 
+use crate::hand::{self, Now};
 use crate::rack::Action;
+use crate::room::{self, Room};
+use crate::sequencer::{named, palette};
 use crate::widgets::*;
 use eframe::egui::*;
 use prodigee_core::catalog::{Param, Scale};
 use prodigee_core::live::Controller;
-use prodigee_core::ops::Op;
+use prodigee_core::ops::{Op, Value};
 use prodigee_core::project::{Module, OUT, Project};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 const WIDE: f32 = 96.0;
 const MASTER: f32 = 118.0;
@@ -22,6 +25,11 @@ const FOOT: f32 = 262.0;
 pub struct Desk {
     /// Sections that are folded, in all the channels at once.
     folded: HashSet<&'static str>,
+    /// The room is seen instead of the strips.
+    pub placing: bool,
+    room: Room,
+    /// The knobs of a channel, to give them to another.
+    copied: Option<BTreeMap<String, f32>>,
 }
 
 /// The colors of the caps, so that the eye finds each section.
@@ -34,13 +42,15 @@ fn color(group: &str) -> Color32 {
         "HMF" => Color32::from_rgb(62, 116, 66),
         "LMF" => Color32::from_rgb(50, 88, 144),
         "LF" => Color32::from_rgb(112, 78, 54),
+        "Space" | "Speakers" => Color32::from_rgb(52, 104, 118),
         "Sends" | "Returns" => Color32::from_rgb(122, 72, 120),
         _ => CAP,
     }
 }
 
-fn groups(module: &Module) -> Vec<&'static [Param]> {
-    module.spec().params.chunk_by(|a, b| a.group == b.group).filter(|g| !["Fader", "Master"].contains(&g[0].group)).collect()
+fn groups(module: &Module, wide: bool) -> Vec<&'static [Param]> {
+    let hidden = |g: &str| ["Fader", "Master"].contains(&g) || g == "Space" && !wide;
+    module.spec().params.chunk_by(|a, b| a.group == b.group).filter(|g| !hidden(g[0].group)).collect()
 }
 
 /// Two per row, without mixing switches and knobs. Returns the height.
@@ -62,28 +72,34 @@ fn cells(params: &[Param], wide: f32) -> (Vec<Rect>, f32) {
     (out, y)
 }
 
-fn control(ui: &mut Ui, rect: Rect, module: &Module, p: &Param, cap: Color32, actions: &mut Vec<Action>) {
+fn control(ui: &mut Ui, rect: Rect, module: &Module, p: &Param, now: Now, cap: Color32, actions: &mut Vec<Action>) {
     let id = Id::unique(("desk", &module.id, p.key));
     let name = format!("{} {}", module.id, p.key);
-    let value = module.get(p);
+    let value = hand::shown(ui, id, module, p, now);
     let label = format!("{} {} of {}", p.group, p.label, module.id);
     let op = |v| vec![Op::set(&module.id, p.key, v)];
-    if matches!(p.scale, Scale::Choice(_)) {
+    let new = if matches!(p.scale, Scale::Choice(_)) {
         let lit = match p.key {
             "mute" => Color32::from_rgb(226, 74, 58),
             "solo" => Color32::from_rgb(96, 200, 110),
             _ => LIT,
         };
-        if let Some(v) = small_switch(ui, rect.shrink(1.5), id, &name, p, value, lit) {
-            actions.push(Action::Edit(label, op(v)));
-        }
-    } else if let Some(v) = knob(ui, rect, id, &name, p, value, cap) {
-        actions.push(Action::Drag(label, op(v)));
-    }
+        let new = small_switch(ui, rect.shrink(1.5), id, &name, p, value, lit);
+        actions.extend(new.map(|v| Action::Edit(label, op(v))));
+        new
+    } else {
+        let new = knob(ui, rect, id, &name, p, value, cap);
+        actions.extend(new.map(|v| Action::Drag(label, op(v))));
+        new
+    };
+    hand::menu(ui, id, rect, module, p, now, new, actions);
 }
 
 impl Desk {
     pub fn show(&mut self, ui: &mut Ui, project: &Project, controller: &Controller) -> Vec<Action> {
+        if self.placing {
+            return self.room.show(ui, project, controller);
+        }
         let mut actions = Vec::new();
         let channels: Vec<&Module> = project.modules.iter().filter(|m| m.kind == "channel").collect();
         let Some(master) = project.module(OUT) else { return actions };
@@ -109,7 +125,7 @@ impl Desk {
         ui.scope_builder(UiBuilder::new().max_rect(above).id_salt(("strips", wide as u32)), |ui| {
             ui.set_clip_rect(above.intersect(ui.clip_rect()));
             ScrollArea::vertical().auto_shrink(false).scroll_bar_visibility(scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
-                let sections = groups(modules[0]);
+                let sections = groups(modules[0], room::format(project) > 0);
                 let tall: f32 = sections.iter().map(|g| HEAD + if self.folded.contains(g[0].group) { 0.0 } else { cells(g, wide).1 + 3.0 }).sum();
                 let (space, _) = ui.allocate_exact_size(vec2(area.width(), tall), Sense::hover());
                 for (n, module) in modules.iter().enumerate() {
@@ -134,7 +150,7 @@ impl Desk {
                         let body = Rect::from_min_size(pos2(left + 1.0, y), vec2(wide - 3.0, tall));
                         ui.painter().rect_filled(body, 0.0, Color32::from_rgb(48, 50, 55));
                         for (p, cell) in g.iter().zip(places) {
-                            control(ui, cell.translate(body.min.to_vec2()), module, p, color(group), actions);
+                            control(ui, cell.translate(body.min.to_vec2()), module, p, Now::new(project, controller), color(group), actions);
                         }
                         // what is off is seen at a glance
                         let switch = if group.ends_with('F') { module.spec().param("eq_on") } else { g.iter().find(|p| p.key == "comp_on" || p.key == "gate_on") };
@@ -149,44 +165,134 @@ impl Desk {
         });
         for (n, module) in modules.iter().enumerate() {
             let rect = Rect::from_min_size(pos2(below.left() + n as f32 * wide, below.top()), vec2(wide - 1.0, below.height()));
-            foot(ui, rect.shrink(1.0), module, project, controller, actions);
+            self.foot(ui, rect.shrink(1.0), module, project, controller, actions);
+        }
+    }
+
+    fn foot(&mut self, ui: &mut Ui, rect: Rect, module: &Module, project: &Project, controller: &Controller, actions: &mut Vec<Action>) {
+        ui.painter().rect_filled(rect, 3.0, Color32::from_rgb(58, 60, 66));
+        let id = &module.id;
+        let spec = module.spec();
+        let master = id == OUT;
+        let half = rect.width() / 2.0;
+        let mut y = rect.top() + 4.0;
+        if !master {
+            for (keys, tall) in [(["width", "pan"], KNOB), (["mute", "solo"], SWITCH)] {
+                for (i, key) in keys.into_iter().enumerate() {
+                    if let Some(p) = spec.param(key) {
+                        control(ui, Rect::from_min_size(pos2(rect.left() + i as f32 * half, y), vec2(half, tall)), module, p, Now::new(project, controller), CAP, actions);
+                    }
+                }
+                y += tall + 2.0;
+            }
+        }
+        let Some(p) = spec.param(if master { "volume" } else { "level" }) else { return };
+        let handle = Id::unique(("fader", id));
+        let now = Now::new(project, controller);
+        let value = hand::shown(ui, handle, module, p, now);
+        let shown = if value <= p.min { "off".into() } else { format!("{value:.1} dB") };
+        let line = Rect::from_min_max(pos2(rect.left() + 3.0, rect.bottom() - 22.0), rect.max - vec2(3.0, 3.0));
+        let area = Rect::from_min_max(pos2(rect.left() + 6.0, y), pos2(rect.right() - 6.0, line.top() - 16.0));
+        tall_meter(ui, Rect::from_min_size(area.min + vec2(0.0, 8.0), vec2(9.0, area.height() - 10.0)), controller.level(id));
+        reduction(ui, Rect::from_min_size(area.min + vec2(12.0, 8.0), vec2(4.0, area.height() * 0.5)), controller.reduction(id));
+        let slot = area.with_min_x(area.left() + 20.0);
+        let new = fader(ui, slot, handle, &format!("{id} {}", p.key), p, value);
+        actions.extend(new.map(|v| Action::Drag(format!("Level of {id}"), vec![Op::set(id, p.key, v)])));
+        hand::menu(ui, handle, slot, module, p, now, new, actions);
+        text(ui, pos2(rect.center().x, line.top() - 3.0), Align2::CENTER_BOTTOM, shown, 10.0, LIT);
+        if master && room::format(project) > 0 {
+            // the level of each loudspeaker, over the fader
+            let (said, speakers) = (controller.said(OUT), prodigee_core::surround::speakers(room::format(project)));
+            let each = area.width() / speakers.len() as f32;
+            for (i, s) in speakers.iter().enumerate() {
+                let bar = Rect::from_min_size(pos2(area.left() + i as f32 * each, rect.top() + 4.0), vec2(each - 1.5, 34.0));
+                tall_meter(ui, bar, said[s.feed]);
+            }
+        }
+        // the strip where the engineer writes what each channel is
+        ui.painter().rect_filled(line, 2.0, if master { Color32::from_gray(90) } else { shade(room::color(project, module), 1.1) });
+        let name = if master { "MASTER".into() } else { room::title(project, module) };
+        let arrow = if module.route.is_some() { " >" } else { "" };
+        ui.painter().with_clip_rect(line).text(line.center(), Align2::CENTER_CENTER, format!("{name}{arrow}"), FontId::proportional(12.0), INK);
+        if master {
+            return;
+        }
+        let r = ui.interact(line, Id::unique(("strip name", id)), Sense::click());
+        r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{id} strip")));
+        let r = r.on_hover_text(module.route.as_ref().map_or("To the master".into(), |to| format!("To {to}")));
+        let open = (r.clicked() || r.secondary_clicked()).then_some(SetOpenCommand::Toggle);
+        Popup::menu(&r).open_memory(open).close_behavior(PopupCloseBehavior::CloseOnClickOutside).show(|ui| self.strip_menu(ui, module, project, actions));
+    }
+
+    /// Where a channel goes, how it is called, and what is done with its knobs.
+    fn strip_menu(&mut self, ui: &mut Ui, module: &Module, project: &Project, actions: &mut Vec<Action>) {
+        let id = &module.id;
+        let track = |name, color| vec![Op::Track { id: id.clone(), name, color, groove: None }];
+        if let Some(name) = named(ui, Id::unique(("strip title", id)), module.name.as_deref().unwrap_or("")) {
+            actions.push(Action::Edit(format!("Name of {id}"), track(Some(name), None)));
+        }
+        ui.menu_button("Color", |ui| {
+            if let Some(color) = palette(ui, module.color) {
+                actions.push(Action::Edit(format!("Color of {id}"), track(None, Some(color))));
+            }
+        });
+        ui.separator();
+        ui.menu_button("Goes to", |ui| {
+            let route = |to: Option<String>| Op::Route { id: id.clone(), to };
+            if ui.selectable_label(module.route.is_none(), "The master").clicked() {
+                actions.push(Action::Edit(format!("Route of {id}"), vec![route(None)]));
+                ui.close();
+            }
+            for other in project.modules.iter().filter(|m| m.kind == "channel" && m.id != *id) {
+                // it cannot go to those that come to it
+                let circle = std::iter::successors(Some(other), |m| m.route.as_ref().and_then(|r| project.module(r))).any(|m| m.id == *id);
+                if ui.add_enabled(!circle, Button::selectable(module.route.as_ref() == Some(&other.id), room::title(project, other))).clicked() {
+                    actions.push(Action::Edit(format!("Route of {id}"), vec![route(Some(other.id.clone()))]));
+                    ui.close();
+                }
+            }
+            if ui.button("A new group").on_hover_text("A channel for this one and those that you send to it").clicked() {
+                let new = free(project, "group");
+                let at = project.modules.iter().position(|m| m.id == OUT).unwrap_or(project.modules.len());
+                actions.push(Action::Edit("New group".into(), vec![Op::Add { kind: "channel".into(), id: new.clone(), params: Default::default() }, Op::Move { id: new.clone(), index: at }, route(Some(new))]));
+                ui.close();
+            }
+        });
+        if ui.button("Parallel channel").on_hover_text("Another channel with the same sound, to crush it and add it below").clicked() {
+            if let Some(from) = project.cable_to(id, "in") {
+                let new = free(project, &format!("{}_par", id.strip_suffix("_ch").unwrap_or(id)));
+                let at = project.modules.iter().position(|m| m.id == *id).unwrap_or(0) + 1;
+                actions.push(Action::Edit(format!("Parallel of {id}"), vec![
+                    Op::Add { kind: "channel".into(), id: new.clone(), params: Default::default() },
+                    Op::Move { id: new.clone(), index: at },
+                    Op::connect(from.from.clone(), prodigee_core::project::PortRef::new(&new, "in")),
+                    Op::Route { id: new, to: module.route.clone() },
+                ]));
+            }
+            ui.close();
+        }
+        ui.separator();
+        let set = |values: BTreeMap<String, f32>| vec![Op::Set { id: id.clone(), params: values.into_iter().map(|(k, v)| (k, Value::Number(v))).collect() }];
+        if ui.button("Copy its knobs").clicked() {
+            self.copied = Some(module.spec().params.iter().filter(|p| !["mute", "solo"].contains(&p.key)).map(|p| (p.key.to_string(), module.get(p))).collect());
+            ui.close();
+        }
+        if ui.add_enabled(self.copied.is_some(), Button::new("Paste them here")).clicked() {
+            actions.push(Action::Edit(format!("Knobs of {id}"), set(self.copied.clone().unwrap_or_default())));
+            ui.close();
+        }
+        if ui.button("Put them as new").clicked() {
+            actions.push(Action::Edit(format!("Knobs of {id}"), set(module.spec().params.iter().map(|p| (p.key.to_string(), p.default)).collect())));
+            ui.close();
+        }
+        if ui.button("Remove the channel").clicked() {
+            actions.push(Action::Edit(format!("Remove {id}"), project.ops_to_remove(id)));
+            ui.close();
         }
     }
 }
 
-fn foot(ui: &mut Ui, rect: Rect, module: &Module, project: &Project, controller: &Controller, actions: &mut Vec<Action>) {
-    ui.painter().rect_filled(rect, 3.0, Color32::from_rgb(58, 60, 66));
-    let id = &module.id;
-    let spec = module.spec();
-    let master = id == OUT;
-    let half = rect.width() / 2.0;
-    let mut y = rect.top() + 4.0;
-    if !master {
-        for (keys, tall) in [(["width", "pan"], KNOB), (["mute", "solo"], SWITCH)] {
-            for (i, key) in keys.into_iter().enumerate() {
-                if let Some(p) = spec.param(key) {
-                    control(ui, Rect::from_min_size(pos2(rect.left() + i as f32 * half, y), vec2(half, tall)), module, p, CAP, actions);
-                }
-            }
-            y += tall + 2.0;
-        }
-    }
-    let Some(p) = spec.param(if master { "volume" } else { "level" }) else { return };
-    let value = module.get(p);
-    let shown = if value <= p.min { "off".into() } else { format!("{value:.1} dB") };
-    let line = Rect::from_min_max(pos2(rect.left() + 3.0, rect.bottom() - 22.0), rect.max - vec2(3.0, 3.0));
-    let area = Rect::from_min_max(pos2(rect.left() + 6.0, y), pos2(rect.right() - 6.0, line.top() - 16.0));
-    tall_meter(ui, Rect::from_min_size(area.min + vec2(0.0, 8.0), vec2(9.0, area.height() - 10.0)), controller.level(id));
-    reduction(ui, Rect::from_min_size(area.min + vec2(12.0, 8.0), vec2(4.0, area.height() * 0.5)), controller.reduction(id));
-    let slot = area.with_min_x(area.left() + 20.0);
-    if let Some(v) = fader(ui, slot, Id::unique(("fader", id)), &format!("{id} {}", p.key), p, value) {
-        actions.push(Action::Drag(format!("Level of {id}"), vec![Op::set(id, p.key, v)]));
-    }
-    text(ui, pos2(rect.center().x, line.top() - 3.0), Align2::CENTER_BOTTOM, shown, 10.0, LIT);
-    // the strip where the engineer writes what each channel is
-    let source = project.cable_to(id, "in").and_then(|c| project.module(&c.from.module));
-    let [r, g, b] = source.map_or(spec.color, |m| m.spec().color);
-    ui.painter().rect_filled(line, 2.0, if master { Color32::from_gray(90) } else { shade(Color32::from_rgb(r, g, b), 1.1) });
-    let name = if master { "MASTER" } else { id.strip_suffix("_ch").unwrap_or(id) };
-    ui.painter().with_clip_rect(line).text(line.center(), Align2::CENTER_CENTER, name, FontId::proportional(12.0), INK);
+fn free(project: &Project, stem: &str) -> String {
+    let stem = &stem[..stem.len().min(20)];
+    (1..).map(|n| format!("{stem}{n}")).find(|id| project.module(id).is_none()).unwrap_or_default()
 }

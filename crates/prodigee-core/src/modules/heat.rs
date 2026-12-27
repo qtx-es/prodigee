@@ -39,7 +39,9 @@ pub static SPEC: Spec = Spec {
     buses: 0,
     presets: PRESETS,
     sampler: false,
+    zones: 0,
     latency: |_| Quad::LATE,
+    plugin: None,
     build: |_| Box::new(Heat { split: Split::default(), up: Default::default(), down: Quad::default(), smooth: Default::default(), still: Default::default(), gains: Default::default(), makes: Default::default(), out: Ramp::default(), added: [0.0; 3], listening: 0 }),
 };
 
@@ -88,12 +90,12 @@ struct Heat {
     makes: [Ramp; 3],
     out: Ramp,
     /// How far each band is bent, in dB, for its screen.
-    added: [f32; 3],
+    added: [f64; 3],
     listening: usize,
 }
 
 impl Processor for Heat {
-    fn process(&mut self, cx: &Context, p: &[f32], inputs: &Inputs, out: &mut [Signal]) {
+    fn process(&mut self, cx: &Context, p: &[f64], inputs: &Inputs, out: &mut [Signal]) {
         let g = |i: P| p[i as usize];
         let at = Split::at(g(P::low_freq), g(P::high_freq), cx.sr);
         let (l, r) = inputs.audio(0);
@@ -108,30 +110,30 @@ impl Processor for Heat {
         let mut sum: Fine = [[0.0; BLOCK * 4]; 2];
         for (k, band) in bands.iter().enumerate() {
             let q = &p[P::low_style as usize + 5 * k..];
-            let (style, drive, bias, level, mix) = (q[0] as usize, 10f64.powf(q[1] as f64 / 20.0), q[2] as f64 * 0.7, 1.0 + (db(q[3]) - 1.0) * whole, q[4] * whole);
+            let (style, drive, bias, level, mix) = (q[0] as usize, 10f64.powf(q[1] / 20.0), q[2] * 0.7, 1.0 + (db(q[3]) - 1.0) * whole, q[4] * whole);
             // a sound of -17 dB comes out as loud as it came in
             const USUAL: f64 = 0.14;
             let heard = (curve(style, bias + USUAL * drive) - curve(style, bias - USUAL * drive)).abs() / 2.0;
             let make = USUAL / if style == 4 { heard.max(0.5 * (USUAL * drive).min(1.0)) } else { heard };
             let mut gains = [0.0f64; BLOCK];
-            gains.iter_mut().zip(self.gains[k].to(drive as f32, BLOCK)).for_each(|(g, x)| *g = x as f64);
+            gains.iter_mut().zip(self.gains[k].to(drive, BLOCK)).for_each(|(g, x)| *g = x);
             let mut makes = [0.0f64; BLOCK];
-            makes.iter_mut().zip(self.makes[k].to(make as f32, BLOCK)).for_each(|(g, x)| *g = x as f64);
+            makes.iter_mut().zip(self.makes[k].to(make, BLOCK)).for_each(|(g, x)| *g = x);
             let mut fine = self.up[k].up(&band[0], &band[1]);
             let silent = self.listening > 0 && self.listening != k + 1;
             let (mut before, mut bent) = (1e-9f64, 1e-9f64);
             for c in 0..2 {
                 for (i, x) in fine[c].iter_mut().enumerate() {
-                    let z = *x as f64 * gains[i / 4];
+                    let z = *x * gains[i / 4];
                     let y = self.smooth[k][c].tick(z + bias, |z| curve(style, z), |z| integral(style, z));
                     let y = self.still[k][c].tick(y, 0.99985);
                     before += z * z;
                     bent += y * y;
-                    let wet = (y * makes[i / 4]) as f32;
+                    let wet = y * makes[i / 4];
                     sum[c][i] += if silent { 0.0 } else { (*x + (wet - *x) * mix) * level };
                 }
             }
-            self.added[k] = if before < 1e-5 { 0.0 } else { to_db((before / bent).sqrt() as f32).max(0.0) * mix };
+            self.added[k] = if before < 1e-5 { 0.0 } else { to_db((before / bent).sqrt()).max(0.0) * mix };
         }
         let y = self.down.down(&sum);
         let out = &mut out[0];
@@ -140,7 +142,7 @@ impl Processor for Heat {
         }
     }
 
-    fn tell(&self, said: &mut [f32; SAID]) {
+    fn tell(&self, said: &mut [f64; SAID]) {
         said[..3].copy_from_slice(&self.added);
     }
 

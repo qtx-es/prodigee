@@ -19,12 +19,17 @@ pub enum Op {
     Set { id: String, params: BTreeMap<String, Value> },
     /// All the knobs to those of a preset.
     Preset { id: String, name: String },
+    /// What a plugin keeps, as it gave it, in base 64.
+    State { id: String, state: std::sync::Arc<str> },
     /// The take that a sampler plays; without it, none.
     Sample {
         id: String,
         #[serde(default)]
         take: Option<String>,
     },
+    /// All the samples of a module that plays many: these take the place of
+    /// those that it had.
+    Zones { id: String, zones: Vec<Zone> },
     Connect { from: PortRef, to: PortRef },
     Disconnect { to: PortRef },
     /// Creates the clip, or changes what is given of one that exists.
@@ -45,10 +50,75 @@ pub enum Op {
     },
     CopyClip { id: String, clip: u32, new: u32, start: f32 },
     RemoveClip { id: String, clip: u32 },
+    /// The look of a clip and whether it sounds, only what is given. An empty
+    /// name or a color of 255 takes it away.
+    Mark {
+        id: String,
+        clip: u32,
+        #[serde(default)]
+        name: Option<String>,
+        #[serde(default)]
+        color: Option<u8>,
+        #[serde(default)]
+        mute: Option<bool>,
+    },
+    /// The same for a module and its track, and how it plays its notes.
+    Track {
+        id: String,
+        #[serde(default)]
+        name: Option<String>,
+        #[serde(default)]
+        color: Option<u8>,
+        #[serde(default)]
+        groove: Option<Groove>,
+    },
+    /// A channel goes to another one, which is then their group, or to the master.
+    Route {
+        id: String,
+        #[serde(default)]
+        to: Option<String>,
+    },
+    /// The tempo of the whole song. It takes away its curve.
     Tempo { bpm: f32 },
+    /// The tempo along the song; without points it does not change.
+    Tempos { points: Vec<Point> },
+    /// All the changes of the bars.
+    Meters { meters: Vec<Meter> },
+    /// All the names of moments of the song.
+    Markers { markers: Vec<Marker> },
     Swing { amount: f32 },
     Loop { on: bool, start: f32, end: f32 },
     Move { id: String, index: usize },
+    /// The song moves a knob. These points take the place of those that there
+    /// were from `from` to `to`, or of all; without points, they are taken away.
+    Automate {
+        id: String,
+        param: String,
+        points: Vec<Dot>,
+        #[serde(default)]
+        from: Option<f32>,
+        #[serde(default)]
+        to: Option<f32>,
+    },
+    /// A knob of a MIDI controller moves one of the rack.
+    Control(Control),
+    Uncontrol { id: String, param: String },
+    /// A knob of a module `knobs` moves one of another. The values can be names.
+    Link { id: String, param: String, to: String, key: String, low: Value, high: Value },
+    Unlink { to: String, key: String },
+}
+
+/// A point of a lane, which can say the name of a choice.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Dot {
+    pub step: f32,
+    pub value: Value,
+}
+
+impl From<Point> for Dot {
+    fn from(p: Point) -> Dot {
+        Dot { step: p.step, value: Value::Number(p.value) }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -58,7 +128,26 @@ pub enum Value {
     Name(String),
 }
 
+impl Value {
+    fn of(&self, p: &catalog::Param) -> Result<f32, String> {
+        let value = match (self, p.scale) {
+            (Value::Number(n), _) if n.is_finite() => *n,
+            (Value::Name(name), Scale::Choice(names)) => {
+                names.iter().position(|n| n == name).ok_or_else(|| format!("`{}` is one of {}, not `{name}`", p.key, names.join(", ")))? as f32
+            }
+            _ => return Err(format!("`{}` needs a number from {} to {}", p.key, p.min, p.max)),
+        };
+        Ok(p.clean(value))
+    }
+}
+
 impl Op {
+    /// Takes the place of what a lane had between two moments.
+    pub fn automate(id: &str, param: &str, points: &[Point], between: Option<(f32, f32)>) -> Op {
+        let points = points.iter().map(|p| Dot::from(*p)).collect();
+        Op::Automate { id: id.into(), param: param.into(), points, from: between.map(|b| b.0), to: between.map(|b| b.1) }
+    }
+
     pub fn set(id: &str, param: &str, value: f32) -> Op {
         Op::Set { id: id.into(), params: [(param.to_string(), Value::Number(value))].into() }
     }
@@ -76,6 +165,15 @@ impl Op {
 
     pub fn connect(from: PortRef, to: PortRef) -> Op {
         Op::Connect { from, to }
+    }
+}
+
+fn look(name: &mut Option<String>, color: &mut Option<u8>, new: &Option<String>, paint: &Option<u8>) {
+    if let Some(new) = new {
+        *name = Some(clean_name(new)).filter(|n| !n.is_empty());
+    }
+    if let Some(paint) = paint {
+        *color = Some(*paint).filter(|c| *c < COLORS);
     }
 }
 
@@ -106,14 +204,7 @@ impl Project {
                 let keys: Vec<_> = spec.params.iter().map(|p| p.key).collect();
                 format!("`{id}` ({}) has no parameter `{key}`; it has: {}", spec.kind, keys.join(", "))
             })?;
-            let value = match (value, p.scale) {
-                (Value::Number(n), _) if n.is_finite() => *n,
-                (Value::Name(name), Scale::Choice(names)) => {
-                    names.iter().position(|n| n == name).ok_or_else(|| format!("`{key}` is one of {}, not `{name}`", names.join(", ")))? as f32
-                }
-                _ => return Err(format!("`{key}` needs a number from {} to {}", p.min, p.max)),
-            };
-            module.params.insert(key.clone(), p.clean(value));
+            module.params.insert(key.clone(), value.of(p)?);
         }
         Ok(())
     }
@@ -142,6 +233,11 @@ impl Project {
                 }
                 self.modules.remove(at);
                 self.cables.retain(|c| c.from.module != *id && c.to.module != *id);
+                self.controls.retain(|c| c.id != *id);
+                self.links.retain(|l| l.id != *id && l.to != *id);
+                for m in self.modules.iter_mut().filter(|m| m.route.as_ref() == Some(id)) {
+                    m.route = None;
+                }
                 Ok(())
             }
             Op::Set { id, params } => self.set(id, params),
@@ -153,13 +249,36 @@ impl Project {
                 }
                 Ok(())
             }
+            Op::State { id, state } => {
+                let at = self.position(id)?;
+                let plugin = self.modules[at].plugin.as_mut().ok_or_else(|| format!("`{id}` is not a plugin"))?;
+                plugin.state.clone_from(state);
+                Ok(())
+            }
             Op::Sample { id, take } => {
                 let at = self.position(id)?;
                 let module = &mut self.modules[at];
+                if module.spec().zones > 0 {
+                    module.zones = take.iter().map(|take| Zone { take: take.clone(), ..Zone::default() }).collect();
+                    return Ok(());
+                }
                 if !module.spec().sampler {
                     return Err(format!("`{id}` ({}) does not play samples", module.kind));
                 }
                 module.sample = take.clone();
+                Ok(())
+            }
+            Op::Zones { id, zones } => {
+                let at = self.position(id)?;
+                let module = &mut self.modules[at];
+                let most = module.spec().zones;
+                if most == 0 {
+                    return Err(format!("`{id}` ({}) does not play many samples", module.kind));
+                }
+                if zones.len() > most {
+                    return Err(format!("`{id}` ({}) has room for {most} samples", module.kind));
+                }
+                module.zones = zones.iter().cloned().map(Zone::tidy).collect();
                 Ok(())
             }
             Op::Connect { from, to } => self.connect(from.clone(), to.clone()),
@@ -192,7 +311,7 @@ impl Project {
                         let have: Vec<_> = module.clips.iter().map(|c| c.clip.to_string()).collect();
                         return Err(format!("`{id}` has no clip {clip} (it has: {}), and a new one needs start, len and its content", have.join(", ")));
                     };
-                    module.clips.push(Clip { clip: *clip, start: *start, len: *len, cycle: *cycle, content });
+                    module.clips.push(Clip { clip: *clip, start: *start, len: *len, cycle: *cycle, name: None, color: None, mute: false, content });
                 }
                 if let Some(c) = module.clip(*clip)
                     && let Some(n) = new.iter().find(|n| n.step >= c.inside())
@@ -219,6 +338,50 @@ impl Project {
                 module.clips.retain(|c| c.clip != *clip);
                 Ok(())
             }
+            Op::Mark { id, clip, name, color, mute } => {
+                let at = self.position(id)?;
+                let c = self.modules[at].clips.iter_mut().find(|c| c.clip == *clip).ok_or_else(|| format!("`{id}` has no clip {clip}"))?;
+                look(&mut c.name, &mut c.color, name, color);
+                c.mute = mute.unwrap_or(c.mute);
+                Ok(())
+            }
+            Op::Track { id, name, color, groove } => {
+                let at = self.position(id)?;
+                let module = &mut self.modules[at];
+                look(&mut module.name, &mut module.color, name, color);
+                module.groove = groove.map_or(module.groove, Groove::tidy);
+                Ok(())
+            }
+            Op::Route { id, to } => {
+                let at = self.position(id)?;
+                let mut next = to.as_ref().filter(|to| *to != OUT);
+                for id in [Some(id), next].into_iter().flatten() {
+                    if self.modules[self.position(id)?].kind != "channel" {
+                        return Err(format!("`{id}` is not a channel of the desk"));
+                    }
+                }
+                let to = next.cloned();
+                while let Some(now) = next {
+                    if now == id {
+                        return Err(format!("`{id}` would go to itself"));
+                    }
+                    next = self.module(now).and_then(|m| m.route.as_ref());
+                }
+                self.modules[at].route = to;
+                Ok(())
+            }
+            Op::Tempos { points } => {
+                self.tempos = clean_tempos(points)?;
+                Ok(())
+            }
+            Op::Meters { meters } => {
+                self.meters = clean_meters(meters)?;
+                Ok(())
+            }
+            Op::Markers { markers } => {
+                self.markers = clean_markers(markers)?;
+                Ok(())
+            }
             Op::Swing { amount } => {
                 if !amount.is_finite() {
                     return Err("the swing goes from 0 to 1".into());
@@ -234,6 +397,41 @@ impl Project {
             }
             Op::Tempo { bpm } => {
                 self.tempo = clean_tempo(*bpm)?;
+                self.tempos.clear();
+                Ok(())
+            }
+            Op::Automate { id, param, points, from, to } => {
+                let at = self.position(id)?;
+                let module = &mut self.modules[at];
+                let spec = module.spec();
+                let p = spec.param(param).ok_or_else(|| format!("`{id}` ({}) has no parameter `{param}`", spec.kind))?;
+                if !spec.movable(p) {
+                    return Err(format!("the song cannot move `{param}` of `{id}`: it changes how late its sound is"));
+                }
+                let (from, to) = (from.unwrap_or(0.0), to.unwrap_or(f32::INFINITY));
+                let points = points.iter().map(|d| Ok(Point { step: if d.step.is_finite() { d.step } else { return Err("a point has no step".to_string()) }, value: d.value.of(p)? })).collect::<Result<Vec<_>, _>>()?;
+                let lane = module.lanes.entry(param.clone()).or_default();
+                lane.retain(|p| p.step < from || p.step > to);
+                lane.extend(points);
+                if lane.len() > 20_000 {
+                    return Err("a lane has at most 20000 points".into());
+                }
+                module.settle_lane(param);
+                Ok(())
+            }
+            Op::Link { id, param, to, key, low, high } => {
+                let module = self.module(to).ok_or_else(|| format!("there is no module `{to}`"))?;
+                let p = module.spec().param(key).ok_or_else(|| format!("`{to}` ({}) has no parameter `{key}`", module.kind))?;
+                let (low, high) = (low.of(p)?, high.of(p)?);
+                self.set_link(crate::project::Link { id: id.clone(), param: param.clone(), to: to.clone(), key: key.clone(), low, high })
+            }
+            Op::Unlink { to, key } => {
+                self.links.retain(|l| l.to != *to || l.key != *key);
+                Ok(())
+            }
+            Op::Control(control) => self.set_control(control.clone()),
+            Op::Uncontrol { id, param } => {
+                self.controls.retain(|c| (&c.id, &c.param) != (id, param));
                 Ok(())
             }
             Op::Move { id, index } => {
@@ -249,10 +447,11 @@ impl Project {
     pub fn ops_to_add(&self, kind: &str) -> Vec<Op> {
         let Some(spec) = catalog::spec(kind) else { return Vec::new() };
         let free = |id: &String| self.module(id).is_none() && self.module(&format!("{id}_ch")).is_none();
-        let id = (1..).map(|n| format!("{kind}{n}")).find(free).expect("numbers do not end");
+        let stem = if spec.plugin.is_some() { slug(spec.title) } else { kind.to_string() };
+        let id = (1..).map(|n| format!("{stem}{n}")).find(free).expect("numbers do not end");
         let add = |kind: &str, id: &str| Op::Add { kind: kind.into(), id: id.into(), params: BTreeMap::new() };
         let mut ops = vec![add(kind, &id)];
-        if spec.track != Track::None {
+        if spec.track != Track::None && spec.outputs.iter().any(|p| p.key == "out") {
             let channel = format!("{id}_ch");
             ops.push(add("channel", &channel));
             ops.push(Op::connect(PortRef::new(&id, "out"), PortRef::new(&channel, "in")));
@@ -264,6 +463,9 @@ impl Project {
     /// channel. With `out`, at the end of the insert of the master. Nothing if it
     /// is not an effect or the track has no channel.
     pub fn ops_to_insert(&self, kind: &str, track: &str) -> Vec<Op> {
+        if catalog::spec(kind).is_some_and(|s| s.player()) {
+            return self.ops_to_play_through(kind, track);
+        }
         let effect = |s: &catalog::Spec| {
             let first = |ports: &[catalog::Port], key| ports.iter().any(|p| p.key == key && p.signal == catalog::SignalKind::Audio);
             s.track == Track::None && s.place == catalog::Place::Rack && first(s.inputs, "in") && first(s.outputs, "out")
@@ -290,10 +492,54 @@ impl Project {
         ops
     }
 
+    /// Adds a player just before an instrument, after the others that it has.
+    fn ops_to_play_through(&self, kind: &str, track: &str) -> Vec<Op> {
+        let Some(instrument) = self.instrument_of(track) else { return Vec::new() };
+        let mut ops = self.ops_to_add(kind);
+        let Some(Op::Add { id, .. }) = ops.first() else { return Vec::new() };
+        let id = id.clone();
+        let mut at = &instrument.id;
+        if let Some(cable) = self.cable_to(at, "notes") {
+            at = &cable.from.module;
+            ops.push(Op::connect(cable.from.clone(), PortRef::new(&id, "notes")));
+        }
+        ops.push(Op::connect(PortRef::new(&id, "notes"), PortRef::new(&instrument.id, "notes")));
+        let at = self.modules.iter().position(|m| m.id == *at).unwrap_or(0);
+        ops.push(Op::Move { id, index: if at < self.modules.len() && self.modules[at].id != instrument.id { at + 1 } else { at } });
+        ops
+    }
+
+    /// Changes a player with the one that it has before. Nothing if it is the first.
+    pub fn ops_to_play_sooner(&self, id: &str) -> Vec<Op> {
+        let Some(before) = self.cable_to(id, "notes").map(|c| &c.from.module) else { return Vec::new() };
+        let notes = |id: &str| PortRef::new(id, "notes");
+        let mut ops = match self.cable_to(before, "notes") {
+            Some(first) => vec![Op::connect(first.from.clone(), notes(id))],
+            None => vec![Op::Disconnect { to: notes(id) }],
+        };
+        ops.push(Op::Disconnect { to: notes(before) });
+        ops.extend(self.cables.iter().filter(|c| c.from == notes(id)).map(|c| Op::connect(notes(before), c.to.clone())));
+        ops.push(Op::connect(notes(id), notes(before)));
+        if let Some(index) = self.modules.iter().position(|m| m.id == *before) {
+            ops.push(Op::Move { id: id.into(), index });
+        }
+        ops
+    }
+
     /// Takes with it its channel, if nothing else uses it. When it is an effect,
     /// what came in goes on to where it went.
     pub fn ops_to_remove(&self, id: &str) -> Vec<Op> {
         let mut ops = vec![Op::Remove { id: id.into() }];
+        if self.module(id).is_some_and(|m| m.spec().player()) {
+            if let Some(source) = self.cable_to(id, "notes") {
+                let next = self.cables.iter().filter(|c| c.from.module == id);
+                ops.extend(next.map(|c| Op::connect(source.from.clone(), c.to.clone())));
+            }
+            return ops;
+        }
+        // the players that were only for it
+        let alone = |p: &&&Module| self.cables.iter().filter(|c| c.from.module == p.id).count() == 1;
+        ops.extend(self.players(id).iter().rev().take_while(alone).map(|p| Op::Remove { id: p.id.clone() }));
         if let Some(source) = self.cable_to(id, "in") {
             let next = self.cables.iter().filter(|c| c.from == PortRef::new(id, "out") && c.to.module != source.from.module);
             let healed: Vec<Op> = next.map(|c| Op::connect(source.from.clone(), c.to.clone())).collect();
@@ -345,8 +591,9 @@ impl Project {
         };
         let second = match &c.content {
             Content::Audio(s) => {
-                let seconds = first % c.inside() * 15.0 / self.tempo;
-                Content::Audio(Sound { offset: s.offset + seconds, ..s.clone() })
+                let time = self.time();
+                let seconds = time.seconds(at as f64) - time.seconds(c.start as f64);
+                Content::Audio(Sound { fade_in: 0.0, ..s.later(seconds as f32) })
             }
             Content::Notes(notes) => {
                 // what repeats is turned around, so that it goes on where it was
@@ -360,6 +607,29 @@ impl Project {
             // a repeated take cannot start in the middle: each half keeps its whole turns
             return Vec::new();
         }
-        vec![Op::Clip { id: id.into(), clip, start: None, len: Some(first), cycle: None, notes: None, audio: None }, part(new, at, c.len - first, second)]
+        let audio = if let Content::Audio(s) = &c.content { Some(Sound { fade_out: 0.0, ..s.clone() }) } else { None };
+        let mut ops = vec![Op::Clip { id: id.into(), clip, start: None, len: Some(first), cycle: None, notes: None, audio }, part(new, at, c.len - first, second)];
+        if c.name.is_some() || c.color.is_some() || c.mute {
+            ops.push(Op::Mark { id: id.into(), clip: new, name: c.name.clone(), color: c.color, mute: Some(c.mute) });
+        }
+        ops
+    }
+}
+
+/// An id out of the name of a plugin.
+fn slug(title: &str) -> String {
+    let mut out = String::new();
+    for c in title.chars() {
+        if c.is_ascii_alphanumeric() {
+            out.push(c.to_ascii_lowercase());
+        } else if !out.is_empty() && !out.ends_with('_') {
+            out.push('_');
+        }
+    }
+    let out = out.get(..18).unwrap_or(&out).trim_end_matches(|c: char| c == '_' || c.is_ascii_digit());
+    // `3BandEQ` cannot start by its number
+    match out.trim_start_matches(|c: char| c.is_ascii_digit() || c == '_') {
+        "" => "plugin".into(),
+        name => name.into(),
     }
 }

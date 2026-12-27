@@ -1,7 +1,6 @@
 //! The filters that move, and how the reverb fades.
 
 use super::*;
-use prodigee_core::modules::{filter as sound, reverb as space};
 
 const COLORS: [Color32; 2] = [Color32::from_rgb(110, 214, 206), Color32::from_rgb(232, 146, 96)];
 
@@ -20,7 +19,7 @@ pub fn filter(s: &mut Screen) {
     for side in [1, 0] {
         let cutoffs = [0, 1].map(|f| if said[f * 2 + side] > 1.0 { said[f * 2 + side] } else { s.get(&format!("{}_cutoff", names[f])) });
         let curve: Vec<Pos2> = xs.iter().zip(&freqs).map(|(x, freq)| {
-            let [a, b] = [0, 1].map(|f| sound::response(kinds[f], cutoffs[f], s.get(&format!("{}_reso", names[f])), *freq));
+            let [a, b] = [0, 1].map(|f| draw::filtered(kinds[f], cutoffs[f], s.get(&format!("{}_reso", names[f])), *freq));
             let db = if parallel { 10.0 * ((10f32.powf(a / 10.0) + 10f32.powf(b / 10.0)) / 4.0).max(1e-9).log10() } else { a + b };
             pos2(*x, y(db).clamp(rect.top() - 4.0, rect.bottom() + 4.0))
         }).collect();
@@ -64,7 +63,7 @@ pub fn reverb(s: &mut Screen) {
     let (xs, freqs) = width.points();
     let frozen = s.get("freeze") > 0.5;
     let values = s.values.clone();
-    let fade = |freq: f32| if frozen { 60.0 } else { space::fade(&values, freq) };
+    let fade = |freq: f32| if frozen { 60.0 } else { draw::fade(&values, freq) };
     let curve: Vec<Pos2> = xs.iter().zip(&freqs).map(|(x, f)| pos2(*x, y(fade(*f)))).collect();
     let color = Color32::from_rgb(156, 164, 240);
     for w in curve.windows(2) {

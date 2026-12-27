@@ -24,33 +24,35 @@ pub static SPEC: Spec = Spec {
     buses: 0,
     presets: &[],
     sampler: false,
+    zones: 0,
     latency: |_| 0,
+    plugin: None,
     build: |_| Box::new(Lfo { phase: 0.0, random: 0.0, value: 0.0, noise: Noise::new(9) }),
 };
 
 struct Lfo {
     phase: f64,
-    random: f32,
-    value: f32,
+    random: f64,
+    value: f64,
     noise: Noise,
 }
 
 impl Processor for Lfo {
-    fn process(&mut self, cx: &Context, p: &[f32], _: &Inputs, out: &mut [Signal]) {
+    fn process(&mut self, cx: &Context, p: &[f64], _: &Inputs, out: &mut [Signal]) {
         let steps = [0.0, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0][p[P::sync as usize] as usize];
         let last = self.phase;
         self.phase = if steps > 0.0 && cx.playing {
             (cx.from / steps).fract()
         } else {
-            let rate = if steps > 0.0 { 1.0 / (steps * cx.step_seconds as f64) } else { p[P::rate as usize] as f64 };
-            (last + rate * BLOCK as f64 / cx.sr as f64).fract()
+            let rate = if steps > 0.0 { 1.0 / (steps * cx.step_seconds) } else { p[P::rate as usize] };
+            (last + rate * BLOCK as f64 / cx.sr).fract()
         };
         if self.phase < last {
             self.random = self.noise.tick();
         }
-        let x = self.phase as f32;
+        let x = self.phase;
         let wave = match p[P::shape as usize] as usize {
-            0 => (self.phase * TAU).sin() as f32,
+            0 => (self.phase * TAU).sin(),
             1 => 1.0 - 4.0 * (x - 0.5).abs(),
             2 => 1.0 - 2.0 * x,
             3 => if x < 0.5 { 1.0 } else { -1.0 },

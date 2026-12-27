@@ -27,7 +27,9 @@ pub static SPEC: Spec = Spec {
     buses: 0,
     presets: PRESETS,
     sampler: false,
+    zones: 0,
     latency: |_| Quad::LATE,
+    plugin: None,
     build: |_| {
         tube();
         Langevin::get();
@@ -129,15 +131,15 @@ struct Saturator {
 }
 
 impl Processor for Saturator {
-    fn process(&mut self, cx: &Context, p: &[f32], inputs: &Inputs, out: &mut [Signal]) {
+    fn process(&mut self, cx: &Context, p: &[f64], inputs: &Inputs, out: &mut [Signal]) {
         let g = |i: P| p[i as usize];
         let kind = g(P::kind) as usize;
         let (mix, level) = (g(P::mix), db(g(P::level)));
-        let (bias, sag) = (g(P::bias) as f64, g(P::sag) as f64);
+        let (bias, sag) = (g(P::bias), g(P::sag));
         let sr = cx.sr * 4.0;
-        let (fill, empty) = (pole(0.002, sr) as f64, pole(0.08, sr) as f64);
+        let (fill, empty) = (pole(0.002, sr), pole(0.08, sr));
         // the iron stores what is below this
-        let core = pole(1.0 / (std::f32::consts::TAU * 35.0), sr) as f64;
+        let core = pole(1.0 / (std::f64::consts::TAU * 35.0), sr);
         let up = Biquad::shelf_q(-1.0, 900.0, 0.5, g(P::tilt), cx.sr);
         let down = Biquad::shelf_q(-1.0, 900.0, 0.5, -g(P::tilt), cx.sr);
         let tone = Biquad::lowpass(g(P::tone), 0.6, cx.sr);
@@ -153,11 +155,11 @@ impl Processor for Saturator {
         // at another place of the curve the same signal is louder or softer
         let slope = (tube.at(rest + 0.05) - tube.at(rest - 0.05)) / 0.1;
         let mut gains = [0.0; BLOCK];
-        gains.iter_mut().zip(self.gain.to(10f32.powf(g(P::drive) / 20.0), BLOCK)).for_each(|(g, new)| *g = new as f64);
+        gains.iter_mut().zip(self.gain.to(10f64.powf(g(P::drive) / 20.0), BLOCK)).for_each(|(g, new)| *g = new);
         for (x, side) in fine.iter_mut().zip(&mut self.sides) {
             for (i, x) in x.iter_mut().enumerate() {
                 let gain = gains[i / 4];
-                let z = *x as f64 * gain;
+                let z = *x * gain;
                 let y = match kind {
                     0 => {
                         let v = rest + z * 1.6 - side.charge;
@@ -178,7 +180,7 @@ impl Processor for Saturator {
                         side.smooth.tick(v, |v| v / (1.0 + v * v).sqrt() + 0.04 * v * v / (1.0 + v * v), |v| (1.0 + v * v).sqrt() + 0.04 * (v - v.atan())) / 0.7
                     }
                 };
-                *x = (side.still.tick(y, 0.9999) / gain) as f32;
+                *x = side.still.tick(y, 0.9999) / gain;
             }
         }
         let y = self.quad.down(&fine);

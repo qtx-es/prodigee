@@ -1,7 +1,7 @@
 use crate::catalog::{Place, Preset, Spec, Track, audio, choice, lin, log};
 use crate::dsp::{Biquad, BiquadState, Delay};
 use crate::engine::{BLOCK, Context, Inputs, Processor, Signal};
-use std::f32::consts::{PI, TAU};
+use std::f64::consts::{PI, TAU};
 
 crate::params! {
     mode: choice("Mode", "Modulation", &["chorus", "ensemble", "flanger", "phaser", "vibrato", "tremolo"], 0),
@@ -28,7 +28,9 @@ pub static SPEC: Spec = Spec {
     buses: 0,
     presets: PRESETS,
     sampler: false,
+    zones: 0,
     latency: |_| 0,
+    plugin: None,
     build: |sr| Box::new(Modulation { lines: [(); 2].map(|_| Delay::new((sr * 0.05) as usize)), turn: 0.0, fast: 0.0, pass: [[0.0; 12]; 2], back: [0.0; 2], cut: Default::default() }),
 };
 
@@ -46,15 +48,15 @@ const PRESETS: &[Preset] = &[
 
 struct Modulation {
     lines: [Delay; 2],
-    turn: f32,
-    fast: f32,
-    pass: [[f32; 12]; 2],
-    back: [f32; 2],
+    turn: f64,
+    fast: f64,
+    pass: [[f64; 12]; 2],
+    back: [f64; 2],
     cut: [BiquadState; 2],
 }
 
 impl Processor for Modulation {
-    fn process(&mut self, cx: &Context, p: &[f32], inputs: &Inputs, out: &mut [Signal]) {
+    fn process(&mut self, cx: &Context, p: &[f64], inputs: &Inputs, out: &mut [Signal]) {
         let g = |i: P| p[i as usize];
         let mode = g(P::mode) as usize;
         let (depth, center, spread) = (g(P::depth), g(P::center), g(P::spread));
@@ -65,14 +67,14 @@ impl Processor for Modulation {
         let step = g(P::rate) / cx.sr;
         let cut = Biquad::highpass(g(P::low_cut), 0.707, cx.sr);
         let ms = cx.sr / 1000.0;
-        let wave = |turn: f32| (turn * TAU).sin();
+        let wave = |turn: f64| (turn * TAU).sin();
         let (l, r) = inputs.audio(0);
         let out = &mut out[0];
         for i in 0..BLOCK {
             self.turn = (self.turn + step).fract();
             self.fast = (self.fast + 9.3 * step).fract();
             for (c, x) in [l[i], r[i]].into_iter().enumerate() {
-                let turn = self.turn + c as f32 * spread * if mode == 5 { 0.5 } else { 0.25 };
+                let turn = self.turn + c as f64 * spread * if mode == 5 { 0.5 } else { 0.25 };
                 let high = cut.tick(&mut self.cut[c], x);
                 let low = x - high;
                 let y = match mode {
@@ -83,12 +85,12 @@ impl Processor for Modulation {
                             0 => {
                                 let around = 4.0 + 16.0 * center;
                                 let far = depth * (around - 1.0).min(4.0);
-                                let voice = |t: f32| line.read_smooth((around + far * wave(t)) * ms);
+                                let voice = |t: f64| line.read_smooth((around + far * wave(t)) * ms);
                                 (voice(turn) + voice(turn + 0.5)) * 0.707
                             }
                             1 => {
                                 let around = 5.0 + 12.0 * center;
-                                let voice = |t: f32| line.read_smooth((around + depth * (3.2 * wave(turn + t) + 0.45 * wave(self.fast + t))) * ms);
+                                let voice = |t: f64| line.read_smooth((around + depth * (3.2 * wave(turn + t) + 0.45 * wave(self.fast + t))) * ms);
                                 (voice(0.0) + voice(1.0 / 3.0) + voice(2.0 / 3.0)) * 0.577
                             }
                             // deep enough for the same pitch at any rate
@@ -103,13 +105,13 @@ impl Processor for Modulation {
                         y
                     }
                     3 => {
-                        let freq = 200.0 * 20f32.powf(center) * 2f32.powf(2.2 * depth * wave(turn));
+                        let freq = 200.0 * 20f64.powf(center) * 2f64.powf(2.2 * depth * wave(turn));
                         let t = (PI * (freq / cx.sr).min(0.45)).tan();
                         let k = (t - 1.0) / (t + 1.0);
                         let mut y = high + self.back[c] * feedback;
                         for (n, state) in self.pass[c][..stages].iter_mut().enumerate() {
                             // not all at the same place, as in the ones of glass and light
-                            let k = (k + (n as f32 / stages as f32 - 0.5) * 0.08).clamp(-0.995, 0.9);
+                            let k = (k + (n as f64 / stages as f64 - 0.5) * 0.08).clamp(-0.995, 0.9);
                             let new = k * y + *state;
                             *state = y - k * new;
                             y = new;

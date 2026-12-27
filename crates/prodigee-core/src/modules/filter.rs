@@ -1,7 +1,7 @@
 use crate::catalog::{Place, Preset, Spec, Track, audio, choice, lin, log};
 use crate::dsp::{Dry, Noise, Quad, Svf, SvfCoef, db, pole, to_db};
 use crate::engine::{BLOCK, Context, Inputs, Processor, SAID, Signal};
-use std::f32::consts::TAU;
+use std::f64::consts::TAU;
 
 const TYPES: &[&str] = &["off", "low 12", "low 24", "band", "high 12", "high 24", "notch"];
 
@@ -42,7 +42,9 @@ pub static SPEC: Spec = Spec {
     buses: 0,
     presets: PRESETS,
     sampler: false,
+    zones: 0,
     latency: |_| Quad::LATE,
+    plugin: None,
     build: |_| Box::new(Filter { quad: Quad::default(), dry: Dry::new(Quad::LATE), states: Default::default(), phase: 0.0, random: [0.0; 2], noise: Noise::new(0x5eed), wave: [0.0; 2], env: 0.0, cutoffs: [[0.0; 2]; 2] }),
 };
 
@@ -56,12 +58,12 @@ const PRESETS: &[Preset] = &[
     Preset { name: "Old radio", group: "Still", params: "a_type=high_24 a_cutoff=380 a_reso=0.35 b_type=low_24 b_cutoff=2800 b_reso=0.4 drive=14 level=1" },
 ];
 
-fn quality(reso: f32) -> f32 {
-    0.707 * 24f32.powf(reso)
+fn quality(reso: f64) -> f64 {
+    0.707 * 24f64.powf(reso)
 }
 
 /// Decibels of a filter, for drawing it.
-pub fn response(kind: usize, cutoff: f32, reso: f32, freq: f32) -> f32 {
+pub fn response(kind: usize, cutoff: f64, reso: f64, freq: f64) -> f64 {
     let (w, k) = (freq / cutoff.max(1.0), 1.0 / quality(reso));
     let below = ((1.0 - w * w).powi(2) + (k * w).powi(2)).max(1e-12);
     let flat = ((1.0 - w * w).powi(2) + (w / 0.707).powi(2)).max(1e-12);
@@ -84,19 +86,19 @@ struct Filter {
     states: [[[Svf; 2]; 2]; 2],
     phase: f64,
     /// The last value at random, and the one before.
-    random: [f32; 2],
+    random: [f64; 2],
     noise: Noise,
-    wave: [f32; 2],
-    env: f32,
-    cutoffs: [[f32; 2]; 2],
+    wave: [f64; 2],
+    env: f64,
+    cutoffs: [[f64; 2]; 2],
 }
 
 impl Processor for Filter {
-    fn process(&mut self, cx: &Context, p: &[f32], inputs: &Inputs, out: &mut [Signal]) {
+    fn process(&mut self, cx: &Context, p: &[f64], inputs: &Inputs, out: &mut [Signal]) {
         const PART: usize = 16;
         let g = |i: P| p[i as usize];
         let steps = [0.0, 1.0, 4.0 / 3.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0, 128.0][g(P::sync) as usize];
-        let rate = if steps > 0.0 { 1.0 / (steps * cx.step_seconds as f64) } else { g(P::rate) as f64 };
+        let rate = if steps > 0.0 { 1.0 / (steps * cx.step_seconds) } else { g(P::rate) };
         if steps > 0.0 && cx.playing {
             // the cutoffs always fall in the same place of the song
             let now = (cx.from / steps).fract();
@@ -112,24 +114,24 @@ impl Processor for Filter {
         let sr = cx.sr * 4.0;
         let (attack, release) = (pole(g(P::attack), cx.sr), pole(g(P::release), cx.sr));
         let sense = db(g(P::sense)) * 2.0;
-        let drive = 10f32.powf(g(P::drive) / 20.0);
+        let drive = 10f64.powf(g(P::drive) / 20.0);
         let driving = g(P::drive) > 0.05;
         let types = [g(P::a_type) as usize, g(P::b_type) as usize];
         let parallel = g(P::route) > 0.5;
         // the corners of the waves take a moment, so that they do not click
-        let round = pole(0.0015, cx.sr / PART as f32);
+        let round = pole(0.0015, cx.sr / PART as f64);
         for from in (0..BLOCK).step_by(PART) {
             for i in from..from + PART {
                 let level = key.0[i].abs().max(key.1[i].abs()) * sense;
                 self.env += (level.min(1.5) - self.env) * if level > self.env { attack } else { release };
             }
-            let next = self.phase + rate * PART as f64 / cx.sr as f64;
+            let next = self.phase + rate * PART as f64 / cx.sr;
             if next >= 1.0 {
                 self.random = [self.noise.tick(), self.random[0]];
             }
             self.phase = next.fract();
             for c in 0..2 {
-                let x = (self.phase as f32 + c as f32 * g(P::spread)).fract();
+                let x = (self.phase + c as f64 * g(P::spread)).fract();
                 let wave = match shape {
                     0 => (x * TAU).sin(),
                     1 => 1.0 - 4.0 * (x - 0.5).abs(),
@@ -151,7 +153,7 @@ impl Processor for Filter {
             let second: [[SvfCoef; 2]; 2] = std::array::from_fn(|f| self.cutoffs[f].map(|cutoff| SvfCoef::new(cutoff, 0.707, sr)));
             for c in 0..2 {
                 for x in &mut fine[c][from * 4..(from + PART) * 4] {
-                    let mut pass = |f: usize, x: f32| {
+                    let mut pass = |f: usize, x: f64| {
                         let [one, two] = &mut self.states[f][c];
                         let (low, band, high) = one.tick(x, &coefs[f][c]);
                         match types[f] {
@@ -185,7 +187,7 @@ impl Processor for Filter {
         }
     }
 
-    fn tell(&self, said: &mut [f32; SAID]) {
+    fn tell(&self, said: &mut [f64; SAID]) {
         let [[a, b], [c, d]] = self.cutoffs;
         said[..6].copy_from_slice(&[a, b, c, d, self.wave[0], self.env]);
     }

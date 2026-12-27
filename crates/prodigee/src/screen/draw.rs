@@ -1,0 +1,51 @@
+//! The curves of the modules, in the numbers of the screen: the sound works with
+//! 64 bits, and what is drawn with 32.
+
+use prodigee_core::dsp;
+use prodigee_core::modules::{comp, equalizer, filter, reverb};
+use prodigee_core::ops::Op;
+use prodigee_core::tone;
+
+/// Type, frequency, gain and Q.
+pub type Fitted = [f32; 4];
+
+fn up(x: &[f32]) -> Vec<f64> {
+    x.iter().map(|x| *x as f64).collect()
+}
+fn down(x: Vec<f64>) -> Vec<f32> {
+    x.into_iter().map(|x| x as f32).collect()
+}
+
+pub fn response(values: &[f32], band: Option<usize>, freqs: &[f32]) -> Vec<f32> {
+    down(equalizer::response(&up(values), band, &up(freqs)))
+}
+pub fn has_gain(kind: f32) -> bool {
+    equalizer::has_gain(kind as f64)
+}
+pub fn has_slope(kind: f32) -> bool {
+    equalizer::has_slope(kind as f64)
+}
+pub fn fit(freqs: &[f32], want: &[f32], weight: &[f32], most: usize) -> Vec<Fitted> {
+    tone::fit(&up(freqs), &up(want), &up(weight), most).into_iter().map(|b| b.map(|x| x as f32)).collect()
+}
+pub fn ops_to_put(id: &str, bands: &[Fitted], places: impl IntoIterator<Item = usize>) -> Vec<Op> {
+    let bands: Vec<_> = bands.iter().map(|b| b.map(f64::from)).collect();
+    tone::ops_to_put(id, &bands, places)
+}
+pub fn squash(values: &[f32], level: f32) -> f32 {
+    comp::curve(&up(values), level as f64) as f32
+}
+pub fn filtered(kind: usize, cutoff: f32, reso: f32, freq: f32) -> f32 {
+    filter::response(kind, cutoff as f64, reso as f64, freq as f64) as f32
+}
+/// Seconds that each frequency lasts in the reverb.
+pub fn fade(values: &[f32], freq: f32) -> f32 {
+    reverb::fade(&up(values), freq as f64) as f32
+}
+/// The power of each part of the spectrum.
+pub fn powers(x: &[f32]) -> Vec<f32> {
+    let mut re = up(x);
+    let mut im = vec![0.0; re.len()];
+    dsp::fft(&mut re, &mut im);
+    re.iter().zip(&im).map(|(a, b)| (a * a + b * b) as f32).collect()
+}

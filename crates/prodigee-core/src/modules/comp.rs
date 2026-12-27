@@ -1,4 +1,4 @@
-use crate::catalog::{Place, Preset, Spec, Track, audio, choice, lin, log};
+use crate::catalog::{Place, Preset, Spec, Track, audio, choice, cv, lin, log};
 use crate::dsp::{Biquad, BiquadState, Dry, db, pole, to_db};
 use crate::engine::{BLOCK, Context, Inputs, Processor, SAID, Signal};
 
@@ -23,17 +23,19 @@ const AHEAD: usize = 48;
 pub static SPEC: Spec = Spec {
     kind: "comp",
     title: "Compressor",
-    about: "Compressor. `style`: clean is exact; glue measures power and comes back by itself, for groups; opto is slow and round, for voices and basses; fet is fast and adds harmonics, for drums. `ahead` lets it act before a peak, `key_cut` keeps the bass from moving it, and `mix` under 1 is parallel compression. If something is connected to `sidechain`, that decides when it acts: with drums.kick there, a bass or a pad pumps with the kick.",
+    about: "Compressor. `style`: clean is exact; glue measures power and comes back by itself, for groups; opto is slow and round, for voices and basses; fet is fast and adds harmonics, for drums. `ahead` lets it act before a peak, `key_cut` keeps the bass from moving it, and `mix` under 1 is parallel compression. If something is connected to `sidechain`, that decides when it acts: with drums.kick there, a bass or a pad pumps with the kick. The CV `cut` is what it takes away, 1 for 24 dB, to move other things with it.",
     color: [96, 98, 56],
     params: PARAMS,
     inputs: &[audio("in"), audio("sidechain")],
-    outputs: &[audio("out")],
+    outputs: &[audio("out"), cv("cut")],
     track: Track::None,
     place: Place::Rack,
     buses: 0,
     presets: PRESETS,
     sampler: false,
+    zones: 0,
     latency: |_| AHEAD,
+    plugin: None,
     build: |_| Box::new(Comp { style: 9, dry: Dry::new(AHEAD), key: [[0.0; 2]; 128], at: 0, cut: Default::default(), power: [0.0; 2], held: [0.0; 2], slow: [0.0; 2], down: [0.0; 2], heard: -120.0, listening: false }),
 };
 
@@ -49,36 +51,36 @@ const PRESETS: &[Preset] = &[
 ];
 
 /// Decibels that come out of a level that stays, for drawing it.
-pub fn curve(values: &[f32], level: f32) -> f32 {
+pub fn curve(values: &[f64], level: f64) -> f64 {
     let g = |i: P| values[i as usize];
     let (threshold, knee, ratio) = (g(P::threshold), g(P::knee).max(0.01), g(P::ratio));
     let over = level - threshold;
     let over = if over <= -knee / 2.0 { 0.0 } else if over < knee / 2.0 { (over + knee / 2.0).powi(2) / (2.0 * knee) } else { over };
     let wet = level - (over * (1.0 - 1.0 / ratio)).min(g(P::range)) + g(P::makeup);
     let mix = g(P::mix);
-    to_db(10f32.powf(level / 20.0) * (1.0 - mix) + 10f32.powf(wet / 20.0) * mix)
+    to_db(10f64.powf(level / 20.0) * (1.0 - mix) + 10f64.powf(wet / 20.0) * mix)
 }
 
 struct Comp {
     style: usize,
     dry: Dry,
     /// What it listens to, to be able to hear it before or at the same time.
-    key: [[f32; 2]; 128],
+    key: [[f64; 2]; 128],
     at: usize,
     cut: [BiquadState; 2],
-    power: [f32; 2],
+    power: [f64; 2],
     /// In dB, for each side: what the release lets go, its slow part, and what
     /// is being taken away.
-    held: [f32; 2],
-    slow: [f32; 2],
-    down: [f32; 2],
+    held: [f64; 2],
+    slow: [f64; 2],
+    down: [f64; 2],
     /// How loud what it listens to is, in dB.
-    heard: f32,
+    heard: f64,
     listening: bool,
 }
 
 impl Processor for Comp {
-    fn process(&mut self, cx: &Context, p: &[f32], inputs: &Inputs, out: &mut [Signal]) {
+    fn process(&mut self, cx: &Context, p: &[f64], inputs: &Inputs, out: &mut [Signal]) {
         let g = |i: P| p[i as usize];
         let style = g(P::style) as usize;
         self.style = style;
@@ -93,13 +95,13 @@ impl Processor for Comp {
         let feedback = style >= 2 && inputs.get(1).is_none();
         let slope = if feedback { ratio - 1.0 } else { 1.0 - 1.0 / ratio };
         let (makeup, mix, link) = (db(g(P::makeup)), g(P::mix), g(P::link));
-        let late = ((1.0 - g(P::ahead)) * (0.001 * cx.sr).min(AHEAD as f32)) as usize + AHEAD - (0.001 * cx.sr).min(AHEAD as f32) as usize;
+        let late = ((1.0 - g(P::ahead)) * (0.001 * cx.sr).min(AHEAD as f64)) as usize + AHEAD - (0.001 * cx.sr).min(AHEAD as f64) as usize;
         let cut = Biquad::highpass(g(P::key_cut), 0.707, cx.sr);
         let cutting = g(P::key_cut) > 20.5;
         let (l, r) = inputs.audio(0);
         let key = inputs.audio(if inputs.get(1).is_some() { 1 } else { 0 });
-        let out = &mut out[0];
-        self.heard -= 60.0 * BLOCK as f32 / cx.sr;
+        let [out, cv, ..] = out else { return };
+        self.heard -= 60.0 * BLOCK as f64 / cx.sr;
         for i in 0..BLOCK {
             let mut k = [key.0[i], key.1[i]];
             if cutting {
@@ -141,14 +143,16 @@ impl Processor for Comp {
                 y[c] = x[c] + (wet * makeup - x[c]) * mix;
             }
             [out.l[i], out.r[i]] = if self.listening { k } else { y };
+            let cut = (self.down[0].max(self.down[1]) / 24.0).min(1.0);
+            (cv.l[i], cv.r[i]) = (cut, cut);
         }
     }
 
-    fn reduction(&self) -> f32 {
+    fn reduction(&self) -> f64 {
         self.down[0].max(self.down[1])
     }
 
-    fn tell(&self, said: &mut [f32; SAID]) {
+    fn tell(&self, said: &mut [f64; SAID]) {
         said[0] = self.heard;
     }
 
@@ -158,6 +162,6 @@ impl Processor for Comp {
 }
 
 /// Without the floor of `db`, which is silence.
-fn db_gain(x: f32) -> f32 {
+fn db_gain(x: f64) -> f64 {
     (x * 0.115_129_25).exp()
 }

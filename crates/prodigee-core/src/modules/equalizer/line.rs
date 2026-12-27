@@ -21,15 +21,15 @@ pub struct Line {
     convolver: Convolver,
     way: usize,
     /// The parameters that it has, or is getting.
-    made: Vec<f32>,
-    scale: f32,
+    made: Vec<f64>,
+    scale: f64,
     done: usize,
     working: bool,
     bands: Vec<(usize, Sections)>,
     /// Two pairs of filters: what each side leaves of itself, and what goes from
     /// one to the other.
-    re: [Vec<f32>; 2],
-    im: [Vec<f32>; 2],
+    re: [Vec<f64>; 2],
+    im: [Vec<f64>; 2],
     /// Some band works in the middle or in the sides.
     crossed: bool,
 }
@@ -83,7 +83,7 @@ impl Line {
     }
 
     /// Goes on with the next filter, if the parameters changed.
-    pub fn step(&mut self, p: &[f32], sr: f32) {
+    pub fn step(&mut self, p: &[f64], sr: f64) {
         let (n, middle) = SHAPES[self.way];
         if !self.working {
             // those of the dynamic part are not here
@@ -106,7 +106,7 @@ impl Line {
             0..STEPS => {
                 let from = self.done * part;
                 for k in from..from + part + (self.done == STEPS - 1) as usize {
-                    let m = self.matrix(k as f64 * sr as f64 / n as f64);
+                    let m = self.matrix(k as f64 * sr / n as f64);
                     // where the middle of the filter goes
                     let turn = -std::f64::consts::TAU * (k * middle % n) as f64 / n as f64;
                     let turn = Complex(turn.cos(), turn.sin());
@@ -115,10 +115,10 @@ impl Line {
                         // two real filters in one: a + ib, and conjugated to come back
                         let (re, im) = (&mut self.re[pair], &mut self.im[pair]);
                         if k == 0 || k == n / 2 {
-                            (re[k], im[k]) = (a.0 as f32, -b.0 as f32);
+                            (re[k], im[k]) = (a.0, (-b.0));
                         } else {
-                            (re[k], im[k]) = ((a.0 - b.1) as f32, -(a.1 + b.0) as f32);
-                            (re[n - k], im[n - k]) = ((a.0 + b.1) as f32, (a.1 - b.0) as f32);
+                            (re[k], im[k]) = ((a.0 - b.1), (-(a.1 + b.0)));
+                            (re[n - k], im[n - k]) = ((a.0 + b.1), (a.1 - b.0));
                         }
                     }
                 }
@@ -140,7 +140,7 @@ impl Line {
                     let mut taps = [[0.0; BLOCK]; 4];
                     for i in 0..BLOCK {
                         let at = part * BLOCK + i;
-                        let w = window(at, n, middle) / n as f32;
+                        let w = window(at, n, middle) / n as f64;
                         taps[0][i] = self.re[0][at] * w;
                         taps[1][i] = -self.im[0][at] * w;
                         taps[2][i] = self.re[1][at] * w;
@@ -158,24 +158,24 @@ impl Line {
         self.done += 1;
     }
 
-    pub fn tick(&mut self, x: &mut [[f32; BLOCK]; 2]) {
+    pub fn tick(&mut self, x: &mut [[f64; BLOCK]; 2]) {
         self.convolver.tick(x);
     }
 }
 
 /// The ends of the filter fade away.
-fn window(at: usize, n: usize, middle: usize) -> f32 {
-    use std::f32::consts::{PI, TAU};
+fn window(at: usize, n: usize, middle: usize) -> f64 {
+    use std::f64::consts::{PI, TAU};
     if middle == n / 2 {
-        let t = TAU * at as f32 / n as f32;
+        let t = TAU * at as f64 / n as f64;
         return 0.42 - 0.5 * t.cos() + 0.08 * (2.0 * t).cos();
     }
     // what goes before is short, and what rings after it is long
     let (up, down) = (middle * 3 / 4, n / 4);
     if at < up {
-        0.5 - 0.5 * (PI * at as f32 / up as f32).cos()
+        0.5 - 0.5 * (PI * at as f64 / up as f64).cos()
     } else if at >= n - down {
-        0.5 - 0.5 * (PI * (n - at) as f32 / down as f32).cos()
+        0.5 - 0.5 * (PI * (n - at) as f64 / down as f64).cos()
     } else {
         1.0
     }

@@ -2,7 +2,6 @@
 //! and the threshold over it.
 
 use super::*;
-use prodigee_core::modules::comp;
 
 const TAKEN: Color32 = Color32::from_rgb(255, 176, 46);
 
@@ -57,11 +56,11 @@ pub fn comp(s: &mut Screen) {
         painter.hline(left.x_range(), at(0.0, db).y, Stroke::new(1.0, GRID));
     }
     painter.line_segment([at(FLOOR, FLOOR), at(0.0, 0.0)], Stroke::new(1.0, Color32::from_gray(80)));
-    let curve: Vec<Pos2> = (0..=54).map(|i| FLOOR + i as f32).map(|x| at(x, comp::curve(&s.values, x))).collect();
+    let curve: Vec<Pos2> = (0..=54).map(|i| FLOOR + i as f32).map(|x| at(x, draw::squash(&s.values, x))).collect();
     painter.add(Shape::line(curve, Stroke::new(2.0, INK)));
     let heard = s.controller.said(s.id)[0].clamp(FLOOR, 0.0);
     if heard > FLOOR {
-        painter.circle_filled(at(heard, comp::curve(&s.values, heard)), 4.0, TAKEN);
+        painter.circle_filled(at(heard, draw::squash(&s.values, heard)), 4.0, TAKEN);
     }
     // to a side its threshold, and up its ratio
     let r = s.handle(left.center(), left.size(), "curve");

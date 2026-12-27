@@ -123,14 +123,14 @@ mod tests {
         let mut resampler = Resampler::new(44100.0 / 48000.0);
         let mut out = Vec::new();
         for i in 0..44100 {
-            let x = (std::f32::consts::TAU * 440.0 * i as f32 / 44100.0).sin();
+            let x = (std::f64::consts::TAU * 440.0 * i as f64 / 44100.0).sin();
             resampler.push([x, -x], |f| out.push(f));
         }
         assert!(out.len().abs_diff(48000) <= 2, "{}", out.len());
         // late by those that it needs to look at both sides
         let late = resampler.late() / 44100.0;
         for (i, [l, r]) in out.iter().enumerate().skip(200) {
-            let x = (std::f32::consts::TAU * 440.0 * ((i as f64 / 48000.0 - late) as f32)).sin();
+            let x = (std::f64::consts::TAU * 440.0 * (i as f64 / 48000.0 - late)).sin();
             assert!((l - x).abs() < 0.001 && *r == -l, "{i}: {l} {x}");
         }
     }
@@ -141,7 +141,7 @@ mod card {
     use super::*;
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
     use prodigee_core::dsp::Resampler;
-    use prodigee_core::engine::Frame;
+    use prodigee_core::engine::Heard as Frame;
     use prodigee_core::live::{Player, Shared};
     use cpal::{ErrorKind, FromSample, Sample, SampleFormat, SizedSample, StreamConfig};
 
@@ -188,28 +188,18 @@ mod card {
     }
 
     fn run<T: SizedSample + FromSample<f32>>(device: &cpal::Device, config: StreamConfig, mut player: Player, shared: Arc<Shared>, lost: Arc<AtomicBool>) -> Result<cpal::Stream, cpal::Error> {
-        const PART: usize = 256;
+        const PART: usize = 2048;
         let channels = config.channels as usize;
+        let mut sound = [0f32; PART];
         let stream = device.build_output_stream(
             config,
             move |data: &mut [T], info: &cpal::OutputCallbackInfo| {
                 let time = info.timestamp();
                 shared.output_delay.store(time.playback.duration_since(time.callback).as_secs_f32().to_bits(), Relaxed);
-                let (mut l, mut r) = ([0.0; PART], [0.0; PART]);
-                for part in data.chunks_mut(PART * channels) {
-                    let n = part.len() / channels;
-                    player.render(&mut l[..n].iter_mut().zip(&mut r[..n]));
-                    for (i, frame) in part.chunks_mut(channels).enumerate() {
-                        match frame {
-                            [one] => *one = T::from_sample((l[i] + r[i]) * 0.5),
-                            [left, right, others @ ..] => {
-                                *left = T::from_sample(l[i]);
-                                *right = T::from_sample(r[i]);
-                                others.fill(T::from_sample(0.0));
-                            }
-                            [] => {}
-                        }
-                    }
+                for part in data.chunks_mut(PART / channels * channels) {
+                    let sound = &mut sound[..part.len()];
+                    player.render_all(sound, channels);
+                    part.iter_mut().zip(sound).for_each(|(to, x)| *to = T::from_sample(*x));
                 }
             },
             on_error(lost),
@@ -272,8 +262,8 @@ mod card {
                     let l = f32::from_sample(frame[first]);
                     let r = frame.get(first + 1).map_or(l, |r| f32::from_sample(*r));
                     // if the engine does not read, what is lost is the newest
-                    resampler.push([l, r], |frame| {
-                        let _ = sink.push(frame);
+                    resampler.push([l as f64, r as f64], |frame| {
+                        let _ = sink.push(frame.map(|x| x as f32));
                     });
                 }
             },

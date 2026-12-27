@@ -109,3 +109,35 @@ fn a_tone_is_matched_in_one_change() {
     document.undo();
     assert_eq!(*document.project(), project, "all of it is one step of undo");
 }
+
+/// Groups, macros and plugins, as it asks for them.
+#[test]
+fn it_ties_routes_and_finds_plugins() {
+    let api = MockHttpClient::new();
+    api.push_message_stream(call("t1", "plugins", json!({"words": "nothing-like-this"})));
+    api.push_message_stream(call("t2", "edit_rack", json!({"summary": "A macro and a group", "ops": [
+        {"op": "add", "kind": "knobs", "id": "macro"},
+        {"op": "link", "id": "macro", "param": "k1", "to": "bass", "key": "cutoff", "low": 200, "high": 4000},
+        {"op": "link", "id": "macro", "param": "b1", "to": "bass", "key": "filter", "low": "lp24", "high": "lp12"},
+        {"op": "add", "kind": "channel", "id": "group"},
+        {"op": "route", "id": "bass_ch", "to": "group"}
+    ]})));
+    api.push_message_stream(call("t3", "get_rack", json!({})));
+    api.push_message_stream(BetaMessage::mock("Done."));
+    let client = api.client();
+    let assistant = Assistant::with_client(move || Ok(client.clone()), || {});
+    let mut document = Document::new(demo::project(), Default::default());
+    let channel = document.project().channel_of("bass").unwrap().id.clone();
+    if channel != "bass_ch" {
+        panic!("the demo changed: {channel}");
+    }
+    assistant.ask("a macro", document.project());
+    let (_, errors) = serve(&assistant, &mut document);
+    assert!(errors.is_empty(), "{errors:?}");
+    let requests: Vec<Value> = api.requests().iter().map(|r| r.json()).collect();
+    assert!(result(&requests[1]).to_string().contains("none like that"));
+    let rack = result(&requests[3]).to_string();
+    for text in ["goes to group", "k1 of macro moves cutoff of bass from 200 to 4000"] {
+        assert!(rack.contains(text), "{text}: {}\n{rack}", result(&requests[2]));
+    }
+}

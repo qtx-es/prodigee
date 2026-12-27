@@ -2,17 +2,23 @@
 //! is edited, and how it sounds.
 
 pub mod analysis;
+pub mod arrange;
 pub mod catalog;
 pub mod demo;
 pub mod document;
 pub mod dsp;
 pub mod engine;
 pub mod file;
+pub mod immersive;
 pub mod live;
 pub mod modules;
 pub mod ops;
 pub mod perform;
 pub mod project;
+pub mod smf;
+pub mod stretch;
+pub mod surround;
 pub mod take;
+pub mod time;
 pub mod tone;
 pub mod wav;

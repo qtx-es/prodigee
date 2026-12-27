@@ -1,5 +1,5 @@
 use prodigee_core::analysis::{listen, measure, render};
-use prodigee_core::catalog::{self, CATALOG, SignalKind};
+use prodigee_core::catalog::{self, CATALOG, Param, SignalKind, Spec, Track};
 use prodigee_core::document::Document;
 use prodigee_core::ops::Op;
 use prodigee_core::project::{Content, Project};
@@ -27,12 +27,12 @@ fn tone(params: serde_json::Value, pitch: u8) -> Project {
     ]))
 }
 
-fn sound(p: &Project, takes: &Takes, steps: f32, id: &str) -> [Vec<f32>; 2] {
-    render(p, takes, 48000.0, 0.0, steps, 0.0, &[id]).tracks.remove(id).unwrap()
+fn sound(p: &Project, takes: &Takes, steps: f64, id: &str) -> [Vec<f64>; 2] {
+    render(p, takes, 48000.0, 0.0, steps as f32, 0.0, &[id]).tracks.remove(id).unwrap()
 }
 
-fn peak(x: &[f32]) -> f32 {
-    x.iter().fold(0f32, |m, x| if x.is_finite() { m.max(x.abs()) } else { f32::INFINITY })
+fn peak(x: &[f64]) -> f64 {
+    x.iter().fold(0f64, |m, x| if x.is_finite() { m.max(x.abs()) } else { f64::INFINITY })
 }
 
 #[test]
@@ -133,7 +133,7 @@ fn the_synth_is_in_tune() {
 }
 
 /// Where a rim shot starts.
-fn hits(x: &[f32]) -> Vec<f64> {
+fn hits(x: &[f64]) -> Vec<f64> {
     let mut hits = Vec::new();
     let mut quiet = 2000;
     for (i, x) in x.iter().enumerate() {
@@ -172,10 +172,10 @@ fn notes_sound_once_and_on_time() {
     }
 }
 
-fn play(player: &mut live::Player, frames: usize) -> Vec<f32> {
+fn play(player: &mut live::Player, frames: usize) -> Vec<f64> {
     let (mut l, mut r) = (vec![0.0; frames], vec![0.0; frames]);
     player.render(&mut l.iter_mut().zip(r.iter_mut()));
-    l
+    l.into_iter().map(f64::from).collect()
 }
 
 #[test]
@@ -208,34 +208,53 @@ fn everything_stops_after_stop() {
 /// Every knob at both ends, on every module: no NaN and nothing gigantic.
 #[test]
 fn no_knob_breaks_the_sound() {
-    for s in CATALOG {
-        for p in s.params {
-            for value in [p.min, p.max] {
-                let mut project = tone(serde_json::json!({}), 40);
-                let id = if s.kind == "output" { "out" } else { "x" };
-                let mut list = Vec::new();
-                if s.kind != "output" {
-                    list.push(Op::Add { kind: s.kind.into(), id: id.into(), params: Default::default() });
-                }
-                // the sections of the desk, working
-                list.extend(s.params.iter().filter(|p| p.key.ends_with("_on")).map(|p| Op::set(id, p.key, 1.0)));
-                list.push(Op::set(id, p.key, value));
-                let wire = |a: String, b: String| Op::connect(a.try_into().unwrap(), b.try_into().unwrap());
-                for port in s.inputs.iter().filter(|p| p.signal == SignalKind::Audio) {
-                    list.push(wire("syn.out".into(), format!("{id}.{}", port.key)));
-                }
-                if s.kind != "output" && s.outputs.first().is_some_and(|p| p.signal == SignalKind::Audio) {
-                    list.push(wire(format!("x.{}", s.outputs[0].key), "syn_ch.in".into()));
-                }
-                project.apply(&list).unwrap();
-                let r = render(&project, &Takes::new(), 44100.0, 0.0, 8.0, 0.2, &[id, "out"]);
-                for (track, [l, r]) in &r.tracks {
-                    let peak = peak(l).max(peak(r));
-                    assert!(peak < 150.0, "{}.{} = {value}: peak {peak} in {track}", s.kind, p.key);
-                }
+    let jobs: Vec<_> = CATALOG.iter().flat_map(|s| s.params.iter().flat_map(move |p| [p.min, p.max].map(|value| (*s, p, value)))).collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let wrong = std::sync::Mutex::new(Vec::new());
+    let sample: Takes = [("t".to_string(), Arc::new(Take::new(44100.0, sine(300.0, 1.0).iter().map(|x| *x as f32).collect(), sine(301.0, 1.0).iter().map(|x| *x as f32).collect())))].into();
+    let one = |s: &Spec, p: &Param, value: f32| {
+        let mut project = tone(serde_json::json!({}), 40);
+        let id = if s.kind == "output" { "out" } else { "x" };
+        let mut list = Vec::new();
+        if s.kind != "output" {
+            list.push(Op::Add { kind: s.kind.into(), id: id.into(), params: Default::default() });
+        }
+        if s.sampler {
+            list.push(Op::Sample { id: id.into(), take: Some("t".into()) });
+        }
+        if s.track == Track::Notes {
+            list.extend(ops(serde_json::json!([{"op": "clip", "id": id, "clip": 1, "start": 0, "len": 8, "notes": [{"step": 0, "pitch": 38, "len": 3}, {"step": 1, "pitch": 60, "len": 3}, {"step": 2, "pitch": 91, "len": 2}]}])));
+        }
+        // the sections of the desk, working
+        list.extend(s.params.iter().filter(|p| p.key.ends_with("_on")).map(|p| Op::set(id, p.key, 1.0)));
+        list.push(Op::set(id, p.key, value));
+        let wire = |a: String, b: String| Op::connect(a.try_into().unwrap(), b.try_into().unwrap());
+        for port in s.inputs.iter().filter(|p| p.signal == SignalKind::Audio) {
+            list.push(wire("syn.out".into(), format!("{id}.{}", port.key)));
+        }
+        if s.kind != "output" && s.outputs.first().is_some_and(|p| p.signal == SignalKind::Audio) {
+            list.push(wire(format!("x.{}", s.outputs[0].key), "syn_ch.in".into()));
+        }
+        project.apply(&list).unwrap();
+        let r = render(&project, &sample, 44100.0, 0.0, 8.0, 0.2, &[id, "out"]);
+        for (track, [l, r]) in &r.tracks {
+            let peak = peak(l).max(peak(r));
+            if !(peak < 150.0 && l.iter().chain(r).all(|x| x.is_finite())) {
+                wrong.lock().unwrap().push(format!("{}.{} = {value}: peak {peak} in {track}", s.kind, p.key));
             }
         }
-    }
+    };
+    std::thread::scope(|scope| {
+        for _ in 0..16 {
+            scope.spawn(|| {
+                while let Some(&(s, p, value)) = jobs.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                    one(s, p, value);
+                }
+            });
+        }
+    });
+    let wrong = wrong.into_inner().unwrap();
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 #[test]
@@ -259,30 +278,30 @@ fn loudness_of_a_known_tone() {
     assert!((report.loudness_lufs + 3.0).abs() < 0.4, "{}", report.loudness_lufs);
 }
 
-fn sine(freq: f32, seconds: f32) -> Vec<f32> {
-    (0..(48000.0 * seconds) as usize).map(|i| (std::f32::consts::TAU * freq * i as f32 / 48000.0).sin()).collect()
+fn sine(freq: f64, seconds: f64) -> Vec<f64> {
+    (0..(48000.0 * seconds) as usize).map(|i| (std::f64::consts::TAU * freq * i as f64 / 48000.0).sin()).collect()
 }
 
 /// A track with a take, through a channel with these parameters.
-fn desk(take: Vec<f32>, params: serde_json::Value) -> [Vec<f32>; 2] {
+fn desk(take: Vec<f64>, params: serde_json::Value) -> [Vec<f64>; 2] {
     let p = project(serde_json::json!([
         {"op": "add", "kind": "audio", "id": "a"},
         {"op": "add", "kind": "channel", "id": "a_ch", "params": params},
         {"op": "connect", "from": "a.out", "to": "a_ch.in"},
         {"op": "clip", "id": "a", "clip": 1, "start": 0, "len": 16, "audio": {"take": "t"}}
     ]));
-    let takes = Takes::from([("t".to_string(), Arc::new(Take::new(48000.0, take.clone(), take)))]);
+    let takes = Takes::from([("t".to_string(), Arc::new(Take::of(48000.0, &take, &take)))]);
     sound(&p, &takes, 8.0, "a_ch")
 }
 
-fn level(x: &[f32]) -> f32 {
-    20.0 * (x.iter().map(|x| x * x).sum::<f32>() / x.len() as f32).sqrt().log10() + 3.01
+fn level(x: &[f64]) -> f64 {
+    20.0 * (x.iter().map(|x| x * x).sum::<f64>() / x.len() as f64).sqrt().log10() + 3.01
 }
 
 #[test]
 fn the_desk_does_what_its_knobs_say() {
-    let at = |freq: f32, params: serde_json::Value| level(&desk(sine(freq, 2.0), params)[0][24000..]);
-    let near = |a: f32, b: f32| assert!((a - b).abs() < 0.6, "{a} is not {b}");
+    let at = |freq: f64, params: serde_json::Value| level(&desk(sine(freq, 2.0), params)[0][24000..]);
+    let near = |a: f64, b: f64| assert!((a - b).abs() < 0.6, "{a} is not {b}");
     near(at(1000.0, serde_json::json!({})), 0.0);
     near(at(1000.0, serde_json::json!({"level": -12, "gain": 6})), -6.0);
     near(at(2500.0, serde_json::json!({"hmf": -9})), -9.0);
@@ -309,8 +328,8 @@ fn solo_silences_the_others_and_sends_come_back() {
 
 #[test]
 fn clips_play_the_part_of_the_take_that_they_say() {
-    let ramp: Vec<f32> = (0..96000).map(|i| i as f32 / 96000.0).collect();
-    let takes = Takes::from([("t".to_string(), Arc::new(Take::new(48000.0, ramp.clone(), ramp)))]);
+    let ramp: Vec<f64> = (0..96000).map(|i| i as f64 / 96000.0).collect();
+    let takes = Takes::from([("t".to_string(), Arc::new(Take::of(48000.0, &ramp, &ramp)))]);
     let mut p = project(serde_json::json!([
         {"op": "add", "kind": "audio", "id": "a"},
         {"op": "clip", "id": "a", "clip": 1, "start": 4, "len": 4, "audio": {"take": "t", "offset": 0.5}}
@@ -340,7 +359,7 @@ fn splitting_notes_changes_nothing() {
 fn a_song_is_saved_with_its_takes() {
     let mut p = demo::project();
     p.apply(&ops(serde_json::json!([{"op": "clip", "id": "voice", "clip": 1, "start": 8, "len": 16, "audio": {"take": "take1", "offset": 0.25, "gain": -3}}]))).unwrap();
-    let take = |freq| Arc::new(Take::new(44100.0, sine(freq, 0.5), sine(freq * 2.0, 0.5)));
+    let take = |freq| Arc::new(Take::of(44100.0, &sine(freq, 0.5), &sine(freq * 2.0, 0.5)));
     let takes = Takes::from([("take1".to_string(), take(300.0)), ("unused".to_string(), take(500.0))]);
     let (q, back) = file::load(&file::save(&p, &takes).unwrap()).unwrap();
     assert_eq!(q, p);
@@ -414,7 +433,7 @@ fn live_edits_keep_the_sound() {
     for part in after.chunks(500) {
         assert!(peak(part) > 0.01, "silence after the edit");
     }
-    let jump = after.windows(2).fold(0f32, |m, w| m.max((w[1] - w[0]).abs()));
+    let jump = after.windows(2).fold(0f64, |m, w| m.max((w[1] - w[0]).abs()));
     assert!(jump < 0.25, "click of {jump}");
     // a note that is held when the song jumps does not hang
     control.seek(100.0);
@@ -425,14 +444,15 @@ fn live_edits_keep_the_sound() {
 #[test]
 fn the_description_for_the_ai_is_complete() {
     let text = catalog::describe();
+    println!("{} characters", text.len());
     for s in CATALOG {
         assert!(text.contains(&format!("## {}\n", s.kind)));
-        assert!(s.params.iter().filter(|p| s.kind != "equalizer" || !p.group.starts_with("Band")).all(|p| text.contains(p.key)));
+        assert!(s.params.iter().filter(|p| s.twin(p).is_none()).all(|p| text.contains(&format!("- {}:", p.key))));
     }
 }
 
 /// Prism playing one long note, after the first tenth of a second.
-fn prism(params: serde_json::Value, pitch: u8) -> [Vec<f32>; 2] {
+fn prism(params: serde_json::Value, pitch: u8) -> [Vec<f64>; 2] {
     let p = project(serde_json::json!([
         {"op": "add", "kind": "prism", "id": "p", "params": {"drift": 0, "f1_type": "off", "e1_sustain": 1, "level": 0}},
         {"op": "set", "id": "p", "params": params},
@@ -442,25 +462,25 @@ fn prism(params: serde_json::Value, pitch: u8) -> [Vec<f32>; 2] {
 }
 
 /// Power at each frequency, in bins of 48000 / 32768 Hz.
-fn spectrum(x: &[f32]) -> Vec<f32> {
+fn spectrum(x: &[f64]) -> Vec<f64> {
     let n = x.len();
-    let mut re: Vec<f32> = x.iter().enumerate().map(|(i, x)| {
+    let mut re: Vec<f64> = x.iter().enumerate().map(|(i, x)| {
         // Blackman-Harris
         let t = std::f64::consts::TAU * i as f64 / n as f64;
-        x * (0.35875 - 0.48829 * t.cos() + 0.14128 * (2.0 * t).cos() - 0.01168 * (3.0 * t).cos()) as f32
+        x * (0.35875 - 0.48829 * t.cos() + 0.14128 * (2.0 * t).cos() - 0.01168 * (3.0 * t).cos())
     }).collect();
     let mut im = vec![0.0; n];
     prodigee_core::dsp::fft(&mut re, &mut im);
     (0..n / 2).map(|i| re[i] * re[i] + im[i] * im[i]).collect()
 }
 
-const BIN: f32 = 48000.0 / 32768.0;
+const BIN: f64 = 48000.0 / 32768.0;
 
 /// Decibels of what is not a harmonic, below the harmonics.
-fn dirt(x: &[f32], freq: f32) -> f32 {
+fn dirt(x: &[f64], freq: f64) -> f64 {
     let (mut good, mut bad) = (0.0, 1e-20);
     for (i, p) in spectrum(x).into_iter().enumerate().take((20000.0 / BIN) as usize).skip(20) {
-        let away = (i as f32 * BIN / freq).fract();
+        let away = (i as f64 * BIN / freq).fract();
         if away.min(1.0 - away) * freq < 6.0 * BIN { good += p } else { bad += p }
     }
     10.0 * (bad / good).log10()
@@ -469,7 +489,7 @@ fn dirt(x: &[f32], freq: f32) -> f32 {
 #[test]
 fn prism_is_in_tune() {
     for pitch in [33, 57, 81] {
-        let freq = 440.0 * 2f32.powf((pitch as f32 - 69.0) / 12.0);
+        let freq = 440.0 * 2f64.powf((pitch as f64 - 69.0) / 12.0);
         for engine in ["wavetable", "spectral", "cloud", "modal", "string", "neural"] {
             for bow in [0.0, 0.6] {
                 let [x, _] = prism(serde_json::json!({"a_engine": engine, "a_detune": 0, "decay": 8, "bow": bow}), pitch);
@@ -479,13 +499,13 @@ fn prism_is_in_tune() {
                 let top = near.max_by(|a, b| s[*a].total_cmp(&s[*b])).unwrap();
                 let (mut sum, mut all) = (0.0, 0.0);
                 for i in top - 2..=top + 2 {
-                    sum += s[i] * i as f32;
+                    sum += s[i] * i as f64;
                     all += s[i];
                 }
                 let cents = 1200.0 * (sum / all * BIN / freq).log2();
                 println!("{engine} {pitch} bow {bow}: {cents:.1} cents, peak {:.2}", peak(&x));
                 // with a bow it settles slowly and has noise; besides, a bin is 1.5 Hz
-                let limit = if bow > 0.0 { (0.6 / freq * 1731.0f32).max(3.0) } else { 3.0 };
+                let limit = if bow > 0.0 { (0.6 / freq * 1731.0f64).max(3.0) } else { 3.0 };
                 assert!(cents.abs() < limit, "{engine} at {pitch} is {cents} cents off");
             }
         }
@@ -495,7 +515,7 @@ fn prism_is_in_tune() {
 #[test]
 fn prism_does_not_alias() {
     // a note whose harmonics do not fall over their own reflections
-    let freq = 440.0 * 2f32.powf((91.0 - 69.0) / 12.0);
+    let freq = 440.0 * 2f64.powf((91.0 - 69.0) / 12.0);
     for (warp, amount, limit) in [("none", 0.0, -75.0), ("bend", 0.6, -45.0), ("sync", 0.37, -45.0), ("formant", 0.5, -55.0), ("self", 0.5, -45.0), ("fold", 0.3, -35.0)] {
         // these two are meant for simple waves: with a saw, the feedback is noise by itself
         let table = if warp == "fold" || warp == "self" { 0.0 } else { 0.67 };
@@ -539,9 +559,9 @@ fn prism_sounds_and_holds_in_every_position() {
 }
 
 /// A module of Prism with a sample of a voice of 300 Hz, and what it gives.
-fn sampler(params: serde_json::Value, pitch: u8) -> (Project, Takes, [Vec<f32>; 2]) {
-    let wave: Vec<f32> = (0..96000).map(|i| (1..20).map(|n| (std::f32::consts::TAU * (300.0 * n as f32 * i as f32 / 48000.0).fract()).sin() / n as f32).sum::<f32>() * 0.4).collect();
-    let take = Take::new(48000.0, wave.clone(), wave);
+fn sampler(params: serde_json::Value, pitch: u8) -> (Project, Takes, [Vec<f64>; 2]) {
+    let wave: Vec<f64> = (0..96000).map(|i| (1..20).map(|n| (std::f64::consts::TAU * (300.0 * n as f64 * i as f64 / 48000.0).fract()).sin() / n as f64).sum::<f64>() * 0.4).collect();
+    let take = Take::of(48000.0, &wave, &wave);
     let root = take.pitch().unwrap();
     let takes = Takes::from([("voice".to_string(), Arc::new(take))]);
     let p = project(serde_json::json!([
@@ -556,19 +576,19 @@ fn sampler(params: serde_json::Value, pitch: u8) -> (Project, Takes, [Vec<f32>; 
 }
 
 /// The strongest frequency.
-fn top(x: &[f32]) -> f32 {
+fn top(x: &[f64]) -> f64 {
     let s = spectrum(x);
     let i = (1..s.len() - 1).max_by(|a, b| s[*a].total_cmp(&s[*b])).unwrap();
     let (a, b, c) = (s[i - 1].ln(), s[i].ln(), s[i + 1].ln());
-    (i as f32 + 0.5 * (a - c) / (a - 2.0 * b + c)) * BIN
+    (i as f64 + 0.5 * (a - c) / (a - 2.0 * b + c)) * BIN
 }
 
 #[test]
 fn samples_play_in_tune_and_loop() {
-    let cents = |x: &[f32], pitch: f32| 1200.0 * (top(x) / (440.0 * 2f32.powf((pitch - 69.0) / 12.0))).log2();
+    let cents = |x: &[f64], pitch: f64| 1200.0 * (top(x) / (440.0 * 2f64.powf((pitch - 69.0) / 12.0))).log2();
     for pitch in [50, 69, 93] {
         let (_, _, [x, _]) = sampler(serde_json::json!({"a_engine": "sample", "looping": "on", "loop_start": 0.25, "loop_end": 0.75}), pitch);
-        let off = cents(&x[4800..4800 + 32768], pitch as f32);
+        let off = cents(&x[4800..4800 + 32768], pitch as f64);
         assert!(off.abs() < 4.0, "{pitch}: {off} cents");
         // the sample lasts two seconds, and three octaves up a quarter of one
         assert!(peak(&x[130000..140000]) > 0.05, "{pitch} does not go on");
@@ -576,7 +596,7 @@ fn samples_play_in_tune_and_loop() {
     let (_, _, [x, _]) = sampler(serde_json::json!({"a_engine": "sample"}), 93);
     assert!(peak(&x[130000..]) < 1e-3, "without a loop it ends");
     let (_, _, [x, _]) = sampler(serde_json::json!({"a_engine": "sample", "looping": "on", "loop_start": 0.25, "loop_end": 0.75}), 93);
-    let freq = 440.0 * 2f32.powf(2.0);
+    let freq = 440.0 * 2f64.powf(2.0);
     let dirt = dirt(&x[2000..2000 + 32768], freq);
     println!("sample two octaves up: {dirt:.1} dB");
     assert!(dirt < -45.0, "{dirt}");
@@ -638,18 +658,18 @@ fn presets_sound_alike_in_level_and_respect_the_sample() {
 /// note is played and the time that goes by.
 #[test]
 fn the_network_plays_different_instruments() {
-    let play = |shape: f32, spot: f32| prism(serde_json::json!({"a_engine": "neural", "a_shape": shape, "spot": spot, "vel": 0}), 57);
-    let color = |[x, _]: &[Vec<f32>; 2]| -> Vec<f32> {
+    let play = |shape: f64, spot: f64| prism(serde_json::json!({"a_engine": "neural", "a_shape": shape, "spot": spot, "vel": 0}), 57);
+    let color = |[x, _]: &[Vec<f64>; 2]| -> Vec<f64> {
         let s = spectrum(x);
-        let levels: Vec<f32> = (1..16).map(|n| { let i = (220.0 * n as f32 / BIN) as usize; s[i - 4..i + 6].iter().sum::<f32>() }).collect();
-        let all: f32 = levels.iter().sum();
+        let levels: Vec<f64> = (1..16).map(|n| { let i = (220.0 * n as f64 / BIN) as usize; s[i - 4..i + 6].iter().sum::<f64>() }).collect();
+        let all: f64 = levels.iter().sum();
         levels.iter().map(|l| 10.0 * (l / all + 1e-5).log10()).collect()
     };
     let corners: Vec<_> = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0), (0.5, 0.5)].into_iter().map(|(x, y)| play(x, y)).collect();
     for (i, a) in corners.iter().enumerate() {
         assert!((0.01..3.0).contains(&peak(&a[0])), "corner {i}: {}", peak(&a[0]));
         for b in &corners[..i] {
-            let apart = color(a).iter().zip(color(b)).map(|(a, b)| (a - b).abs()).sum::<f32>() / 15.0;
+            let apart = color(a).iter().zip(color(b)).map(|(a, b)| (a - b).abs()).sum::<f64>() / 15.0;
             assert!(apart > 2.0, "two corners sound the same: {apart} dB");
         }
     }
@@ -737,13 +757,13 @@ fn takes_keep_every_bit_and_change_rate_cleanly() {
     assert_eq!(prodigee_core::wav::read(&data).unwrap().left, x, "also over 0 dB");
     // at another rate: the same tone, and nothing else over -90 dB
     for (sr, to, freq) in [(44100.0, 48000.0, 9000.0), (96000.0, 48000.0, 9000.0), (96000.0, 48000.0, 30000.0)] {
-        let x: Vec<f32> = (0..sr as usize).map(|i| (std::f64::consts::TAU * freq * i as f64 / sr as f64).sin() as f32).collect();
-        let take = Take::at_rate(&Arc::new(Take::new(sr, x.clone(), x)), to);
+        let x: Vec<f64> = (0..sr as usize).map(|i| (std::f64::consts::TAU * freq * i as f64 / sr).sin()).collect();
+        let take = Take::at_rate(&Arc::new(Take::of(sr, &x, &x)), to as f32);
         assert!(take.left.len().abs_diff(to as usize) <= 1);
         let wrong = (2000..46000).map(|i| {
-            let want = if freq < 24000.0 { (std::f64::consts::TAU * freq * i as f64 / to as f64).sin() as f32 } else { 0.0 };
-            (take.left[i] - want).abs()
-        }).fold(0f32, f32::max);
+            let want = if freq < 24000.0 { (std::f64::consts::TAU * freq * i as f64 / to).sin() } else { 0.0 };
+            (take.left[i] as f64 - want).abs()
+        }).fold(0f64, f64::max);
         assert!(20.0 * wrong.log10() < -80.0, "{sr} to {to}: {} dB", 20.0 * wrong.log10());
     }
 }
@@ -782,7 +802,7 @@ fn everything_arrives_together_also_from_the_sends() {
     ]));
     let mut click = vec![0.0; 24000];
     click[6000] = 0.2;
-    let takes: Takes = [("t".to_string(), Arc::new(Take::new(48000.0, click.clone(), click)))].into();
+    let takes: Takes = [("t".to_string(), Arc::new(Take::of(48000.0, &click, &click)))].into();
     let [l, _] = sound(&p, &takes, 8.0, "out");
     // three times the same, in the same sample, with only the ripple of a filter around
     let top = l.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)).unwrap();
@@ -805,7 +825,7 @@ fn the_master_takes_inserts() {
     p.apply(&ops(serde_json::json!([{"op": "set", "id": "comp1", "params": {"mix": 0}}]))).unwrap();
     assert_eq!(p.cable_to("tape1", "in").unwrap().from.to_string(), "out.insert_send");
     let with = sound(&p, &Takes::new(), 32.0, "out");
-    let far = plain[0].iter().zip(&with[0]).skip(200).map(|(a, b)| (a - b).abs()).fold(0f32, f32::max);
+    let far = plain[0].iter().zip(&with[0]).skip(200).map(|(a, b)| (a - b).abs()).fold(0f64, f64::max);
     assert!(far < 2e-3, "{far}");
     p.apply(&p.ops_to_insert("limiter", "out")).unwrap();
     assert_eq!(p.cable_to("limiter1", "in").unwrap().from.module, "tape1");

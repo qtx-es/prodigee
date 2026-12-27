@@ -1,7 +1,7 @@
 use crate::catalog::{Place, Preset, Spec, Track, audio, choice, lin, log};
 use crate::dsp::{Biquad, BiquadState, Delay, Noise, db, pole, to_db};
 use crate::engine::{BLOCK, Context, Inputs, Processor, Signal};
-use std::f32::consts::TAU;
+use std::f64::consts::TAU;
 
 crate::params! {
     space: choice("Space", "Space", &["hall", "room", "plate", "chamber", "cathedral"], 0),
@@ -37,7 +37,9 @@ pub static SPEC: Spec = Spec {
     buses: 0,
     presets: PRESETS,
     sampler: false,
+    zones: 0,
     latency: |_| 0,
+    plugin: None,
     build: |sr| Box::new(Reverb::new(sr)),
 };
 
@@ -56,14 +58,14 @@ const PRESETS: &[Preset] = &[
 ];
 
 /// Seconds that each frequency takes to fade 60 dB, for drawing it.
-pub fn fade(values: &[f32], freq: f32) -> f32 {
+pub fn fade(values: &[f64], freq: f64) -> f64 {
     let g = |i: P| values[i as usize];
     // a line as long as most: the lows, the mids and the highs lose different
     // parts, with two filters of a pole between them
-    const SECONDS: f32 = 0.05;
-    let loss = |part: f32| 10f32.powf(-3.0 * SECONDS / (g(P::decay) * part).max(0.05));
+    const SECONDS: f64 = 0.05;
+    let loss = |part: f64| 10f64.powf(-3.0 * SECONDS / (g(P::decay) * part).max(0.05));
     let (low, mid, high) = (loss(g(P::low_decay)), loss(1.0), loss(g(P::high_decay)));
-    let pole = |at: f32| {
+    let pole = |at: f64| {
         let w = freq / at;
         (1.0 / (1.0 + w * w), -w / (1.0 + w * w))
     };
@@ -75,43 +77,43 @@ pub fn fade(values: &[f32], freq: f32) -> f32 {
 
 const LINES: usize = 16;
 /// Milliseconds of each echo, without common divisors that would make it ring.
-const LENGTHS: [f32; LINES] = [23.17, 26.51, 29.83, 31.37, 34.61, 37.99, 41.27, 44.21, 47.89, 51.43, 55.31, 58.97, 63.59, 68.23, 73.73, 79.39];
+const LENGTHS: [f64; LINES] = [23.17, 26.51, 29.83, 31.37, 34.61, 37.99, 41.27, 44.21, 47.89, 51.43, 55.31, 58.97, 63.59, 68.23, 73.73, 79.39];
 /// Inside of each one, another that spreads it.
-const SPREAD: [f32; LINES] = [3.17, 4.51, 2.83, 5.37, 6.61, 3.99, 7.27, 5.93, 4.21, 8.43, 6.31, 7.87, 9.59, 5.23, 8.89, 10.39];
-const AT_FIRST: [[f32; 4]; 2] = [[4.77, 3.59, 12.73, 9.31], [4.93, 3.41, 12.11, 9.67]];
+const SPREAD: [f64; LINES] = [3.17, 4.51, 2.83, 5.37, 6.61, 3.99, 7.27, 5.93, 4.21, 8.43, 6.31, 7.87, 9.59, 5.23, 8.89, 10.39];
+const AT_FIRST: [[f64; 4]; 2] = [[4.77, 3.59, 12.73, 9.31], [4.93, 3.41, 12.11, 9.67]];
 const EARLY: usize = 14;
 
 /// How the lengths, the early reflections and the spread of each space are.
-const SPACES: [(f32, f32, f32); 5] = [(1.0, 62.0, 1.0), (0.45, 28.0, 0.8), (0.55, 9.0, 1.15), (0.7, 40.0, 1.0), (1.45, 95.0, 1.1)];
+const SPACES: [(f64, f64, f64); 5] = [(1.0, 62.0, 1.0), (0.45, 28.0, 0.8), (0.55, 9.0, 1.15), (0.7, 40.0, 1.0), (1.45, 95.0, 1.1)];
 
 struct Reverb {
     pre: [Delay; 2],
     first: [[Delay; 4]; 2],
     lines: [Delay; LINES],
     spread: [Delay; LINES],
-    low: [f32; LINES],
-    high: [f32; LINES],
-    turn: [f32; LINES],
-    size: f32,
+    low: [f64; LINES],
+    high: [f64; LINES],
+    turn: [f64; LINES],
+    size: f64,
     /// Place from 0 to 1 and gain of each early reflection, for each side.
-    early: [[(f32, f32); EARLY]; 2],
+    early: [[(f64, f64); EARLY]; 2],
     /// Two hands that read a loop faster than it is written.
     pitch: Delay,
-    hand: f32,
-    back: f32,
+    hand: f64,
+    back: f64,
     cuts: [[BiquadState; 2]; 2],
-    loud: f32,
-    ducked: f32,
-    soft: f32,
+    loud: f64,
+    ducked: f64,
+    soft: f64,
 }
 
 impl Reverb {
-    fn new(sr: f32) -> Self {
-        let line = |ms: f32| Delay::new((sr * ms / 1000.0) as usize + 64);
+    fn new(sr: f64) -> Self {
+        let line = |ms: f64| Delay::new((sr * ms / 1000.0) as usize + 64);
         let mut noise = Noise::new(0x1d0c);
         // sparse and without an order, as velvet noise: each one in its cell
         let early = [0, 1].map(|_| std::array::from_fn(|i| {
-            let place = (i as f32 + 0.5 + 0.45 * noise.tick()) / EARLY as f32;
+            let place = (i as f64 + 0.5 + 0.45 * noise.tick()) / EARLY as f64;
             let sign = if noise.tick() > 0.0 { 1.0 } else { -1.0 };
             (place.max(0.01), sign * (1.0 - 0.75 * place))
         }));
@@ -122,7 +124,7 @@ impl Reverb {
             spread: SPREAD.map(|ms| line(ms * 1.5)),
             low: [0.0; LINES],
             high: [0.0; LINES],
-            turn: std::array::from_fn(|i| (i as f32 * 0.618_034).fract()),
+            turn: std::array::from_fn(|i| (i as f64 * 0.618_034).fract()),
             size: 0.0,
             early,
             pitch: line(120.0),
@@ -137,7 +139,7 @@ impl Reverb {
 }
 
 /// An echo that only changes the phase.
-fn pass(line: &mut Delay, x: f32, delay: f32, k: f32) -> f32 {
+fn pass(line: &mut Delay, x: f64, delay: f64, k: f64) -> f64 {
     let old = line.read(delay - 1.0);
     let new = x - k * old;
     line.push(new);
@@ -145,7 +147,7 @@ fn pass(line: &mut Delay, x: f32, delay: f32, k: f32) -> f32 {
 }
 
 /// Mixes all with all, without losing nor adding anything.
-fn hadamard(x: &mut [f32; LINES]) {
+fn hadamard(x: &mut [f64; LINES]) {
     let mut half = LINES / 2;
     while half > 0 {
         for i in (0..LINES).filter(|i| i & half == 0) {
@@ -157,7 +159,7 @@ fn hadamard(x: &mut [f32; LINES]) {
 }
 
 impl Processor for Reverb {
-    fn process(&mut self, cx: &Context, p: &[f32], inputs: &Inputs, out: &mut [Signal]) {
+    fn process(&mut self, cx: &Context, p: &[f64], inputs: &Inputs, out: &mut [Signal]) {
         let g = |i: P| p[i as usize];
         let (scale, early_ms, spreading) = SPACES[g(P::space) as usize];
         let frozen = g(P::freeze) > 0.5;
@@ -169,15 +171,15 @@ impl Processor for Reverb {
         let decay = g(P::decay);
         let turning = self.size;
         // each line loses what corresponds to its length, for each part of the spectrum
-        let seconds: [f32; LINES] = std::array::from_fn(|i| (LENGTHS[i] * turning + SPREAD[i]) / 1000.0);
-        let loss = |part: f32| seconds.map(|s| if frozen { 1.0 } else { 10f32.powf(-3.0 * s / (decay * part).max(0.05)) });
+        let seconds: [f64; LINES] = std::array::from_fn(|i| (LENGTHS[i] * turning + SPREAD[i]) / 1000.0);
+        let loss = |part: f64| seconds.map(|s| if frozen { 1.0 } else { 10f64.powf(-3.0 * s / (decay * part).max(0.05)) });
         let (lows, mids, highs) = (loss(g(P::low_decay)), loss(1.0), loss(g(P::high_decay)));
         let (low, high) = (pole(1.0 / (TAU * 240.0), cx.sr), pole(1.0 / (TAU * g(P::damp)), cx.sr));
         let diffusion = g(P::diffusion);
         let (k_first, k_spread) = ((0.72 * diffusion * spreading).min(0.78), (0.55 * diffusion * spreading).min(0.62));
         let depth = g(P::moving) * 0.00042 * cx.sr;
-        let rates: [f32; LINES] = std::array::from_fn(|i| (0.13 + 0.061 * i as f32) / cx.sr);
-        let mean = mids.iter().sum::<f32>() / LINES as f32;
+        let rates: [f64; LINES] = std::array::from_fn(|i| (0.13 + 0.061 * i as f64) / cx.sr);
+        let mean = mids.iter().sum::<f64>() / LINES as f64;
         // the longer it lasts the more it adds up: half of that is taken back
         let make = if frozen { 1.0 } else { (1.0 - mean * mean).max(1e-3).powf(0.3) } * 0.85;
         let shimmer = if frozen { 0.0 } else { g(P::shimmer) * 1.6 * (1.0 - mean * mean).max(0.0).sqrt() };
@@ -201,7 +203,7 @@ impl Processor for Reverb {
             let mut enter = [0.0; 2];
             for c in 0..2 {
                 self.pre[c].push(x[c]);
-                near[c] = reflections[c].iter().map(|(at, k)| self.pre[c].read(*at) * k).sum::<f32>() * early;
+                near[c] = reflections[c].iter().map(|(at, k)| self.pre[c].read(*at) * k).sum::<f64>() * early;
                 let mut y = self.pre[c].read(predelay);
                 for (line, ms) in self.first[c].iter_mut().zip(AT_FIRST[c]) {
                     y = pass(line, y, ms / 1000.0 * cx.sr, k_first);
@@ -213,7 +215,7 @@ impl Processor for Reverb {
                 self.hand = (self.hand + hand_step).rem_euclid(1.0);
                 let mut lifted = 0.0;
                 for t in [self.hand, (self.hand + 0.5).fract()] {
-                    let window = (t * std::f32::consts::PI).sin().powi(2);
+                    let window = (t * std::f64::consts::PI).sin().powi(2);
                     lifted += self.pitch.read_smooth(2.0 + (1.0 - t) * 0.08 * cx.sr) * window;
                 }
                 self.back = lifted * shimmer;
@@ -265,7 +267,7 @@ impl Processor for Reverb {
         }
     }
 
-    fn reduction(&self) -> f32 {
+    fn reduction(&self) -> f64 {
         self.ducked
     }
 }

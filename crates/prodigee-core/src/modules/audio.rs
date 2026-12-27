@@ -10,7 +10,7 @@ crate::params! {
 pub static SPEC: Spec = Spec {
     kind: "audio",
     title: "Audio Track",
-    about: "Plays the takes that the person recorded or imported, placed as clips in its track. With `rec` on it records when the person presses record; `monitor` lets the input through. Clips of sound do not stretch when the tempo changes.",
+    about: "Plays the takes that the person recorded or imported, placed as clips in its track. With `rec` on it records when the person presses record; `monitor` lets the input through. Clips of sound do not stretch when the tempo changes; they can have fades.",
     color: [62, 92, 128],
     params: PARAMS,
     inputs: &[],
@@ -20,14 +20,16 @@ pub static SPEC: Spec = Spec {
     buses: 0,
     presets: &[],
     sampler: false,
+    zones: 0,
     latency: |_| 0,
+    plugin: None,
     build: |_| Box::new(AudioTrack),
 };
 
 struct AudioTrack;
 
 /// Which sides of the input a track takes.
-pub fn choose(input: f32, l: f32, r: f32) -> (f32, f32) {
+pub fn choose<T: Copy>(input: f64, l: T, r: T) -> (T, T) {
     match input as usize {
         0 => (l, r),
         1 => (l, l),
@@ -36,7 +38,7 @@ pub fn choose(input: f32, l: f32, r: f32) -> (f32, f32) {
 }
 
 impl Processor for AudioTrack {
-    fn process(&mut self, cx: &Context, p: &[f32], _: &Inputs, out: &mut [Signal]) {
+    fn process(&mut self, cx: &Context, p: &[f64], _: &Inputs, out: &mut [Signal]) {
         // so that a cut does not click
         const FADE: f64 = 0.003;
         let out = &mut out[0];
@@ -44,17 +46,31 @@ impl Processor for AudioTrack {
         out.r.fill(0.0);
         for span in cx.spans {
             for clip in cx.clips.iter().filter(|c| c.start < span.to && c.start + c.len > span.from) {
-                let Sound::Audio { take: Some(take), offset, gain } = &clip.sound else { continue };
+                let Sound::Audio { take: Some(take), offset, gain, fades } = &clip.sound else { continue };
+                let moves = cx.time.moves();
+                // each turn starts again: from where, and how long until the end
+                let turn = clip.cycle.map_or(0.0, |c| ((span.from - clip.start).max(0.0) / c).floor() * c);
+                let since = |step: f64| if moves { cx.time.seconds(step) } else { step * cx.step_seconds };
+                let (start, end) = (since(clip.start), since(clip.start + clip.len));
+                let (mut from, now) = (since(clip.start + turn), since(span.from));
+                let mut next = clip.cycle.map_or(f64::INFINITY, |c| clip.start + turn + c);
                 for i in 0..span.n {
-                    let time = span.from + i as f64 * cx.per_sample - clip.start;
-                    if time < 0.0 || time >= clip.len {
+                    let step = span.from + i as f64 * cx.per_sample;
+                    if step < clip.start || step >= clip.start + clip.len {
                         continue;
                     }
-                    let edge = (time.min(clip.len - time) * cx.step_seconds as f64 / FADE).min(1.0) as f32;
-                    let inside = clip.cycle.map_or(time, |c| time % c);
-                    let (l, r) = take.at(offset + inside * cx.step_seconds as f64);
-                    out.l[span.at + i] += l * gain * edge;
-                    out.r[span.at + i] += r * gain * edge;
+                    if step >= next {
+                        from = since(next);
+                        next += clip.cycle.unwrap_or(f64::INFINITY);
+                    }
+                    let time = now + i as f64 / cx.sr;
+                    let (into, left) = ((time - start).max(0.0), (end - time).max(0.0));
+                    // two that cross each other are always as loud
+                    let fade = |t: f64, long: f64| if long > FADE { ((t / long).min(1.0) * std::f64::consts::FRAC_PI_2).sin() } else { (t / FADE).min(1.0) };
+                    let k = gain * fade(into, fades.0) * fade(left, fades.1);
+                    let (l, r) = take.at(offset + time - from);
+                    out.l[span.at + i] += l * k;
+                    out.r[span.at + i] += r * k;
                 }
             }
         }

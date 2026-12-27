@@ -1,6 +1,6 @@
 //! The bridge between the panel and the audio thread, without locks.
 
-use crate::engine::{BLOCK, Engine, Frame, Garbage, Hit, Message, Meter, OVER, Plan, SAID};
+use crate::engine::{BLOCK, Engine, Heard, Garbage, Hit, Message, Meter, OVER, Plan, SAID, Sent, TURN};
 use crate::perform::{Performer, Played};
 use crate::modules::audio::choose;
 use crate::project::{Module, Project};
@@ -21,18 +21,29 @@ pub struct Shared {
     pub input_delay: AtomicU32,
     backlog: AtomicU32,
     /// Seconds that the effects hold the song.
-    latency: AtomicU32,
+    pub latency: AtomicU32,
     /// The loudest that comes in.
     heard: AtomicU32,
+}
+
+/// The frames, and where among them the loop started again and at which step.
+type Written = (Vec<Heard>, Vec<(usize, f32)>);
+
+/// What there is so far, and where the last turn of the loop starts: its step
+/// and its first peak.
+#[derive(Default)]
+struct Shape {
+    peaks: Vec<f32>,
+    turn: Option<(f32, usize)>,
 }
 
 struct Recording {
     /// Where the song was, in steps.
     start: f32,
     /// If there is a track of audio that wants it.
-    writer: Option<JoinHandle<Vec<Frame>>>,
+    writer: Option<JoinHandle<Written>>,
     /// What there is so far, to draw it.
-    peaks: Arc<Mutex<Vec<f32>>>,
+    peaks: Arc<Mutex<Shape>>,
     keys: Performer,
     delay: f32,
     /// To end without waiting for the engine.
@@ -46,13 +57,15 @@ pub struct Recorded {
     /// to be where the person played it.
     pub delay: f32,
     pub sr: f32,
-    frames: Vec<Frame>,
+    frames: Vec<Heard>,
+    /// The seconds at which the loop started again, and at which step.
+    pub turns: Vec<(f32, f32)>,
 }
 
 impl Recorded {
     /// `input` is the parameter of the audio track.
     pub fn take(&self, input: f32) -> Take {
-        let (left, right) = self.frames.iter().map(|f| choose(input, f[0], f[1])).unzip();
+        let (left, right) = self.frames.iter().map(|f| choose(input as f64, f[0], f[1])).unzip();
         Take::new(self.sr, left, right)
     }
 
@@ -62,6 +75,8 @@ impl Recorded {
 }
 
 pub struct Controller {
+    /// The next time a whole plan is sent.
+    stale: bool,
     messages: Producer<Message>,
     garbage: Consumer<Garbage>,
     /// What the engine is playing, or will be when it reads its messages.
@@ -81,6 +96,7 @@ pub struct Controller {
     /// The recording is over, but its last sound is still on its way.
     ending: bool,
     pub click: bool,
+    pub click_level: f32,
 }
 
 pub struct Player {
@@ -113,21 +129,23 @@ pub fn pair(project: &Project, takes: &Takes, sr: f32) -> (Controller, Player) {
         recording: None,
         ending: false,
         click: false,
+        click_level: 1.0,
+        stale: false,
     };
-    let mut engine = Engine::new(plan, sr);
+    let mut engine = Engine::new(plan, sr as f64);
     engine.hits = Some(hits_in);
     (controller, Player { engine, messages: messages_out, garbage: garbage_in, shared })
 }
 
 fn plan(project: &Project, takes: &Takes, sr: f32, meters: &mut HashMap<String, Meter>) -> Box<Plan> {
     meters.retain(|id, _| project.module(id).is_some());
-    Box::new(Plan::new(project, takes, sr, |id| meters.entry(id.into()).or_default().clone()))
+    Box::new(Plan::of(project, takes, sr as f64, true, |id| meters.entry(id.into()).or_default().clone()))
 }
 
 /// Samples that a module takes, which change the plan.
 fn latency(module: &Module) -> usize {
     let spec = module.spec();
-    let values: Vec<f32> = spec.params.iter().map(|p| module.get(p)).collect();
+    let values: Vec<f64> = spec.params.iter().map(|p| module.get(p) as f64).collect();
     (spec.latency)(&values)
 }
 
@@ -137,20 +155,22 @@ fn places(project: &Project, plan: &Plan) -> HashMap<String, usize> {
 
 /// Keeps in memory what the engine records, in its own thread: the panel can be
 /// stopped by a dialog or by being covered, and nothing must be lost.
-fn write_down(mut source: Consumer<Frame>, peaks: Arc<Mutex<Vec<f32>>>, stop: Arc<AtomicBool>) -> JoinHandle<Vec<Frame>> {
+fn write_down(mut source: Consumer<Heard>, shape: Arc<Mutex<Shape>>, stop: Arc<AtomicBool>) -> JoinHandle<Written> {
     std::thread::spawn(move || {
-        let mut frames: Vec<Frame> = Vec::new();
+        let mut frames: Vec<Heard> = Vec::new();
+        let mut turns = Vec::new();
         loop {
             let over = source.is_abandoned() || stop.load(Relaxed);
             while let Ok(frame) = source.pop() {
-                frames.push(frame);
+                if frame[0] == TURN { turns.push((frames.len(), frame[1])) } else { frames.push(frame) }
             }
-            if let Ok(mut peaks) = peaks.lock() {
-                let done = peaks.len() * crate::take::PEAK;
-                peaks.extend(frames[done..].as_chunks::<{ crate::take::PEAK }>().0.iter().map(|c| c.iter().flatten().fold(0f32, |m, x| m.max(x.abs()))));
+            if let Ok(mut shape) = shape.lock() {
+                let done = shape.peaks.len() * crate::take::PEAK;
+                shape.turn = turns.last().map(|(at, step)| (*step, at.div_ceil(crate::take::PEAK)));
+                shape.peaks.extend(frames[done..].as_chunks::<{ crate::take::PEAK }>().0.iter().map(|c| c.iter().flatten().fold(0f32, |m, x| m.max(x.abs()))));
             }
             if over {
-                return frames;
+                return (frames, turns);
             }
             std::thread::sleep(Duration::from_millis(30));
         }
@@ -162,16 +182,19 @@ impl Controller {
     /// every frame; if the engine is late it is tried again on the next one.
     pub fn sync(&mut self, project: &Project, takes: &Takes) {
         while self.garbage.pop().is_ok() {}
-        if *project == self.sent {
+        if *project == self.sent && !self.stale {
             return;
         }
-        let same_shape = project.cables == self.sent.cables
+        let same_shape = !self.stale
+            && project.cables == self.sent.cables
+            && project.meters == self.sent.meters
+            && project.links == self.sent.links
             && project.modules.len() == self.sent.modules.len()
-            && project.modules.iter().zip(&self.sent.modules).all(|(a, b)| a.id == b.id && a.kind == b.kind && a.clips == b.clips && a.sample == b.sample && latency(a) == latency(b));
+            && project.modules.iter().zip(&self.sent.modules).all(|(a, b)| a.id == b.id && a.kind == b.kind && a.clips == b.clips && a.groove == b.groove && a.route == b.route && a.lanes == b.lanes && a.sample == b.sample && a.zones == b.zones && (a.plugin == b.plugin || a.spec().plugin.is_some_and(|p| p.has(a))) && latency(a) == latency(b));
         if same_shape {
             let mut changes = Vec::new();
-            if (project.tempo, project.swing) != (self.sent.tempo, self.sent.swing) {
-                changes.push(Message::Tempo { bpm: project.tempo, swing: project.swing });
+            if (project.tempo, project.swing, &project.tempos) != (self.sent.tempo, self.sent.swing, &self.sent.tempos) {
+                changes.push(Message::Tempo { time: Box::new(project.time()), swing: project.swing as f64 });
             }
             if project.looping != self.sent.looping {
                 changes.push(Message::Loop(project.looping));
@@ -179,7 +202,7 @@ impl Controller {
             for (new, old) in project.modules.iter().zip(&self.sent.modules) {
                 for (param, p) in new.spec().params.iter().enumerate() {
                     if new.get(p) != old.get(p) {
-                        changes.push(Message::Param { node: self.places[&new.id], param, value: new.get(p) });
+                        changes.push(Message::Param { node: self.places[&new.id], param, value: new.get(p) as f64 });
                     }
                 }
             }
@@ -198,6 +221,12 @@ impl Controller {
             let _ = self.messages.push(Message::Plan(plan));
         }
         self.sent = project.clone();
+        self.stale = false;
+    }
+
+    /// Something changed that is not in the song: a plugin that now takes longer.
+    pub fn renew(&mut self) {
+        self.stale = true;
     }
 
     fn send(&mut self, message: Message) -> bool {
@@ -228,8 +257,7 @@ impl Controller {
     }
 
     /// `count_in`: steps of click before starting, if the song is stopped.
-    /// `audio`: also what comes in. Without it the loop goes on turning, to
-    /// play over what was played before.
+    /// `audio`: also what comes in. With the loop, each turn is another version.
     pub fn record(&mut self, count_in: f32, audio: bool) {
         if self.recording.is_some() {
             return;
@@ -240,7 +268,7 @@ impl Controller {
         let wait = if self.playing { 0.0 } else { count_in as f64 };
         if self.send(Message::Record { sink: audio.then_some(sink), wait }) {
             self.playing = true;
-            let peaks = Arc::new(Mutex::new(Vec::new()));
+            let peaks = Arc::new(Mutex::new(Shape::default()));
             let stop = Arc::new(AtomicBool::new(false));
             let writer = audio.then(|| write_down(source, peaks.clone(), stop.clone()));
             self.recording = Some(Recording { start, writer, peaks, keys: Performer::default(), delay: 0.0, stop });
@@ -263,7 +291,7 @@ impl Controller {
     fn hear_hits(&mut self) {
         let get = |x: &AtomicU32| f32::from_bits(x.load(Relaxed));
         // who plays follows what comes out of the speakers
-        let delay = (get(&self.shared.output_delay) + get(&self.shared.latency)).clamp(0.0, 0.5) * self.sent.tempo / 15.0;
+        let delay = (get(&self.shared.output_delay) + get(&self.shared.latency)).clamp(0.0, 0.5) * self.sent.time().bpm(self.step() as f64) as f32 / 15.0;
         while let Ok(hit) = self.hits.pop() {
             let Some(recording) = &mut self.recording else { continue };
             let looping = Some(self.sent.looping).filter(|l| l.on && recording.writer.is_none() && recording.start < l.end);
@@ -302,6 +330,13 @@ impl Controller {
     }
 
     /// From 0 to 1, how loud is what comes in.
+    /// Where the MIDI for the synthesizers outside comes out. Only the last one
+    /// that was asked for has it.
+    pub fn open_midi_out(&mut self) -> Option<Consumer<(u64, Sent)>> {
+        let (sender, receiver) = RingBuffer::new(4096);
+        self.messages.push(Message::MidiOut(Some(sender))).ok().map(|()| receiver)
+    }
+
     pub fn heard(&self) -> f32 {
         f32::from_bits(self.shared.heard.load(Relaxed))
     }
@@ -310,10 +345,13 @@ impl Controller {
         self.recording.is_some() && !self.ending
     }
 
-    /// Where the recording started and its shape so far.
+    /// Where the recording started, or this turn of the loop, and its shape so
+    /// far.
     pub fn recording_shape<R>(&self, draw: impl FnOnce(f32, &[f32]) -> R) -> Option<R> {
         let recording = self.recording.as_ref()?;
-        Some(draw(recording.start, &recording.peaks.lock().ok()?))
+        let shape = recording.peaks.lock().ok()?;
+        let (start, from) = shape.turn.unwrap_or((recording.start, 0));
+        Some(draw(start, shape.peaks.get(from..).unwrap_or(&[])))
     }
 
     /// The recording, once it is complete.
@@ -330,8 +368,7 @@ impl Controller {
         }
         self.ending = false;
         let r = self.recording.take()?;
-        let frames = r.writer.and_then(|w| w.join().ok()).unwrap_or_default();
-        Some(Recorded { start: r.start, delay: r.delay.clamp(0.0, 1.0), sr: self.sr, frames })
+        Some(self.made(r))
     }
 
     /// What was recorded until now, when the audio thread is not going to answer
@@ -339,18 +376,30 @@ impl Controller {
     pub fn cut(&mut self) -> Option<Recorded> {
         let recording = self.recording.take()?;
         recording.stop.store(true, Relaxed);
-        let frames = recording.writer.and_then(|w| w.join().ok()).unwrap_or_default();
-        Some(Recorded { start: recording.start, delay: recording.delay.clamp(0.0, 1.0), sr: self.sr, frames })
+        Some(self.made(recording))
+    }
+
+    fn made(&self, r: Recording) -> Recorded {
+        let (frames, turns) = r.writer.and_then(|w| w.join().ok()).unwrap_or_default();
+        let turns = turns.into_iter().map(|(at, step)| (at as f32 / self.sr, step)).collect();
+        Recorded { start: r.start, delay: r.delay.clamp(0.0, 1.0), sr: self.sr, frames, turns }
     }
 
     pub fn set_click(&mut self, on: bool) {
-        if self.send(Message::Click(on)) {
+        if self.send(Message::Click(if on { self.click_level as f64 } else { 0.0 })) {
             self.click = on;
         }
     }
 
+    /// 1 is as it comes; also that of the count before recording.
+    pub fn set_click_level(&mut self, level: f32) {
+        self.click_level = level.clamp(0.0, 4.0);
+        self.send(Message::Count(self.click_level as f64));
+        self.set_click(self.click);
+    }
+
     /// Returns where to leave the frames that come in.
-    pub fn open_input(&mut self) -> Option<Producer<Frame>> {
+    pub fn open_input(&mut self) -> Option<Producer<Heard>> {
         let (producer, consumer) = RingBuffer::new(16384);
         self.send(Message::Input(Some(consumer))).then_some(producer)
     }
@@ -373,13 +422,23 @@ impl Controller {
     pub fn key(&mut self, module: &str, pitch: u8, vel: f32) {
         if let Some(&node) = self.places.get(module) {
             let tag = self.tag(module);
-            self.send(Message::Key { node, tag, pitch, vel });
+            self.send(Message::Key { node, tag, pitch, vel: vel as f64 });
         }
     }
 
     /// Where the song is, in steps.
     pub fn step(&self) -> f32 {
         f32::from_bits(self.shared.step.load(Relaxed))
+    }
+
+    /// The step that is coming out of the speakers now.
+    pub fn heard_step(&self) -> f32 {
+        let get = |x: &AtomicU32| f32::from_bits(x.load(Relaxed));
+        let delay = (get(&self.shared.output_delay) + get(&self.shared.latency)).clamp(0.0, 0.5) * self.sent.time().bpm(self.step() as f64) as f32 / 15.0;
+        let step = self.step() - delay;
+        // just after the loop came back, its end is still sounding
+        let l = self.sent.looping;
+        if l.on && step < l.start && self.step() >= l.start { step + l.end - l.start } else { step.max(0.0) }
     }
 
     pub fn level(&self, module: &str) -> f32 {
@@ -422,9 +481,22 @@ impl Controller {
 impl Player {
     /// To be called from the audio thread, with any number of frames.
     pub fn render(&mut self, frames: &mut dyn Iterator<Item = (&mut f32, &mut f32)>) {
+        let (engine, mut messages) = self.parts();
+        engine.render(frames, &mut messages);
+    }
+
+    /// The same for a sound card with any number of loudspeakers, one frame after
+    /// another. With enough of them they play the format of the desk, if it is
+    /// not for headphones; if not, the first two have the song.
+    pub fn render_all(&mut self, data: &mut [f32], channels: usize) {
+        let (engine, mut messages) = self.parts();
+        engine.render_all(data, channels, &mut messages);
+    }
+
+    fn parts(&mut self) -> (&mut Engine, impl FnMut(&mut Engine)) {
         let Player { engine, messages, garbage, shared } = self;
-        let sr = engine.sr();
-        engine.render(frames, &mut |engine| {
+        let sr = engine.sr() as f32;
+        (engine, move |engine: &mut Engine| {
             // without room for the old plan a new one has to wait
             while !garbage.is_full()
                 && let Ok(message) = messages.pop()
@@ -435,8 +507,8 @@ impl Player {
             }
             shared.step.store((engine.step as f32).to_bits(), Relaxed);
             shared.latency.store((engine.latency() as f32 / sr).to_bits(), Relaxed);
-            shared.heard.store(engine.heard.to_bits(), Relaxed);
+            shared.heard.store((engine.heard as f32).to_bits(), Relaxed);
             shared.backlog.store((engine.backlog().saturating_sub(BLOCK) as f32 / sr).to_bits(), Relaxed);
-        });
+        })
     }
 }

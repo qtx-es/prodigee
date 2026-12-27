@@ -1,48 +1,49 @@
 //! Small pieces that the modules share.
 
 use crate::engine::{BLOCK, Frame};
-use std::f32::consts::{PI, TAU};
+use std::f64::consts::{PI, TAU};
 
-pub fn db(value: f32) -> f32 {
-    if value <= -60.0 { 0.0 } else { 10f32.powf(value / 20.0) }
+pub fn db(value: f64) -> f64 {
+    if value <= -60.0 { 0.0 } else { 10f64.powf(value / 20.0) }
 }
 
-pub fn to_db(gain: f32) -> f32 {
+pub fn to_db(gain: f64) -> f64 {
     20.0 * gain.max(1e-6).log10()
 }
 
 /// Coefficient of a one pole filter that covers 63% of the way in `seconds`.
-pub fn pole(seconds: f32, sr: f32) -> f32 {
+pub fn pole(seconds: f64, sr: f64) -> f64 {
     1.0 - (-1.0 / (seconds.max(1e-5) * sr)).exp()
 }
 
 /// A gain that goes from its last value to the new one along a block.
 #[derive(Default)]
-pub struct Ramp(f32);
+pub struct Ramp(f64);
 
 impl Ramp {
-    pub fn to(&mut self, target: f32, n: usize) -> impl Iterator<Item = f32> + use<> {
-        let (from, step) = (self.0, (target - self.0) / n as f32);
+    pub fn to(&mut self, target: f64, n: usize) -> impl Iterator<Item = f64> + use<> {
+        let (from, step) = (self.0, (target - self.0) / n as f64);
         self.0 = target;
-        (1..=n).map(move |i| from + step * i as f32)
+        (1..=n).map(move |i| from + step * i as f64)
     }
 }
 
+#[derive(Clone, Copy)]
 pub struct Noise(u32);
 
 impl Noise {
     pub fn new(seed: u32) -> Self {
         Noise(seed | 1)
     }
-    pub fn tick(&mut self) -> f32 {
+    pub fn tick(&mut self) -> f64 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 17;
         self.0 ^= self.0 << 5;
-        self.0 as i32 as f32 / i32::MAX as f32
+        self.0 as i32 as f64 / i32::MAX as f64
     }
 }
 
-fn blep(t: f32, dt: f32) -> f32 {
+fn blep(t: f64, dt: f64) -> f64 {
     if t < dt {
         let x = t / dt;
         2.0 * x - x * x - 1.0
@@ -56,7 +57,7 @@ fn blep(t: f32, dt: f32) -> f32 {
 
 /// saw, square, triangle, sine; `phase` goes from 0 to 1 and `dt` is what it
 /// advances per sample. The corners are rounded so that they do not alias.
-pub fn wave(shape: usize, phase: f32, dt: f32) -> f32 {
+pub fn wave(shape: usize, phase: f64, dt: f64) -> f64 {
     match shape {
         0 => 2.0 * phase - 1.0 - blep(phase, dt),
         1 => {
@@ -71,20 +72,20 @@ pub fn wave(shape: usize, phase: f32, dt: f32) -> f32 {
 /// State variable filter, trapezoidal: stable when the cutoff moves.
 #[derive(Default, Clone, Copy)]
 pub struct Svf {
-    a: f32,
-    b: f32,
+    a: f64,
+    b: f64,
 }
 
 #[derive(Clone, Copy)]
 pub struct SvfCoef {
-    g: f32,
-    k: f32,
-    d: f32,
+    g: f64,
+    k: f64,
+    d: f64,
 }
 
 impl SvfCoef {
     /// `q` of 0.707 is flat.
-    pub fn new(cutoff: f32, q: f32, sr: f32) -> Self {
+    pub fn new(cutoff: f64, q: f64, sr: f64) -> Self {
         let g = (PI * (cutoff / sr).clamp(0.0001, 0.48)).tan();
         let k = 1.0 / q;
         SvfCoef { g, k, d: 1.0 / (1.0 + g * (g + k)) }
@@ -93,7 +94,7 @@ impl SvfCoef {
 
 impl Svf {
     /// Low, band and high pass.
-    pub fn tick(&mut self, x: f32, c: &SvfCoef) -> (f32, f32, f32) {
+    pub fn tick(&mut self, x: f64, c: &SvfCoef) -> (f64, f64, f64) {
         let high = (x - (c.g + c.k) * self.a - self.b) * c.d;
         let band = c.g * high + self.a;
         self.a = c.g * high + band;
@@ -105,21 +106,21 @@ impl Svf {
 
 #[derive(Clone, Copy, Default)]
 pub struct AdsrCoef {
-    pub attack: f32,
-    pub decay: f32,
-    pub sustain: f32,
-    pub release: f32,
+    pub attack: f64,
+    pub decay: f64,
+    pub sustain: f64,
+    pub release: f64,
 }
 
 impl AdsrCoef {
-    pub fn new(a: f32, d: f32, s: f32, r: f32, sr: f32) -> Self {
+    pub fn new(a: f64, d: f64, s: f64, r: f64, sr: f64) -> Self {
         AdsrCoef { attack: 1.0 / (a * sr).max(1.0), decay: pole(d / 4.0, sr), sustain: s, release: pole(r / 4.0, sr) }
     }
 }
 
 #[derive(Clone, Copy, Default)]
 pub struct Adsr {
-    pub level: f32,
+    pub level: f64,
     attacking: bool,
 }
 
@@ -129,7 +130,7 @@ impl Adsr {
         self.attacking = true;
     }
 
-    pub fn tick(&mut self, gate: bool, c: &AdsrCoef) -> f32 {
+    pub fn tick(&mut self, gate: bool, c: &AdsrCoef) -> f64 {
         if !gate {
             self.attacking = false;
             self.level -= self.level * c.release;
@@ -150,14 +151,14 @@ impl Adsr {
 #[derive(Default)]
 pub struct Squash {
     /// Decibels that it is taking away.
-    pub down: f32,
+    pub down: f64,
 }
 
 impl Squash {
-    pub fn tick(&mut self, level: f32, threshold: f32, ratio: f32, attack: f32, release: f32) -> f32 {
+    pub fn tick(&mut self, level: f64, threshold: f64, ratio: f64, attack: f64, release: f64) -> f64 {
         let want = (to_db(level) - threshold).max(0.0) * (1.0 - 1.0 / ratio);
         self.down += (want - self.down) * if want > self.down { attack } else { release };
-        10f32.powf(-self.down / 20.0)
+        10f64.powf(-self.down / 20.0)
     }
 }
 
@@ -197,8 +198,8 @@ impl Analog {
 }
 
 impl Biquad {
-    pub fn matched(freq: f64, sr: f32, analog: Analog) -> Self {
-        let w = std::f64::consts::TAU * (freq / sr as f64).clamp(1e-5, 0.497);
+    pub fn matched(freq: f64, sr: f64, analog: Analog) -> Self {
+        let w = std::f64::consts::TAU * (freq / sr).clamp(1e-5, 0.497);
         let q = analog.a / 2.0;
         let turn = if q <= 1.0 { ((1.0 - q * q).sqrt() * w).cos() } else { ((q * q - 1.0).sqrt() * w).cosh() };
         let a = [-2.0 * (-q * w).exp() * turn, (-2.0 * q * w).exp()];
@@ -224,23 +225,23 @@ impl Biquad {
         Biquad { b: [b0, (low.sqrt() - high.sqrt()) / 2.0, -middle / (4.0 * b0)], a }
     }
 
-    pub fn highpass(freq: f32, q: f32, sr: f32) -> Self {
-        Self::matched(freq as f64, sr, Analog { b: [1.0, 0.0, 0.0], a: 1.0 / q as f64 })
+    pub fn highpass(freq: f64, q: f64, sr: f64) -> Self {
+        Self::matched(freq, sr, Analog { b: [1.0, 0.0, 0.0], a: 1.0 / q })
     }
 
-    pub fn lowpass(freq: f32, q: f32, sr: f32) -> Self {
-        Self::matched(freq as f64, sr, Analog { b: [0.0, 0.0, 1.0], a: 1.0 / q as f64 })
+    pub fn lowpass(freq: f64, q: f64, sr: f64) -> Self {
+        Self::matched(freq, sr, Analog { b: [0.0, 0.0, 1.0], a: 1.0 / q })
     }
 
     /// Only what is around `freq`, at 0 dB.
-    pub fn band(freq: f32, q: f32, sr: f32) -> Self {
-        let a = 1.0 / q as f64;
-        Self::matched(freq as f64, sr, Analog { b: [0.0, a, 0.0], a })
+    pub fn band(freq: f64, q: f64, sr: f64) -> Self {
+        let a = 1.0 / q;
+        Self::matched(freq, sr, Analog { b: [0.0, a, 0.0], a })
     }
 
     /// The opposite.
-    pub fn notch(freq: f32, q: f32, sr: f32) -> Self {
-        Self::matched(freq as f64, sr, Analog { b: [1.0, 0.0, 1.0], a: 1.0 / q as f64 })
+    pub fn notch(freq: f64, q: f64, sr: f64) -> Self {
+        Self::matched(freq, sr, Analog { b: [1.0, 0.0, 1.0], a: 1.0 / q })
     }
 
     /// The one that undoes it, and a gain. Boosts match much better than cuts, so
@@ -250,23 +251,23 @@ impl Biquad {
         Biquad { b: [gain / a, gain * self.a[0] / a, gain * self.a[1] / a], a: [b / a, c / a] }
     }
 
-    pub fn peak(freq: f32, q: f32, gain_db: f32, sr: f32) -> Self {
-        let (a, q) = (10f64.powf(gain_db.abs() as f64 / 40.0), q as f64);
-        let boost = Self::matched(freq as f64, sr, Analog { b: [1.0, a / q, 1.0], a: 1.0 / (a * q) });
+    pub fn peak(freq: f64, q: f64, gain_db: f64, sr: f64) -> Self {
+        let (a, q) = (10f64.powf(gain_db.abs() / 40.0), q);
+        let boost = Self::matched(freq, sr, Analog { b: [1.0, a / q, 1.0], a: 1.0 / (a * q) });
         if gain_db < 0.0 { boost.inverse(1.0) } else { boost }
     }
 
     /// `side` is 1 for the low shelf and -1 for the high one.
-    pub fn shelf(side: f32, freq: f32, gain_db: f32, sr: f32) -> Self {
-        Self::shelf_q(side, freq, std::f32::consts::FRAC_1_SQRT_2, gain_db, sr)
+    pub fn shelf(side: f64, freq: f64, gain_db: f64, sr: f64) -> Self {
+        Self::shelf_q(side, freq, std::f64::consts::FRAC_1_SQRT_2, gain_db, sr)
     }
 
     /// With more `q` it is steeper, and over 0.7 it goes past. Up to 1.4.
-    pub fn shelf_q(side: f32, freq: f32, q: f32, gain_db: f32, sr: f32) -> Self {
-        let a = 10f64.powf(gain_db.abs() as f64 / 40.0);
-        let q = q.min(1.4) as f64;
+    pub fn shelf_q(side: f64, freq: f64, q: f64, gain_db: f64, sr: f64) -> Self {
+        let a = 10f64.powf(gain_db.abs() / 40.0);
+        let q = q.min(1.4);
         // the poles of a shelf are to a side of its middle
-        let low = Self::matched(freq as f64 / a.sqrt(), sr, Analog { b: [1.0, a / q, a * a], a: 1.0 / q });
+        let low = Self::matched(freq / a.sqrt(), sr, Analog { b: [1.0, a / q, a * a], a: 1.0 / q });
         let scaled = |k: f64| Biquad { b: low.b.map(|b| b * k), a: low.a };
         // a high shelf is a gain without its low shelf
         match (side > 0.0, gain_db >= 0.0) {
@@ -285,23 +286,23 @@ impl Biquad {
         self.a
     }
 
-    pub fn times(self, k: f32) -> Self {
-        Biquad { b: self.b.map(|b| b * k as f64), a: self.a }
+    pub fn times(self, k: f64) -> Self {
+        Biquad { b: self.b.map(|b| b * k), a: self.a }
     }
 
-    pub fn tick(&self, s: &mut BiquadState, x: f32) -> f32 {
-        let x = x as f64;
+    pub fn tick(&self, s: &mut BiquadState, x: f64) -> f64 {
+        let x = x;
         let y = self.b[0] * x + s.0[0];
         s.0[0] = self.b[1] * x - self.a[0] * y + s.0[1];
         s.0[1] = self.b[2] * x - self.a[1] * y;
-        y as f32
+        y
     }
 
     /// Gain at a frequency.
-    pub fn gain(&self, freq: f32, sr: f32) -> f32 {
-        let (sin, cos) = (std::f64::consts::TAU * freq as f64 / sr as f64).sin_cos();
+    pub fn gain(&self, freq: f64, sr: f64) -> f64 {
+        let (sin, cos) = (std::f64::consts::TAU * freq / sr).sin_cos();
         let part = |[a, b, c]: [f64; 3]| ((a + c) * cos + b).powi(2) + ((a - c) * sin).powi(2);
-        (part(self.b) / part([1.0, self.a[0], self.a[1]])).sqrt() as f32
+        (part(self.b) / part([1.0, self.a[0], self.a[1]])).sqrt()
     }
 }
 
@@ -315,42 +316,48 @@ pub struct Quad {
     down: [Half<47>; 2],
     down2: [Half<11>; 2],
     /// So that the delay is a whole number of samples.
-    pad: [f32; 2],
+    pad: [f64; 2],
 }
 
-pub type Fine = [[f32; BLOCK * 4]; 2];
+pub type Fine = [[f64; BLOCK * 4]; 2];
 
 /// Half of the band. `SIDE` samples at each side of the middle one, at the
 /// higher rate; every other one is zero.
-struct Half<const SIDE: usize> {
-    taps: Vec<f32>,
+pub struct Half<const SIDE: usize> {
+    taps: Vec<f64>,
     /// The last ones, twice.
-    even: Vec<f32>,
-    odd: Vec<f32>,
+    even: Vec<f64>,
+    odd: Vec<f64>,
     at: usize,
 }
 
+impl<const SIDE: usize> Default for Half<SIDE> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl<const SIDE: usize> Half<SIDE> {
-    fn new() -> Self {
+    pub fn new() -> Self {
         let n = SIDE + 1;
         let row: Vec<f64> = (0..n).map(|i| (2 * i) as f64 - SIDE as f64).map(|x| sinc(x, 0.25) * kaiser(x / (SIDE + 1) as f64, 9.6)).collect();
         let sum: f64 = row.iter().sum();
-        Half { taps: row.iter().map(|x| (x / sum) as f32).collect(), even: vec![0.0; 2 * n], odd: vec![0.0; 2 * n], at: 0 }
+        Half { taps: row.iter().map(|x| x / sum).collect(), even: vec![0.0; 2 * n], odd: vec![0.0; 2 * n], at: 0 }
     }
 
-    fn store(line: &mut [f32], at: usize, x: f32) {
+    fn store(line: &mut [f64], at: usize, x: f64) {
         let n = line.len() / 2;
         line[at] = x;
         line[at + n] = x;
     }
 
-    fn sum(&self, line: &[f32]) -> f32 {
+    fn sum(&self, line: &[f64]) -> f64 {
         let n = SIDE + 1;
         line[self.at..self.at + n].iter().zip(&self.taps).map(|(x, k)| x * k).sum()
     }
 
     /// Two for each one.
-    fn up(&mut self, x: f32) -> [f32; 2] {
+    pub fn up(&mut self, x: f64) -> [f64; 2] {
         let n = SIDE + 1;
         Self::store(&mut self.even, self.at, x);
         self.at = (self.at + 1) % n;
@@ -358,7 +365,7 @@ impl<const SIDE: usize> Half<SIDE> {
         [self.sum(&self.even), self.even[self.at + n / 2]]
     }
 
-    fn down(&mut self, [a, b]: [f32; 2]) -> f32 {
+    pub fn down(&mut self, [a, b]: [f64; 2]) -> f64 {
         let n = SIDE + 1;
         Self::store(&mut self.even, self.at, a);
         Self::store(&mut self.odd, self.at, b);
@@ -376,7 +383,7 @@ impl Default for Quad {
 impl Quad {
     pub const LATE: usize = 53;
 
-    pub fn up(&mut self, l: &[f32; BLOCK], r: &[f32; BLOCK]) -> Fine {
+    pub fn up(&mut self, l: &[f64; BLOCK], r: &[f64; BLOCK]) -> Fine {
         let mut fine = [[0.0; BLOCK * 4]; 2];
         for (c, x) in [l, r].into_iter().enumerate() {
             for (x, four) in x.iter().zip(fine[c].as_chunks_mut::<4>().0) {
@@ -387,7 +394,7 @@ impl Quad {
         fine
     }
 
-    pub fn down(&mut self, fine: &Fine) -> [[f32; BLOCK]; 2] {
+    pub fn down(&mut self, fine: &Fine) -> [[f64; BLOCK]; 2] {
         let mut out = [[0.0; BLOCK]; 2];
         for c in 0..2 {
             for (y, four) in out[c].iter_mut().zip(fine[c].as_chunks::<4>().0) {
@@ -411,7 +418,7 @@ impl Dry {
         Dry { line: vec![[0.0; 2]; late.max(1)], at: 0 }
     }
 
-    pub fn tick(&mut self, l: f32, r: f32) -> Frame {
+    pub fn tick(&mut self, l: f64, r: f64) -> Frame {
         let old = std::mem::replace(&mut self.line[self.at], [l, r]);
         self.at = (self.at + 1) % self.line.len();
         old
@@ -419,7 +426,7 @@ impl Dry {
 }
 
 pub struct Delay {
-    data: Vec<f32>,
+    data: Vec<f64>,
     at: usize,
 }
 
@@ -428,7 +435,7 @@ impl Delay {
         Delay { data: vec![0.0; (max + 4).next_power_of_two()], at: 0 }
     }
 
-    pub fn push(&mut self, x: f32) {
+    pub fn push(&mut self, x: f64) {
         self.at = (self.at + 1) & (self.data.len() - 1);
         self.data[self.at] = x;
     }
@@ -439,8 +446,8 @@ impl Delay {
 
     /// The same as `read` with a cubic, which keeps the highs: for loops that
     /// go through it many times. `delay` is at least 1.
-    pub fn read_smooth(&self, delay: f32) -> f32 {
-        let delay = delay.clamp(1.0, (self.data.len() - 4) as f32);
+    pub fn read_smooth(&self, delay: f64) -> f64 {
+        let delay = delay.clamp(1.0, (self.data.len() - 4) as f64);
         let (whole, t) = (delay as usize, delay.fract());
         let mask = self.data.len() - 1;
         let [a, b, c, d] = [0, 1, 2, 3].map(|i| self.data[self.at.wrapping_sub(whole + i).wrapping_add(1) & mask]);
@@ -450,8 +457,8 @@ impl Delay {
     }
 
     /// What was pushed `delay` samples ago; 0 is the last one.
-    pub fn read(&self, delay: f32) -> f32 {
-        let delay = delay.clamp(0.0, (self.data.len() - 2) as f32);
+    pub fn read(&self, delay: f64) -> f64 {
+        let delay = delay.clamp(0.0, (self.data.len() - 2) as f64);
         let (whole, part) = (delay as usize, delay.fract());
         let mask = self.data.len() - 1;
         let a = self.data[self.at.wrapping_sub(whole) & mask];
@@ -488,7 +495,7 @@ pub struct Resampler {
     at: f64,
     half: usize,
     /// For each of the 512 places between two samples, and the next one.
-    table: Vec<f32>,
+    table: Vec<f64>,
     /// Twice the same, so that it can always be read in a row.
     last: Vec<Frame>,
     place: usize,
@@ -507,7 +514,7 @@ impl Resampler {
             let t = place as f64 / PLACES as f64;
             let row: Vec<f64> = (0..taps).map(|i| i as f64 - (half - 1) as f64 - t).map(|x| sinc(x, cut) * kaiser(x / half as f64, 9.0)).collect();
             let sum: f64 = row.iter().sum();
-            table.extend(row.iter().map(|x| (x / sum) as f32));
+            table.extend(row.iter().map(|x| x / sum));
         }
         Resampler { ratio, at: 0.0, half, table, last: vec![[0.0; 2]; 2 * taps], place: 0 }
     }
@@ -535,7 +542,7 @@ impl Resampler {
         let last = &self.last[self.place..self.place + taps];
         while self.at < 1.0 {
             let x = self.at * PLACES as f64;
-            let (row, t) = (x as usize * taps, x.fract() as f32);
+            let (row, t) = (x as usize * taps, x.fract());
             let (a, b) = (&self.table[row..row + taps], &self.table[row + taps..row + 2 * taps]);
             let mut sum = [0.0; 2];
             for ((frame, a), b) in last.iter().zip(a).zip(b) {
@@ -551,7 +558,7 @@ impl Resampler {
 }
 
 /// In place, for lengths that are a power of two.
-pub fn fft(re: &mut [f32], im: &mut [f32]) {
+pub fn fft(re: &mut [f64], im: &mut [f64]) {
     let n = re.len();
     let mut j = 0;
     for i in 1..n {
@@ -569,7 +576,7 @@ pub fn fft(re: &mut [f32], im: &mut [f32]) {
     let mut len = 2;
     while len <= n {
         for k in 0..len / 2 {
-            let (sin, cos) = (-TAU * k as f32 / len as f32).sin_cos();
+            let (sin, cos) = (-TAU * k as f64 / len as f64).sin_cos();
             for i in (k..n).step_by(len) {
                 let m = i + len / 2;
                 let (x, y) = (re[m] * cos - im[m] * sin, re[m] * sin + im[m] * cos);
@@ -690,12 +697,12 @@ impl Magnet {
 /// longer filters. It is `TruePeak::LATE` samples late.
 #[derive(Clone)]
 pub struct TruePeak {
-    taps: [[f32; 24]; 3],
-    last: [f32; 48],
+    taps: [[f64; 24]; 3],
+    last: [f64; 48],
     at: usize,
     /// The two before, at the higher rate.
-    a: f32,
-    b: f32,
+    a: f64,
+    b: f64,
 }
 
 impl Default for TruePeak {
@@ -703,7 +710,7 @@ impl Default for TruePeak {
         let taps = [0.25, 0.5, 0.75].map(|t| {
             let row: [f64; 24] = std::array::from_fn(|i| i as f64 - 11.0 - t).map(|x| sinc(x, 0.5) * kaiser(x / 12.0, 6.0));
             let sum: f64 = row.iter().sum();
-            row.map(|x| (x / sum) as f32)
+            row.map(|x| (x / sum) as f64)
         });
         TruePeak { taps, last: [0.0; 48], at: 0, a: 0.0, b: 0.0 }
     }
@@ -712,13 +719,13 @@ impl Default for TruePeak {
 impl TruePeak {
     pub const LATE: usize = 13;
 
-    pub fn tick(&mut self, x: f32) -> f32 {
+    pub fn tick(&mut self, x: f64) -> f64 {
         self.last[self.at] = x;
         self.last[self.at + 24] = x;
         self.at = (self.at + 1) % 24;
         let last = &self.last[self.at..self.at + 24];
-        let between = self.taps.each_ref().map(|t| t.iter().zip(last).map(|(k, x)| k * x).sum::<f32>());
-        let mut most = 0f32;
+        let between = self.taps.each_ref().map(|t| t.iter().zip(last).map(|(k, x)| k * x).sum::<f64>());
+        let mut most = 0f64;
         for c in [last[11], between[0], between[1], between[2]] {
             let (a, b) = (self.a, self.b);
             // the top of the parabola through three of them
@@ -736,25 +743,34 @@ impl TruePeak {
 pub struct Limiter {
     peaks: [TruePeak; 2],
     line: Dry,
+    hold: Hold,
+    /// The gain of the last sample.
+    pub now_gain: f64,
+}
+
+/// What a limiter does with the peaks: its gain, `AHEAD - 1` samples after.
+pub struct Hold {
     /// The lowest gain of the last ones: each with when it leaves.
-    low: [(f32, u32); Self::AHEAD],
+    low: [(f64, u32); Self::AHEAD],
     first: usize,
     count: usize,
     now: u32,
-    gain: f32,
+    gain: f64,
     /// What it has been doing for a while, from which it comes back slowly.
-    deep: f32,
+    deep: f64,
     boxes: [(usize, f64); 2],
-    old: [[f32; 33]; 2],
-    /// The gain of the last sample.
-    pub now_gain: f32,
+    old: [[f64; 33]; 2],
 }
 
 impl Default for Limiter {
     fn default() -> Self {
-        Limiter {
-            peaks: Default::default(),
-            line: Dry::new(Self::LATE),
+        Limiter { peaks: Default::default(), line: Dry::new(Self::LATE), hold: Hold::default(), now_gain: 1.0 }
+    }
+}
+
+impl Default for Hold {
+    fn default() -> Self {
+        Hold {
             low: [(1.0, 0); Self::AHEAD],
             first: 0,
             count: 0,
@@ -763,18 +779,26 @@ impl Default for Limiter {
             deep: 1.0,
             boxes: [(0, 33.0), (0, 32.0)],
             old: [[1.0; 33]; 2],
-            now_gain: 1.0,
         }
     }
 }
 
 impl Limiter {
-    const AHEAD: usize = 64;
-    pub const LATE: usize = TruePeak::LATE + Self::AHEAD - 1;
+    pub const LATE: usize = TruePeak::LATE + Hold::AHEAD - 1;
 
     /// `fast` and `slow` are the poles of its two releases.
-    pub fn tick(&mut self, [l, r]: Frame, ceiling: f32, fast: f32, slow: f32) -> Frame {
+    pub fn tick(&mut self, [l, r]: Frame, ceiling: f64, fast: f64, slow: f64) -> Frame {
         let peak = self.peaks[0].tick(l).max(self.peaks[1].tick(r));
+        let gain = self.hold.tick(peak, ceiling, fast, slow);
+        self.now_gain = gain;
+        self.line.tick(l, r).map(|y| (y * gain).clamp(-ceiling, ceiling))
+    }
+}
+
+impl Hold {
+    const AHEAD: usize = 64;
+
+    pub fn tick(&mut self, peak: f64, ceiling: f64, fast: f64, slow: f64) -> f64 {
         // what the filters of the peaks do not see of the last octave
         let safe = ceiling * 0.976;
         let need = safe / peak.max(safe);
@@ -797,13 +821,12 @@ impl Limiter {
         // two means in a row that last as long as the window: no corners
         let mut x = self.gain;
         for (((at, sum), old), n) in self.boxes.iter_mut().zip(&mut self.old).zip([33usize, 32]) {
-            *sum += (x - old[*at]) as f64;
+            *sum += x - old[*at];
             old[*at] = x;
             *at = (*at + 1) % n;
-            x = (*sum / n as f64) as f32;
+            x = *sum / n as f64;
         }
-        self.now_gain = x;
-        self.line.tick(l, r).map(|y| (y * x).clamp(-ceiling, ceiling))
+        x
     }
 }
 
@@ -811,9 +834,9 @@ impl Limiter {
 /// that it adds no delay to that of the filters.
 pub struct Convolver {
     /// The last blocks that came in, already transformed, the two together.
-    past: Vec<[f32; 4 * BLOCK]>,
+    past: Vec<[f64; 4 * BLOCK]>,
     at: usize,
-    last: [[f32; BLOCK]; 2],
+    last: [[f64; BLOCK]; 2],
     now: Vec<Part>,
     next: Vec<Part>,
     /// How many parts the filters have.
@@ -827,7 +850,7 @@ pub struct Convolver {
 
 /// A piece of the filters, transformed: real and imaginary parts of left to left,
 /// right to right, right to left and left to right.
-type Part = [[f32; BLOCK + 1]; 8];
+type Part = [[f64; BLOCK + 1]; 8];
 
 impl Convolver {
     pub fn new(most: usize) -> Self {
@@ -845,7 +868,7 @@ impl Convolver {
     }
 
     /// Leaves a part of the next filters.
-    pub fn load(&mut self, part: usize, taps: &[[f32; BLOCK]; 4], crossed: bool) {
+    pub fn load(&mut self, part: usize, taps: &[[f64; BLOCK]; 4], crossed: bool) {
         const N: usize = 2 * BLOCK;
         self.crossed[1] = crossed;
         for pair in 0..1 + crossed as usize {
@@ -879,7 +902,7 @@ impl Convolver {
         self.crossed.swap(0, 1);
     }
 
-    fn run(&self, filter: &[Part], crossed: bool) -> [[f32; BLOCK]; 2] {
+    fn run(&self, filter: &[Part], crossed: bool) -> [[f64; BLOCK]; 2] {
         const N: usize = 2 * BLOCK;
         let mut sum = [[0.0; BLOCK + 1]; 4];
         for (i, h) in filter[..self.parts].iter().enumerate() {
@@ -909,11 +932,11 @@ impl Convolver {
             }
         }
         fft(&mut re, &mut im);
-        let k = 1.0 / N as f32;
+        let k = 1.0 / N as f64;
         [std::array::from_fn(|i| re[BLOCK + i] * k), std::array::from_fn(|i| -im[BLOCK + i] * k)]
     }
 
-    pub fn tick(&mut self, x: &mut [[f32; BLOCK]; 2]) {
+    pub fn tick(&mut self, x: &mut [[f64; BLOCK]; 2]) {
         const N: usize = 2 * BLOCK;
         let (mut re, mut im) = ([0.0; N], [0.0; N]);
         for (whole, (last, x)) in [&mut re, &mut im].into_iter().zip(self.last.iter_mut().zip(x.iter())) {
@@ -937,7 +960,7 @@ impl Convolver {
             let new = self.run(&self.next, self.crossed[1]);
             for c in 0..2 {
                 for i in 0..BLOCK {
-                    x[c][i] = old[c][i] + (new[c][i] - old[c][i]) * (i + 1) as f32 / BLOCK as f32;
+                    x[c][i] = old[c][i] + (new[c][i] - old[c][i]) * (i + 1) as f64 / BLOCK as f64;
                 }
             }
             self.swap();
@@ -959,13 +982,13 @@ pub struct Loudness {
     full: usize,
     /// How many windows had each loudness, in tenths from -70, and their power.
     seen: Vec<(u32, f64)>,
-    pub momentary: f32,
-    pub short: f32,
-    pub whole: f32,
+    pub momentary: f64,
+    pub short: f64,
+    pub whole: f64,
 }
 
 impl Loudness {
-    pub fn new(sr: f32) -> Self {
+    pub fn new(sr: f64) -> Self {
         let weight = [Biquad::shelf(-1.0, 1500.0, 4.0, sr), Biquad::highpass(38.0, 0.5, sr)];
         Loudness { weight, states: Default::default(), sum: 0.0, count: 0, parts: [0.0; 30], at: 0, full: 0, seen: vec![(0, 0.0); 900], momentary: -70.0, short: -70.0, whole: -70.0 }
     }
@@ -976,17 +999,17 @@ impl Loudness {
         (self.whole, self.full) = (-70.0, 0);
     }
 
-    pub fn tick(&mut self, frame: Frame, sr: f32) {
+    pub fn tick(&mut self, frame: Frame, sr: f64) {
         for (x, s) in frame.into_iter().zip(&mut self.states) {
             let bright = self.weight[0].tick(&mut s[0], x);
-            let y = self.weight[1].tick(&mut s[1], bright) as f64;
+            let y = self.weight[1].tick(&mut s[1], bright);
             self.sum += y * y;
         }
         self.count += 1;
         if self.count < (0.1 * sr) as usize {
             return;
         }
-        let lufs = |power: f64| (-0.691 + 10.0 * power.max(1e-12).log10()).max(-70.0) as f32;
+        let lufs = |power: f64| (-0.691 + 10.0 * power.max(1e-12).log10()).max(-70.0);
         self.parts[self.at] = self.sum / self.count as f64;
         (self.sum, self.count) = (0.0, 0);
         let mean = |n: usize| (0..n).map(|i| self.parts[(self.at + 30 - i) % 30]).sum::<f64>() / n as f64;
@@ -1018,8 +1041,8 @@ pub struct Split {
 
 impl Split {
     /// Where it is cut, for `tick`.
-    pub fn at(low: f32, high: f32, sr: f32) -> [SvfCoef; 2] {
-        [low, high].map(|f| SvfCoef::new(f, std::f32::consts::FRAC_1_SQRT_2, sr))
+    pub fn at(low: f64, high: f64, sr: f64) -> [SvfCoef; 2] {
+        [low, high].map(|f| SvfCoef::new(f, std::f64::consts::FRAC_1_SQRT_2, sr))
     }
 
     /// For each band, its two sides.
@@ -1037,7 +1060,7 @@ impl Split {
             let first = s[6].tick(rest, b).2;
             parts[2][c] = s[7].tick(first, b).2;
             let (lo, band, hi) = s[8].tick(low, b);
-            parts[0][c] = lo - band * std::f32::consts::SQRT_2 + hi;
+            parts[0][c] = lo - band * std::f64::consts::SQRT_2 + hi;
         }
         parts
     }

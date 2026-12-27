@@ -11,67 +11,67 @@ use crate::take::Takes;
 /// Points where a balance is measured, from 25 Hz to 18 kHz.
 pub const POINTS: usize = 96;
 
-pub fn freq(point: usize) -> f32 {
-    25.0 * 720f32.powf(point as f32 / (POINTS - 1) as f32)
+pub fn freq(point: usize) -> f64 {
+    25.0 * 720f64.powf(point as f64 / (POINTS - 1) as f64)
 }
 
 /// How loud each part of the spectrum is, on average, in dB: a third of an octave
 /// around each point. What is silent does not count.
-pub fn balance(track: &[Vec<f32>; 2], sr: f32) -> Vec<f32> {
+pub fn balance<T: Copy + Into<f64>>(track: &[Vec<T>; 2], sr: f64) -> Vec<f64> {
     const N: usize = 8192;
     let mut power = vec![0f64; N / 2];
     let (mut re, mut im) = (vec![0.0; N], vec![0.0; N]);
     for (l, r) in track[0].windows(N).step_by(N / 2).zip(track[1].windows(N).step_by(N / 2)) {
         for i in 0..N {
-            let w = 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / N as f32).cos();
+            let w = 0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / N as f64).cos();
             // both sides at once: their powers add up in the two halves
-            (re[i], im[i]) = (l[i] * w, r[i] * w);
+            (re[i], im[i]) = (l[i].into() * w, r[i].into() * w);
         }
         fft(&mut re, &mut im);
         for (k, p) in power.iter_mut().enumerate().skip(1) {
-            *p += (re[k].powi(2) + im[k].powi(2) + re[N - k].powi(2) + im[N - k].powi(2)) as f64;
+            *p += re[k].powi(2) + im[k].powi(2) + re[N - k].powi(2) + im[N - k].powi(2);
         }
     }
-    let bin = sr / N as f32;
+    let bin = sr / N as f64;
     (0..POINTS).map(|i| {
         let (a, b) = (freq(i) / 1.122 / bin, freq(i) * 1.122 / bin);
         // low down there are less than one of them in a third of an octave
         let (from, to) = ((a.floor() as usize).max(1), (b.ceil() as usize).min(N / 2 - 1));
         let sum: f64 = power[from..=to].iter().sum::<f64>() / (to - from + 1) as f64;
-        10.0 * (sum * (freq(i) as f64)).max(1e-20).log10() as f32
+        10.0 * (sum * freq(i)).max(1e-20).log10() as f64
     }).collect()
 }
 
 /// A band: type, frequency, gain and Q, in the numbers of the equalizer.
-pub type Fitted = [f32; 4];
+pub type Fitted = [f64; 4];
 
-fn values(bands: &[Fitted]) -> Vec<f32> {
-    let mut all: Vec<f32> = crate::catalog::spec("equalizer").expect("it is in the catalog").params.iter().map(|p| p.default).collect();
+fn values(bands: &[Fitted]) -> Vec<f64> {
+    let mut all: Vec<f64> = crate::catalog::spec("equalizer").expect("it is in the catalog").params.iter().map(|p| p.default as f64).collect();
     for (i, [kind, freq, gain, q]) in bands.iter().enumerate() {
         all[i * EACH..][..5].copy_from_slice(&[1.0, *kind, *freq, *gain, *q]);
     }
     all
 }
 
-fn drawn(bands: &[Fitted], freqs: &[f32]) -> Vec<f32> {
+fn drawn(bands: &[Fitted], freqs: &[f64]) -> Vec<f64> {
     equalizer::response(&values(bands), None, freqs)
 }
 
 /// The bands, at most `most`, whose curve is nearest to `want`, in dB at each of
 /// `freqs`. `weight` says how much each point matters.
-pub fn fit(freqs: &[f32], want: &[f32], weight: &[f32], most: usize) -> Vec<Fitted> {
-    let error = |bands: &[Fitted]| -> f32 { drawn(bands, freqs).iter().zip(want).zip(weight).map(|((a, b), w)| w * (a - b).powi(2)).sum() };
-    let total: f32 = weight.iter().sum::<f32>().max(1e-6);
+pub fn fit(freqs: &[f64], want: &[f64], weight: &[f64], most: usize) -> Vec<Fitted> {
+    let error = |bands: &[Fitted]| -> f64 { drawn(bands, freqs).iter().zip(want).zip(weight).map(|((a, b), w)| w * (a - b).powi(2)).sum() };
+    let total: f64 = weight.iter().sum::<f64>().max(1e-6);
     let mut bands: Vec<Fitted> = Vec::new();
     let mut now = error(&bands);
     while bands.len() < most.min(BANDS) && (now / total).sqrt() > 0.25 {
         let have = drawn(&bands, freqs);
-        let left: Vec<f32> = want.iter().zip(&have).map(|(w, h)| w - h).collect();
+        let left: Vec<f64> = want.iter().zip(&have).map(|(w, h)| w - h).collect();
         // where most is missing, counting what is around
-        let around = |i: usize| (i.saturating_sub(3)..(i + 4).min(left.len())).map(|k| left[k] * weight[k]).sum::<f32>() / 7.0;
+        let around = |i: usize| (i.saturating_sub(3)..(i + 4).min(left.len())).map(|k| left[k] * weight[k]).sum::<f64>() / 7.0;
         let at = (0..left.len()).max_by(|a, b| around(*a).abs().total_cmp(&around(*b).abs())).unwrap_or(0);
         let ends = [freqs[left.len() / 5], freqs[left.len() * 4 / 5]];
-        let mean = |x: &[f32]| x.iter().sum::<f32>() / x.len().max(1) as f32;
+        let mean = |x: &[f64]| x.iter().sum::<f64>() / x.len().max(1) as f64;
         let fifth = left.len() / 5;
         let tries: [Fitted; 4] = [
             [0.0, freqs[at], left[at], 1.0],
@@ -100,14 +100,14 @@ pub fn fit(freqs: &[f32], want: &[f32], weight: &[f32], most: usize) -> Vec<Fitt
 
 /// Moves the bands little by little to where the error is the least, by the
 /// method of Levenberg and Marquardt. Returns the error.
-fn refine(bands: &mut [Fitted], freqs: &[f32], want: &[f32], weight: &[f32], turns: usize) -> f32 {
+fn refine(bands: &mut [Fitted], freqs: &[f64], want: &[f64], weight: &[f64], turns: usize) -> f64 {
     let n = bands.len() * 3;
-    let error = |have: &[f32]| -> f32 { have.iter().zip(want).zip(weight).map(|((a, b), w)| w * (a - b).powi(2)).sum() };
+    let error = |have: &[f64]| -> f64 { have.iter().zip(want).zip(weight).map(|((a, b), w)| w * (a - b).powi(2)).sum() };
     // of each band: octaves, dB and octaves of Q
     let moved = |bands: &[Fitted], by: &[f64]| -> Vec<Fitted> {
         bands.iter().zip(by.as_chunks::<3>().0).map(|([kind, freq, gain, q], [a, b, c])| {
             let q_top = if *kind == 0.0 { 12.0 } else { 1.2 };
-            [*kind, (freq * (*a as f32).exp2()).clamp(20.0, 19000.0), (gain + *b as f32).clamp(-24.0, 24.0), (q * (*c as f32).exp2()).clamp(0.2, q_top)]
+            [*kind, (freq * (*a).exp2()).clamp(20.0, 19000.0), (gain + *b).clamp(-24.0, 24.0), (q * (*c).exp2()).clamp(0.2, q_top)]
         }).collect()
     };
     let mut have = drawn(bands, freqs);
@@ -121,10 +121,10 @@ fn refine(bands: &mut [Fitted], freqs: &[f32], want: &[f32], weight: &[f32], tur
             let mut by = [0.0; 3];
             by[k % 3] = STEP[k % 3];
             let (a, b) = (drawn(&one, freqs), drawn(&moved(&one, &by), freqs));
-            a.iter().zip(b).map(|(a, b)| (b - a) as f64 / STEP[k % 3]).collect()
+            a.iter().zip(b).map(|(a, b)| (b - a) / STEP[k % 3]).collect()
         }).collect();
-        let missing: Vec<f64> = want.iter().zip(&have).map(|(w, h)| (w - h) as f64).collect();
-        let dot = |a: &[f64], b: &[f64]| -> f64 { a.iter().zip(b).zip(weight).map(|((a, b), w)| a * b * *w as f64).sum() };
+        let missing: Vec<f64> = want.iter().zip(&have).map(|(w, h)| w - h).collect();
+        let dot = |a: &[f64], b: &[f64]| -> f64 { a.iter().zip(b).zip(weight).map(|((a, b), w)| a * b * *w).sum() };
         let square: Vec<Vec<f64>> = slopes.iter().map(|a| slopes.iter().map(|b| dot(a, b)).collect()).collect();
         let side: Vec<f64> = slopes.iter().map(|a| dot(a, &missing)).collect();
         let mut better = false;
@@ -190,7 +190,7 @@ pub fn ops_to_put(id: &str, bands: &[Fitted], places: impl IntoIterator<Item = u
     bands.iter().zip(places).flat_map(|([kind, freq, gain, q], band)| {
         (0..EACH).map(move |which| {
             let p = param(band, which);
-            let value = [1.0, *kind, *freq, *gain, *q].get(which).copied().unwrap_or(p.default);
+            let value = [1.0, *kind, *freq, *gain, *q].get(which).copied().map_or(p.default, |x| x as f32);
             Op::set(id, p.key, p.clean(value))
         })
     }).collect()
@@ -215,10 +215,10 @@ pub fn ops_to_match(project: &Project, takes: &Takes, id: &str, reference: &str,
     let mut heard = render(&bare, takes, sr, 0.0, steps, 0.0, &only).tracks;
     let from = heard.remove(id).ok_or("the equalizer gives nothing")?;
     let (to, to_sr) = match takes.get(reference).filter(|_| project.module(reference).is_none()) {
-        Some(take) => ([take.left.to_vec(), take.right.to_vec()], take.sr),
+        Some(take) => ([&take.left, &take.right].map(|x| x.iter().map(|x| *x as f64).collect()), take.sr as f64),
         None => (heard.remove(reference).ok_or_else(|| format!("`{reference}` gives nothing"))?, sr),
     };
-    let quiet = |x: &[Vec<f32>; 2]| x.iter().flatten().all(|x| x.abs() < 1e-4);
+    let quiet = |x: &[Vec<f64>; 2]| x.iter().flatten().all(|x| x.abs() < 1e-4);
     if quiet(&from) || quiet(&to) {
         return Err(format!("`{}` is silent", if quiet(&from) { id } else { reference }));
     }
@@ -227,23 +227,23 @@ pub fn ops_to_match(project: &Project, takes: &Takes, id: &str, reference: &str,
 }
 
 /// The bands that turn a balance into another.
-pub fn between(from: &[f32], to: &[f32], most: usize) -> Vec<Fitted> {
-    let freqs: Vec<f32> = (0..POINTS).map(freq).collect();
-    let top = |x: &[f32]| x.iter().fold(f32::MIN, |m, x| m.max(*x));
+pub fn between(from: &[f64], to: &[f64], most: usize) -> Vec<Fitted> {
+    let freqs: Vec<f64> = (0..POINTS).map(freq).collect();
+    let top = |x: &[f64]| x.iter().fold(f64::MIN, |m, x| m.max(*x));
     let (a, b) = (top(from), top(to));
     // where one of the two has almost nothing there is nothing to match
-    let weight: Vec<f32> = from.iter().zip(to).map(|(x, y)| (((x - a).min(y - b) + 60.0) / 25.0).clamp(0.0, 1.0)).collect();
-    let total: f32 = weight.iter().sum::<f32>().max(1e-3);
+    let weight: Vec<f64> = from.iter().zip(to).map(|(x, y)| (((x - a).min(y - b) + 60.0) / 25.0).clamp(0.0, 1.0)).collect();
+    let total: f64 = weight.iter().sum::<f64>().max(1e-3);
     // the balance and not the level
-    let level: f32 = from.iter().zip(to).zip(&weight).map(|((x, y), w)| (y - x) * w).sum::<f32>() / total;
-    let want: Vec<f32> = from.iter().zip(to).map(|(x, y)| (y - x - level).clamp(-15.0, 15.0)).collect();
+    let level: f64 = from.iter().zip(to).zip(&weight).map(|((x, y), w)| (y - x) * w).sum::<f64>() / total;
+    let want: Vec<f64> = from.iter().zip(to).map(|(x, y)| (y - x - level).clamp(-15.0, 15.0)).collect();
     fit(&freqs, &want, &weight, most)
 }
 
 /// How far a balance is from another, in dB, leaving their levels aside.
-pub fn far(from: &[f32], to: &[f32]) -> f32 {
-    let n = from.len() as f32;
-    let level = from.iter().zip(to).map(|(a, b)| b - a).sum::<f32>() / n;
-    (from.iter().zip(to).map(|(a, b)| (b - a - level).powi(2)).sum::<f32>() / n).sqrt()
+pub fn far(from: &[f64], to: &[f64]) -> f64 {
+    let n = from.len() as f64;
+    let level = from.iter().zip(to).map(|(a, b)| b - a).sum::<f64>() / n;
+    (from.iter().zip(to).map(|(a, b)| (b - a - level).powi(2)).sum::<f64>() / n).sqrt()
 }
 

@@ -13,30 +13,30 @@ pub const HARMONICS: usize = 48;
 pub const BANDS: usize = 8;
 const OUTPUTS: usize = HARMONICS + BANDS;
 /// The last moment that it learned.
-const END: f32 = 2.9;
+const END: f64 = 2.9;
 
 /// By inputs, so that the compiler does several outputs at once.
 struct Layer {
-    weights: Vec<f32>,
-    bias: Vec<f32>,
+    weights: Vec<f64>,
+    bias: Vec<f64>,
 }
 
 pub struct Model {
-    map: Vec<f32>,
+    map: Vec<f64>,
     layers: Vec<Layer>,
 }
 
 pub static MODEL: LazyLock<Model> = LazyLock::new(|| Model::new(include_bytes!("neural.bin")));
 
-fn half(b: [u8; 2]) -> f32 {
+fn half(b: [u8; 2]) -> f64 {
     let bits = u16::from_le_bytes(b) as u32;
     let sign = if bits >> 15 == 1 { -1.0 } else { 1.0 };
-    let (power, part) = ((bits >> 10 & 31) as i32, (bits & 1023) as f32 / 1024.0);
-    sign * if power == 0 { part * 2f32.powi(-14) } else { (1.0 + part) * 2f32.powi(power - 15) }
+    let (power, part) = ((bits >> 10 & 31) as i32, (bits & 1023) as f64 / 1024.0);
+    sign * if power == 0 { part * 2f64.powi(-14) } else { (1.0 + part) * 2f64.powi(power - 15) }
 }
 
 impl Layer {
-    fn run(&self, x: &[f32], y: &mut [f32]) {
+    fn run(&self, x: &[f64], y: &mut [f64]) {
         y.copy_from_slice(&self.bias);
         for (x, weights) in x.iter().zip(self.weights.chunks_exact(y.len())) {
             for (y, w) in y.iter_mut().zip(weights) {
@@ -49,7 +49,7 @@ impl Layer {
 impl Model {
     fn new(data: &[u8]) -> Self {
         let mut numbers = data.as_chunks::<2>().0.iter().map(|b| half(*b));
-        let mut take = |n: usize| -> Vec<f32> { numbers.by_ref().take(n).collect() };
+        let mut take = |n: usize| -> Vec<f64> { numbers.by_ref().take(n).collect() };
         let map = take(MAP[0] * MAP[1] * POINT);
         let sizes = [(INPUTS, SIZE), (SIZE, SIZE), (SIZE, SIZE), (SIZE, OUTPUTS)];
         let layers = sizes.map(|(from, to)| {
@@ -63,11 +63,11 @@ impl Model {
 
     /// `x` and `y` go from 0 to 1. Gives amplitudes where 1 is the loudest
     /// moment of the note: first the harmonics, then the bands.
-    pub fn frame(&self, x: f32, y: f32, pitch: f32, vel: f32, seconds: f32) -> [f32; OUTPUTS] {
-        let side = |v: f32, n: usize| {
-            let at = v.clamp(0.0, 1.0) * (n - 1) as f32;
+    pub fn frame(&self, x: f64, y: f64, pitch: f64, vel: f64, seconds: f64) -> [f64; OUTPUTS] {
+        let side = |v: f64, n: usize| {
+            let at = v.clamp(0.0, 1.0) * (n - 1) as f64;
             let i = (at as usize).min(n - 2);
-            (i, at - i as f32)
+            (i, at - i as f64)
         };
         let ((i, a), (j, b)) = (side(x, MAP[0]), side(y, MAP[1]));
         let point = |i: usize, j: usize, k: usize| self.map[(j * MAP[0] + i) * POINT + k];
@@ -96,11 +96,11 @@ impl Model {
         // it speaks in units of 20 dB, and -4 is its silence
         out.map(|y| {
             let level = (1.0 + (y + 4.0).min(20.0).exp()).ln() - 4.0;
-            if level < -3.7 { 0.0 } else { 10f32.powf(level.min(0.3)) }
+            if level < -3.7 { 0.0 } else { 10f64.powf(level.min(0.3)) }
         })
     }
 }
 
-fn silu(x: &mut f32) {
+fn silu(x: &mut f64) {
     *x /= 1.0 + (-*x).exp();
 }

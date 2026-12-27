@@ -36,7 +36,9 @@ pub static SPEC: Spec = Spec {
     buses: 0,
     presets: PRESETS,
     sampler: false,
+    zones: 0,
     latency: |_| 0,
+    plugin: None,
     build: |_| Box::new(Multi::default()),
 };
 
@@ -50,17 +52,17 @@ const PRESETS: &[Preset] = &[
 #[derive(Default)]
 struct Multi {
     split: Split,
-    level: [f32; 3],
+    level: [f64; 3],
     /// In dB, for each band: over 0 it lifts.
-    gain: [f32; 3],
-    down: f32,
+    gain: [f64; 3],
+    down: f64,
     /// Decibels that go in, for the screen.
-    heard: [f32; 3],
+    heard: [f64; 3],
     listening: usize,
 }
 
 impl Processor for Multi {
-    fn process(&mut self, cx: &Context, p: &[f32], inputs: &Inputs, out: &mut [Signal]) {
+    fn process(&mut self, cx: &Context, p: &[f64], inputs: &Inputs, out: &mut [Signal]) {
         let g = |i: P| p[i as usize];
         let at = Split::at(g(P::low_freq), g(P::high_freq), cx.sr);
         let bands = [P::low_threshold, P::mid_threshold, P::high_threshold].map(|first| {
@@ -101,14 +103,14 @@ impl Processor for Multi {
             }
             (out.l[i], out.r[i]) = (y[0] * level, y[1] * level);
         }
-        self.down = self.gain.iter().fold(0f32, |m, g| m.max(-g)) * depth;
+        self.down = self.gain.iter().fold(0f64, |m, g| m.max(-g)) * depth;
     }
 
-    fn reduction(&self) -> f32 {
+    fn reduction(&self) -> f64 {
         self.down
     }
 
-    fn tell(&self, said: &mut [f32; SAID]) {
+    fn tell(&self, said: &mut [f64; SAID]) {
         said[..3].copy_from_slice(&self.gain);
         said[3..6].copy_from_slice(&self.heard);
     }

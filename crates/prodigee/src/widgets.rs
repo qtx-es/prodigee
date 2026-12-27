@@ -18,6 +18,14 @@ pub fn text(ui: &Ui, pos: Pos2, align: Align2, text: impl ToString, size: f32, c
     ui.painter().text(pos, align, text, FontId::proportional(size), color);
 }
 
+/// The name under a knob, cut if it does not fit.
+fn label(ui: &Ui, cell: Rect, y: f32, name: &str) {
+    let mut job = epaint::text::LayoutJob::simple_singleline(name.into(), FontId::proportional(10.0), INK);
+    job.wrap = epaint::text::TextWrapping::truncate_at_width(cell.width() + 6.0);
+    let lines = ui.painter().layout_job(job);
+    ui.painter().galley(pos2(cell.center().x - lines.size().x / 2.0, y), lines, INK);
+}
+
 /// Returns the new value while it is turned. Its size is that of the cell.
 pub fn knob(ui: &mut Ui, cell: Rect, id: Id, name: &str, p: &Param, value: f32, cap: Color32) -> Option<f32> {
     let k = (cell.height() / 54.0).min(1.0);
@@ -49,11 +57,11 @@ pub fn knob(ui: &mut Ui, cell: Rect, id: Id, name: &str, p: &Param, value: f32, 
     painter.circle_filled(center, 12.0 * k, if hot { shade(cap, 1.3) } else { cap });
     painter.circle_stroke(center, 12.0 * k, Stroke::new(1.0, Color32::from_gray(96)));
     painter.line_segment([point(at, 4.0), point(at, 11.0)], Stroke::new(2.0, INK));
-    let label = pos2(cell.center().x, cell.top() + 38.0 * k);
+    let y = cell.top() + 38.0 * k;
     if hot {
-        text(ui, label, Align2::CENTER_TOP, p.show(shown), 10.0, LIT);
+        text(ui, pos2(cell.center().x, y), Align2::CENTER_TOP, p.show(shown), 10.0, LIT);
     } else {
-        text(ui, label, Align2::CENTER_TOP, p.label, 10.0, INK);
+        label(ui, cell, y, p.label);
     }
     if r.hovered() && !r.dragged() {
         ui.ctx().set_cursor_icon(CursorIcon::ResizeVertical);
@@ -74,7 +82,7 @@ pub fn selector(ui: &mut Ui, cell: Rect, id: Id, name: &str, p: &Param, value: f
     ui.painter().rect_stroke(screen, 3.0, Stroke::new(1.0, if r.hovered() { LIT } else { Color32::from_gray(80) }), StrokeKind::Inside);
     let color = if on { PIT } else { LIT };
     ui.painter().with_clip_rect(screen).text(screen.center(), Align2::CENTER_CENTER, names[at], FontId::proportional(10.0), color);
-    text(ui, pos2(cell.center().x, cell.top() + 38.0), Align2::CENTER_TOP, p.label, 10.0, INK);
+    label(ui, cell, cell.top() + 38.0, p.label);
 
     let mut new = None;
     if names.len() == 2 {
@@ -195,4 +203,18 @@ pub fn reduction(ui: &Ui, rect: Rect, db: f32) {
         let led = Rect::from_min_size(pos2(rect.left(), rect.top() + i as f32 * 4.0), vec2(rect.width(), 3.0));
         ui.painter().rect_filled(led, 0.0, if db > i as f32 * 20.0 / n as f32 + 0.3 { Color32::from_rgb(230, 190, 70) } else { Color32::from_rgb(44, 38, 20) });
     }
+}
+
+/// The name of a key, with its cents.
+pub fn note_name(pitch: f32) -> String {
+    const NAMES: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+    let n = pitch.round() as i32;
+    let cents = ((pitch - n as f32) * 100.0).round();
+    format!("{}{}{}", NAMES[n.rem_euclid(12) as usize], n.div_euclid(12) - 1, if cents == 0.0 { String::new() } else { format!(" {cents:+} cents") })
+}
+
+/// A name for those that read the screen aloud.
+pub fn called(r: Response, name: &str) -> Response {
+    r.widget_info(|| WidgetInfo::labeled(Role::SpinButton, true, name));
+    r
 }

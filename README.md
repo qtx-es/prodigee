@@ -1,6 +1,6 @@
 # prodigee
 
-A rack of synthesizers, drums and effects in the spirit of Reason, with one sequencer for the whole song, a classic mixing desk and audio recording. Claude sits at it: you ask for a sound, an arrangement or a better mix, and it moves the same knobs and plugs the same cables as you. Native, in Rust: its sounds are computed, and Prism can also play your samples.
+A rack of synthesizers, drums and effects in the spirit of Reason, with one sequencer for the whole song, a classic mixing desk, audio recording, surround up to 7.1.4 and the plugins of Linux. Claude sits at it: you ask for a sound, an arrangement or a better mix, and it moves the same knobs and plugs the same cables as you. Native, in Rust: its sounds are computed, and Prism can also play your samples.
 
     cargo run --release                          # opens the demo: press space
     cargo run --release -- song.prodigee
@@ -37,6 +37,8 @@ The time of each note is that of the engine, moved back by the delay of the soun
 
 Add an Audio Track, turn on its **R** and press Record (Ctrl/Cmd Enter). There is a bar of click before it starts, if Count-in is on, and C keeps the click while it plays. **in** lets you hear the input through the desk: with headphones, or it will howl. Several tracks can record at once, each with the side of the input that it chooses.
 
+With the loop on, each turn is recorded and becomes a **version** of the same clip; so does what was there before, if it is recorded over. The number in the corner of the clip goes from one to the next. Cut the clip (the tool **Cut**) and choose for each part the best one: the joins do not click. The level of the click is in **Audio**.
+
 What is recorded is moved back by the delay that the sound card declares, so that it falls where it was played. It takes the place of what was there in the track, and undo brings that back. The menu **Audio** chooses the output, the input and which pair of its channels is heard; the input is only open while a track asks for it. While a track is armed, its meter shows what comes in. The takes are saved inside the `.prodigee` file, which is a zip with the project and its WAVs. They are of 32 bits with decimals, so nothing is lost, and at the rate at which they were recorded they are played sample by sample. If the rate is another one, they are converted with 90 dB of rejection. They do not stretch if the tempo changes.
 
 In macOS the permission for the microphone is asked in the name of the terminal from which the program was started. If it is denied, silence is recorded.
@@ -44,6 +46,20 @@ In macOS the permission for the microphone is asked in the name of the terminal 
 ### Export
 
 **File** writes the song in a WAV of 24 bits, or each channel of the desk in its own. With a right click on the name of an instrument, **Turn it into audio** writes what it plays in a new audio track.
+
+**Export for Atmos…** writes an ADM BWF of 48 kHz with a 7.1.2 bed and objects: each channel **goes as** an object or in the bed, and it comes as an object. **Export all the loudspeakers…** writes a WAV with those of the chosen format. The file follows the [ADM profile](https://adm.ebu.io/) of the Atmos masters; it has not been tried in Dolby's own renderer.
+
+**File, Keep as a template…** keeps the song to start others from it, in **New from**.
+
+### Plugins
+
+**Add, Plugins** has those of the computer: CLAP, VST3, VST2, LV2 and LADSPA, instruments and effects. They are looked for when the program starts, in the usual folders (`~/.clap`, `~/.vst3`, `~/.vst`, `~/.lv2`, `~/.ladspa`, the same in `/usr/lib` and `/usr/local/lib`, and in `CLAP_PATH`, `VST3_PATH`, `VST_PATH`, `LV2_PATH` and `LADSPA_PATH`). Each file is opened in a process of its own, so one that breaks does not take the program with it; once in the song they run inside it, and there one that breaks can.
+
+They are like any other module: with cables, automation, MIDI control and undo, and what they have inside is saved in the song. **Open window** shows their own window (it needs X11 or XWayland). A song with a plugin that is not in the computer opens: the sound goes through it, and what it had is kept.
+
+### Surround
+
+The master has a **format**: stereo, 5.1, 7.1, 5.1.4, 7.1.2 or 7.1.4. The room (F9) places each channel by dragging it. With headphones, **Monitor** lets the loudspeakers be heard around the head, from the measurements of [KEMAR](https://sound.media.mit.edu/resources/KEMAR.html) (Gardner and Martin, MIT).
 
 ### Effects
 
@@ -95,7 +111,8 @@ Each channel, from top to bottom: input, compressor with side chain, gate, filte
 | Crate | What it has |
 |---|---|
 | `prodigee-core` | the project, its operations, the engine and the modules. It knows nothing of screens, sound cards or networks |
-| `prodigee-ai` | Claude, in its own thread, with three tools: `edit_rack`, `listen` and `get_rack` |
+| `prodigee-ai` | Claude, in its own thread, with five tools: `edit_rack`, `listen`, `match_tone`, `plugins` and `get_rack` |
+| `prodigee-plugins` | the plugins of others: it finds them, runs them and opens their windows |
 | `prodigee` | the window and the sound card |
 
 Four ideas hold it up:
@@ -115,5 +132,6 @@ It has its panel, its cables, its place in the files and Claude knows how to use
 ## Tests
 
     cargo test --workspace --no-default-features
+    PRODIGEE_PLUGINS=folder cargo test -p prodigee-plugins --test real   # with real ones: folder/clap, vst3, vst, lv2, ladspa
 
 They play the engine, use the panel as a person would and hold a whole conversation with a pretend API: they need neither sound, nor screen, nor credentials. `PRODIGEE_SHOTS=dir` leaves pictures of the panel in `dir`.

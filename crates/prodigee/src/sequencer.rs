@@ -2,20 +2,127 @@
 //! double click on a clip of notes opens it to edit them.
 
 use crate::grid::{self, Grids, change};
+use crate::hand::MOVED;
 use crate::rack::Action;
 use crate::widgets::*;
 use eframe::egui::*;
-use prodigee_core::catalog::{Scale, Track};
+use prodigee_core::arrange::Touch;
+use prodigee_core::catalog::{Param, Scale, Track, log};
 use prodigee_core::live::Controller;
 use prodigee_core::ops::Op;
-use prodigee_core::project::{Clip, Content, Module, Project, Sound};
+use prodigee_core::project::{COLORS, Clip, Content, Marker, Meter, Module, Point, Project, Sound};
+use prodigee_core::time::Time;
 use prodigee_core::take::{PEAK, Take, Takes};
 use serde::{Deserialize, Serialize};
 
 const NAMES: f32 = 176.0;
 const ROW: f32 = 46.0;
+/// Of a lane of automation.
+const LANE: f32 = 40.0;
 const RULER: f32 = 24.0;
 const SNAPS: [(&str, f32); 5] = [("Bar", 16.0), ("1/4", 4.0), ("1/8", 2.0), ("1/16", 1.0), ("Free", 0.0)];
+
+/// The tempo as if it were a knob, to draw its lane.
+static TEMPO: Param = log("Tempo", "Song", 30.0, 300.0, 120.0, "bpm").key("tempo");
+
+/// The colors that tracks and clips can have.
+pub fn paint(color: u8) -> Color32 {
+    let hue = (color % 8) as f32 / 8.0 + 0.02;
+    let (s, v) = if color < 8 { (0.62, 0.62) } else { (0.36, 0.5) };
+    ecolor::Hsva::new(hue, s, v, 1.0).into()
+}
+
+pub fn color_of(module: &Module) -> Color32 {
+    let [r, g, b] = module.spec().color;
+    module.color.map_or(Color32::from_rgb(r, g, b), paint)
+}
+
+/// Squares to choose a color; 255 is that of the module.
+pub fn palette(ui: &mut Ui, now: Option<u8>) -> Option<u8> {
+    let mut chosen = None;
+    for row in 0..2 {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing = vec2(3.0, 3.0);
+            for i in 0..COLORS / 2 {
+                let color = row * COLORS / 2 + i;
+                let (rect, r) = ui.allocate_exact_size(vec2(17.0, 17.0), Sense::click());
+                r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("color {color}")));
+                ui.painter().rect_filled(rect, 3.0, paint(color));
+                if now == Some(color) || r.hovered() {
+                    ui.painter().rect_stroke(rect, 3.0, Stroke::new(1.5, INK), StrokeKind::Inside);
+                }
+                if r.clicked() {
+                    chosen = Some(color);
+                }
+            }
+        });
+    }
+    if now.is_some() && ui.button("Its own color").clicked() {
+        chosen = Some(255);
+    }
+    if chosen.is_some() {
+        ui.close();
+    }
+    chosen
+}
+
+/// A text that is sent when it is done. `key` tells it from others.
+pub fn named(ui: &mut Ui, key: Id, now: &str) -> Option<String> {
+    let mut writing = ui.data(|d| d.get_temp::<String>(key)).unwrap_or_else(|| now.to_string());
+    let r = ui.add(TextEdit::singleline(&mut writing).desired_width(130.0).hint_text("Name"));
+    r.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, "Name"));
+    if r.lost_focus() {
+        ui.data_mut(|d| d.remove::<String>(key));
+        ui.close();
+        return Some(writing).filter(|w| w != now);
+    }
+    ui.data_mut(|d| d.insert_temp(key, writing));
+    None
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Tool {
+    Select,
+    Cut,
+    Mute,
+    Erase,
+}
+
+const TOOLS: [(Tool, &str, &str); 4] = [
+    (Tool::Select, "Select", "Moves clips. Dragging where there is nothing chooses several, and Ctrl adds one more"),
+    (Tool::Cut, "Cut", "A click cuts a clip there"),
+    (Tool::Mute, "Mute", "A click silences a clip, or lets it sound again"),
+    (Tool::Erase, "Erase", "A click removes a clip"),
+];
+
+/// What can be done to the sound of a clip.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Rework {
+    /// Times longer, and semitones.
+    Stretch(f64, f64),
+    /// To the tempo of the song.
+    Fit,
+    Reverse,
+    Normalize,
+}
+
+/// What there is from top to bottom: tracks, and under each one the knobs that
+/// the song moves in it.
+enum Row<'a> {
+    Tempo,
+    Track(&'a Module),
+    Knob(&'a Module, &'static Param),
+}
+
+fn rows(project: &Project) -> Vec<Row<'_>> {
+    let of = |m| -> Vec<Row> {
+        let m: &Module = m;
+        let track = (m.spec().track != Track::None).then_some(Row::Track(m));
+        track.into_iter().chain(m.spec().params.iter().filter(|p| m.lanes.contains_key(p.key)).map(|p| Row::Knob(m, p))).collect()
+    };
+    let tempo = (!project.tempos.is_empty()).then_some(Row::Tempo);
+    tempo.into_iter().chain(project.modules.iter().flat_map(of)).collect()
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum Part {
@@ -30,6 +137,8 @@ struct Grab {
     clip: Clip,
     part: Part,
     from: f32,
+    /// The others that go with it, and where each one was.
+    others: Vec<(String, u32, f32)>,
 }
 
 pub struct Sequencer {
@@ -39,17 +148,24 @@ pub struct Sequencer {
     snap: usize,
     follow: bool,
     pub selected: Option<(String, u32)>,
+    /// More clips that are chosen with it.
+    also: Vec<(String, u32)>,
+    tool: Tool,
+    /// Where a box to choose clips started.
+    frame: Option<Pos2>,
     /// The track that was touched last: there the keyboard plays and what is copied goes.
     pub chosen: Option<String>,
     copied: Option<Copied>,
     editing: Option<(String, u32)>,
     grab: Option<Grab>,
+    /// The lane whose point is in the hand, how it was, and which one.
+    held: Option<(Id, Vec<Point>, usize)>,
     grids: Grids,
 }
 
 impl Default for Sequencer {
     fn default() -> Self {
-        Sequencer { zoom: 2.6, left: 0.0, snap: 1, follow: true, selected: None, chosen: None, copied: None, editing: None, grab: None, grids: Grids::default() }
+        Sequencer { zoom: 2.6, left: 0.0, snap: 1, follow: true, selected: None, also: Vec::new(), tool: Tool::Select, frame: None, chosen: None, copied: None, editing: None, grab: None, held: None, grids: Grids::default() }
     }
 }
 
@@ -79,9 +195,21 @@ fn duplicate(module: &Module, clip: &Clip) -> Action {
 }
 
 impl Sequencer {
-    fn snapped(&self, step: f32) -> f32 {
+    fn snapped(&self, step: f32, project: &Project) -> f32 {
         let grid = SNAPS[self.snap].1;
+        if self.snap == 0 {
+            return project.bars().nearest(step.max(0.0) as f64) as f32;
+        }
         if grid > 0.0 { (step / grid).round() * grid } else { step }.max(0.0)
+    }
+
+    /// All the clips that are chosen, and that are still there.
+    fn all<'a>(&self, project: &'a Project) -> Vec<(&'a Module, &'a Clip)> {
+        self.selected.iter().chain(&self.also).filter_map(|(id, n)| project.module(id).and_then(|m| Some((m, m.clip(*n)?)))).collect()
+    }
+
+    fn has(&self, id: &str, n: u32) -> bool {
+        self.selected.iter().chain(&self.also).any(|s| s.0 == id && s.1 == n)
     }
 
     /// The track of notes that was chosen, or the first one.
@@ -149,32 +277,74 @@ impl Sequencer {
             }
         });
         if let Some(copied) = pasted {
-            let ask = self.paste(&copied, self.snapped(controller.step()), project, actions);
+            let ask = self.paste(&copied, self.snapped(controller.step(), project), project, actions);
             // while it plays, the song is not moved
             return ask.filter(|_| !controller.playing());
         }
         if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             self.editing = None;
         }
+        // with a clip open, these are for its notes
+        if self.editing.is_some() && self.grids.selecting() {
+            return None;
+        }
         let (id, n) = self.selected.clone()?;
         let Some((module, clip)) = project.module(&id).and_then(|m| Some((m, m.clip(n)?))) else {
             self.selected = None;
+            self.also.clear();
             return None;
         };
+        let all = self.all(project);
+        let gone = |all: &[(&Module, &Clip)]| all.iter().map(|(m, c)| Op::RemoveClip { id: m.id.clone(), clip: c.clip }).collect::<Vec<_>>();
         if copy || cut {
             self.copy(ui, &id, clip);
         }
         if cut {
-            actions.push(Action::Edit(format!("Cut a clip of {id}"), vec![Op::RemoveClip { id, clip: n }]));
+            actions.push(Action::Edit(format!("Cut a clip of {id}"), gone(&all)));
             return None;
         }
         if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Delete) || i.consume_key(Modifiers::NONE, Key::Backspace)) {
-            actions.push(Action::Edit(format!("Remove a clip of {id}"), vec![Op::RemoveClip { id, clip: n }]));
+            actions.push(Action::Edit(if all.len() > 1 { "Remove clips".into() } else { format!("Remove a clip of {id}") }, gone(&all)));
+        } else if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::J)) {
+            actions.push(Action::Edit(format!("Join in {id}"), self.join(project)));
+        } else if ui.input_mut(|i| i.consume_key(Modifiers::SHIFT, Key::M)) {
+            let mute = !clip.mute;
+            actions.push(Action::Edit("Mute clips".into(), all.iter().map(|(m, c)| Op::Mark { id: m.id.clone(), clip: c.clip, name: None, color: None, mute: Some(mute) }).collect()));
+        } else if all.len() > 1 && ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::D)) {
+            actions.push(Action::Edit("Duplicate clips".into(), self.duplicated(project)));
         } else if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::D)) {
             self.selected = Some((id, module.free_clip()));
             actions.push(duplicate(module, clip));
         }
         None
+    }
+
+    /// Those that are chosen, each track in one.
+    fn join(&self, project: &Project) -> Vec<Op> {
+        let all = self.all(project);
+        let mut tracks: Vec<&str> = all.iter().map(|(m, _)| m.id.as_str()).collect();
+        tracks.sort_unstable();
+        tracks.dedup();
+        tracks.into_iter().flat_map(|id| project.ops_to_join(id, &all.iter().filter(|(m, _)| m.id == id).map(|(_, c)| c.clip).collect::<Vec<_>>())).collect()
+    }
+
+    /// Copies of all of them after the last one, as they are between them.
+    fn duplicated(&mut self, project: &Project) -> Vec<Op> {
+        let all = self.all(project);
+        let first = all.iter().map(|(_, c)| c.start).fold(f32::INFINITY, f32::min);
+        let long = all.iter().map(|(_, c)| c.end()).fold(0.0, f32::max) - first;
+        let mut free: std::collections::HashMap<&str, u32> = Default::default();
+        let mut new = Vec::new();
+        let ops = all.iter().map(|(m, c)| {
+            let n = free.entry(&m.id).or_insert(m.free_clip());
+            *n += 1;
+            new.push((m.id.clone(), *n - 1));
+            Op::CopyClip { id: m.id.clone(), clip: c.clip, new: *n - 1, start: c.start + long }
+        });
+        let ops = ops.collect();
+        self.selected = new.pop();
+        self.also = new;
+        ops
     }
 
     pub fn show(&mut self, ui: &mut Ui, project: &Project, takes: &Takes, controller: &Controller, actions: &mut Vec<Action>) -> Option<Ask> {
@@ -196,8 +366,14 @@ impl Sequencer {
                     self.editing = None;
                 }
                 ui.label(RichText::new(format!("{}, clip {}", module.id, clip.clip)).color(INK));
-                ui.label(RichText::new("click: add or remove · drag: length · right click: velocity").color(DIM).size(11.0));
+                ui.label(RichText::new("draw: click adds or removes, drag gives length, right click velocity · select: arrows, Ctrl+A, copy and paste").color(DIM).size(11.0));
             } else {
+                for (tool, name, about) in TOOLS {
+                    if ui.selectable_label(self.tool == tool, name).on_hover_text(about).clicked() {
+                        self.tool = tool;
+                    }
+                }
+                ui.separator();
                 ui.label(RichText::new("Snap").color(DIM));
                 for (i, (name, _)) in SNAPS.iter().enumerate() {
                     if ui.selectable_label(self.snap == i, *name).clicked() {
@@ -224,7 +400,7 @@ impl Sequencer {
             ScrollArea::both().auto_shrink(false).show(ui, |ui| {
                 let size = grid::min_size(module, clip).max(ui.available_size());
                 let (area, _) = ui.allocate_exact_size(size, Sense::hover());
-                self.grids.show(ui, area, module, clip, notes, step, actions);
+                self.grids.show(ui, area, project, module, clip, notes, step, actions);
             });
             return asked;
         }
@@ -270,16 +446,28 @@ impl Sequencer {
         r.widget_info(|| WidgetInfo::labeled(Role::Canvas, true, "ruler"));
         let painter = ui.painter().with_clip_rect(ruler);
         painter.rect_filled(ruler, 0.0, Color32::from_gray(38));
-        let every = [16.0, 32.0, 64.0, 128.0, 256.0, 512.0].into_iter().find(|b| b * zoom > 34.0).unwrap_or(1024.0);
-        let first = (left / every).floor() * every;
-        let marks = || (0..).map(move |i| first + i as f32 * every).take_while(move |s| *s < left + wide);
+        // the bars that are seen, without filling it with lines
+        let bars = project.bars();
+        let every = (0..12).map(|i| 1i64 << i).find(|n| *n as f32 * bars.meter(left as f64).bar() as f32 * zoom > 34.0).unwrap_or(4096);
+        let first = (bars.place(left as f64).0 - 1) / every * every;
+        let seen: Vec<(f32, i64)> = (0..).map(|i| first + i * every).map(|bar| (bars.step(bar) as f32, bar + 1)).take_while(|s| s.0 < left + wide).collect();
+        let marks = || seen.iter().map(|s| s.0);
         let looping = project.looping;
         let band = Rect::from_x_y_ranges(x_of(looping.start)..=x_of(looping.end), ruler.top()..=ruler.top() + 8.0);
         painter.rect_filled(band, 2.0, if looping.on { shade(LIT, 0.8) } else { Color32::from_gray(80) });
-        for s in marks() {
-            painter.vline(x_of(s), ruler.y_range(), Stroke::new(1.0, Color32::from_gray(90)));
-            painter.text(pos2(x_of(s) + 3.0, ruler.bottom() - 2.0), Align2::LEFT_BOTTOM, (s / 16.0) as u32 + 1, FontId::proportional(10.0), DIM);
+        for (s, bar) in &seen {
+            painter.vline(x_of(*s), ruler.y_range(), Stroke::new(1.0, Color32::from_gray(90)));
+            painter.text(pos2(x_of(*s) + 3.0, ruler.bottom() - 2.0), Align2::LEFT_BOTTOM, bar, FontId::proportional(10.0), DIM);
         }
+        for m in &project.meters {
+            painter.text(pos2(x_of(m.step) + 22.0, ruler.bottom() - 2.0), Align2::LEFT_BOTTOM, format!("{}/{}", m.beats, m.unit), FontId::proportional(10.0), LIT);
+        }
+        for m in &project.markers {
+            let at = painter.text(pos2(x_of(m.step) + 3.0, ruler.top() + 1.0), Align2::LEFT_TOP, &m.name, FontId::proportional(10.0), INK);
+            painter.vline(x_of(m.step), ruler.y_range(), Stroke::new(1.5, LIT));
+            painter.hline(at.x_range(), at.bottom(), Stroke::new(1.0, LIT));
+        }
+        self.ruler_menu(&r, project, &step_at, actions);
         let mut on_handle = false;
         for (name, at) in [("loop start", looping.start), ("loop end", looping.end)] {
             let handle = Rect::from_center_size(pos2(x_of(at), ruler.top() + 5.0), vec2(10.0, 11.0));
@@ -293,7 +481,7 @@ impl Sequencer {
             if h.dragged()
                 && let Some(p) = h.interact_pointer_pos()
             {
-                let to = self.snapped(step_at(p.x));
+                let to = self.snapped(step_at(p.x), project);
                 let (start, end) = if name == "loop start" { (to.min(looping.end - 1.0), looping.end) } else { (looping.start, to.max(looping.start + 1.0)) };
                 actions.push(Action::Drag("Loop".into(), vec![Op::Loop { on: looping.on, start, end }]));
             }
@@ -301,7 +489,7 @@ impl Sequencer {
         if (r.clicked() || r.dragged()) && !on_handle
             && let Some(p) = r.interact_pointer_pos()
         {
-            ask = Some(Ask::Seek(self.snapped(step_at(p.x))));
+            ask = Some(Ask::Seek(self.snapped(step_at(p.x), project)));
         }
 
         let bar = Rect::from_min_max(pos2(lanes.left(), all.bottom() - 9.0), all.max);
@@ -309,27 +497,55 @@ impl Sequencer {
         ui.scope_builder(UiBuilder::new().max_rect(body).id_salt("tracks"), |ui| {
             ui.set_clip_rect(body.intersect(ui.clip_rect()));
             ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-                let tracks: Vec<&Module> = project.modules.iter().filter(|m| m.spec().track != Track::None).collect();
-                let tall = (tracks.len() as f32 * ROW).max(ui.available_height());
+                let rows = rows(project);
+                let tall_of = |r: &Row| if matches!(r, Row::Track(_)) { ROW } else { LANE };
+                let tall = rows.iter().map(tall_of).sum::<f32>().max(ui.available_height());
                 let (space, _) = ui.allocate_exact_size(vec2(all.width(), tall), Sense::hover());
-                if tracks.is_empty() {
+                if rows.is_empty() {
                     text(ui, space.center(), Align2::CENTER_CENTER, "Add an instrument or an audio track and it will have its track here", 13.0, DIM);
                 }
-                for (i, module) in tracks.into_iter().enumerate() {
-                    let row = Rect::from_min_size(space.min + vec2(0.0, i as f32 * ROW), vec2(all.width(), ROW - 2.0));
+                let mut top = space.top();
+                for this in rows {
+                    let row = Rect::from_min_size(pos2(space.left(), top), vec2(all.width(), tall_of(&this) - 2.0));
+                    top += tall_of(&this);
                     let head = row.with_max_x(row.left() + NAMES - 2.0);
+                    let module = match this {
+                        Row::Track(module) => module,
+                        Row::Tempo | Row::Knob(..) => {
+                            let lane = row.with_min_x(lanes.left());
+                            let painter = ui.painter().with_clip_rect(lane.intersect(ui.clip_rect()));
+                            painter.rect_filled(lane, 0.0, Color32::from_gray(23));
+                            for s in marks() {
+                                painter.vline(x_of(s), lane.y_range(), Stroke::new(1.0, Color32::from_gray(42)));
+                            }
+                            let curve = match this {
+                                Row::Knob(module, p) => Curve {
+                                    key: format!("{} {}", module.id, p.key),
+                                    title: format!("{} {}", p.group, p.label),
+                                    below: format!("{}  {}", module.title(), p.show(module.at(p, controller.step()))),
+                                    p,
+                                    points: &module.lanes[p.key],
+                                    put: Box::new(|points| vec![Op::automate(&module.id, p.key, points, None)]),
+                                },
+                                _ => Curve {
+                                    key: "song tempo".into(),
+                                    title: "Tempo".into(),
+                                    below: format!("{:.1} bpm", project.time().bpm(controller.step() as f64)),
+                                    p: &TEMPO,
+                                    points: &project.tempos,
+                                    put: Box::new(|points| if points.is_empty() { vec![Op::Tempo { bpm: project.tempo }] } else { vec![Op::Tempos { points: points.to_vec() }] }),
+                                },
+                            };
+                            self.knob(ui, head, lane, project, curve, &x_of, &step_at, actions);
+                            continue;
+                        }
+                    };
                     let r = ui.interact(head, Id::unique(("head", &module.id)), Sense::click());
                     r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("track {}", module.id)));
                     if r.clicked() {
                         self.chosen = Some(module.id.clone());
                     }
-                    if module.spec().track == Track::Notes {
-                        r.context_menu(|ui| {
-                            if ui.button("Turn it into audio").on_hover_text("What it plays, before the desk, in a new audio track").clicked() {
-                                actions.push(Action::Bounce(module.id.clone()));
-                            }
-                        });
-                    }
+                    r.context_menu(|ui| track_menu(ui, project, module, actions));
                     let chosen = self.chosen.as_ref() == Some(&module.id);
                     name(ui, head, project, module, chosen, controller, actions);
                     let lane = row.with_min_x(lanes.left());
@@ -341,6 +557,14 @@ impl Sequencer {
                     let mut inner = ui.new_child(UiBuilder::new().max_rect(lane).id_salt(("lane", &module.id)));
                     inner.set_clip_rect(lane.intersect(ui.clip_rect()));
                     self.lane(&mut inner, lane, project, module, takes, controller, &x_of, &step_at, actions);
+                }
+                // a box over the clips
+                if let Some(from) = self.frame {
+                    let to = ui.input(|i| i.pointer.latest_pos()).unwrap_or(from);
+                    ui.painter().with_clip_rect(body).rect(Rect::from_two_pos(from, to), 0.0, Color32::from_white_alpha(12), Stroke::new(1.0, INK), StrokeKind::Inside);
+                    if ui.input(|i| !i.pointer.any_down()) {
+                        self.frame = None;
+                    }
                 }
                 let x = x_of(controller.step());
                 if lanes.x_range().contains(x) {
@@ -363,6 +587,100 @@ impl Sequencer {
         ask
     }
 
+    /// The lane of a knob: a click puts a point, which can be dragged, and a
+    /// right click takes it away.
+    #[allow(clippy::too_many_arguments)]
+    fn knob(&mut self, ui: &mut Ui, head: Rect, lane: Rect, project: &Project, curve: Curve, x_of: &dyn Fn(f32) -> f32, step_at: &dyn Fn(f32) -> f32, actions: &mut Vec<Action>) {
+        let Curve { key, title, below, p, points, put } = curve;
+        let id = Id::unique(("knob lane", &key));
+        let what = format!("Automation of {key}");
+        ui.painter().rect_filled(head, 2.0, Color32::from_gray(38));
+        ui.painter().rect_filled(head.with_max_x(head.left() + 5.0), 2.0, shade(MOVED, 0.7));
+        let write = ui.painter().with_clip_rect(head.with_max_x(head.right() - 24.0));
+        write.text(head.min + vec2(12.0, 4.0), Align2::LEFT_TOP, title, FontId::proportional(11.0), INK);
+        write.text(head.left_bottom() + vec2(12.0, -4.0), Align2::LEFT_BOTTOM, below, FontId::proportional(10.0), DIM);
+        let cross = Rect::from_center_size(head.right_center() - vec2(13.0, 0.0), Vec2::splat(17.0));
+        let r = ui.interact(cross, id.with("clear"), Sense::click());
+        r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("clear automation {key}")));
+        text(ui, cross.center(), Align2::CENTER_CENTER, "x", 12.0, if r.hovered() { LIT } else { DIM });
+        if r.on_hover_text("Take the automation away").clicked() {
+            actions.push(Action::Edit(format!("Clear the {what}"), put(&[])));
+        }
+
+        let area = lane.shrink2(vec2(0.0, 5.0));
+        let y_of = |value: f32| area.bottom() - p.to_knob(value).clamp(0.0, 1.0) * area.height();
+        let value_at = |y: f32| p.clean(p.from_knob(((area.bottom() - y) / area.height()).clamp(0.0, 1.0)));
+        let r = ui.interact(lane, id, Sense::click_and_drag());
+        r.widget_info(|| WidgetInfo::labeled(Role::Canvas, true, format!("automation {key}")));
+        let near = |at: Pos2| {
+            let far = |q: &Point| pos2(x_of(q.step), y_of(q.value)).distance(at);
+            (0..points.len()).min_by(|a, b| far(&points[*a]).total_cmp(&far(&points[*b]))).filter(|i| far(&points[*i]) < 9.0)
+        };
+        let press = ui.input(|i| i.pointer.press_origin());
+        if r.clicked()
+            && let Some(at) = r.interact_pointer_pos()
+            && near(at).is_none()
+        {
+            let mut new = points.to_vec();
+            new.push(Point { step: self.snapped(step_at(at.x), project), value: value_at(at.y) });
+            actions.push(Action::Edit(what.clone(), put(&new)));
+        }
+        if r.secondary_clicked()
+            && let Some(i) = r.interact_pointer_pos().and_then(near)
+        {
+            let mut new = points.to_vec();
+            new.remove(i);
+            actions.push(Action::Edit(what.clone(), put(&new)));
+        }
+        if r.drag_started()
+            && let Some(at) = press
+        {
+            let mut old = points.to_vec();
+            let i = near(at).unwrap_or_else(|| {
+                let new = Point { step: self.snapped(step_at(at.x), project), value: value_at(at.y) };
+                let i = old.partition_point(|q| q.step <= new.step);
+                old.insert(i, new);
+                i
+            });
+            self.held = Some((id, old, i));
+        }
+        if r.dragged()
+            && let (Some((held, old, i)), Some(at)) = (&self.held, r.interact_pointer_pos())
+            && *held == id
+        {
+            // it does not pass over those at its sides
+            let mut new = old.clone();
+            let from = i.checked_sub(1).map_or(0.0, |i| old[i].step);
+            let to = old.get(i + 1).map_or(f32::MAX, |q| q.step);
+            new[*i] = Point { step: self.snapped(step_at(at.x), project).clamp(from, to), value: value_at(at.y) };
+            actions.push(Action::Drag(what, put(&new)));
+        }
+        if r.drag_stopped() {
+            self.held = None;
+        }
+
+        let seen = lane.intersect(ui.clip_rect());
+        let painter = ui.painter().with_clip_rect(seen);
+        let mut line = vec![pos2(seen.left().min(x_of(points[0].step)), y_of(points[0].value))];
+        for q in points {
+            let at = pos2(x_of(q.step), y_of(q.value));
+            if p.jumps() {
+                line.push(pos2(at.x, line[line.len() - 1].y));
+            }
+            line.push(at);
+        }
+        line.push(pos2(seen.right().max(line[line.len() - 1].x), line[line.len() - 1].y));
+        painter.add(Shape::line(line, Stroke::new(1.5, MOVED)));
+        let hot = r.hover_pos().and_then(near);
+        for (i, q) in points.iter().enumerate() {
+            let at = pos2(x_of(q.step), y_of(q.value));
+            painter.circle(at, if hot == Some(i) { 5.0 } else { 3.5 }, if hot == Some(i) { LIT } else { MOVED }, Stroke::new(1.0, PIT));
+        }
+        if let Some(at) = r.hover_pos().filter(|_| r.dragged() || hot.is_some()) {
+            painter.text(at + vec2(10.0, 0.0), Align2::LEFT_CENTER, p.show(value_at(at.y)), FontId::proportional(10.0), LIT);
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn lane(
         &mut self,
@@ -378,19 +696,27 @@ impl Sequencer {
     ) {
         let id = &module.id;
         let spec = module.spec();
-        let step_seconds = 15.0 / project.tempo;
-        let back = ui.interact(lane, Id::unique(("lane", id)), Sense::click());
+        let time = project.time();
+        let back = ui.interact(lane, Id::unique(("lane", id)), Sense::click_and_drag());
         back.widget_info(|| WidgetInfo::labeled(Role::Canvas, true, format!("{id} track")));
         if back.clicked() || back.secondary_clicked() {
             self.selected = None;
+            self.also.clear();
             self.chosen = Some(id.clone());
+        }
+        if back.drag_started() && self.tool == Tool::Select {
+            self.frame = ui.input(|i| i.pointer.press_origin());
+            if !ui.input(|i| i.modifiers.command || i.modifiers.shift) {
+                self.selected = None;
+                self.also.clear();
+            }
         }
         // where the button was pressed, and not where the menu is
         let spot = Id::unique(("paste", id));
         if back.secondary_clicked()
             && let Some(p) = back.interact_pointer_pos()
         {
-            ui.data_mut(|d| d.insert_temp(spot, self.snapped(step_at(p.x))));
+            ui.data_mut(|d| d.insert_temp(spot, self.snapped(step_at(p.x), project)));
         }
         back.context_menu(|ui| {
             if ui.add_enabled(self.copied.is_some(), Button::new("Paste here")).clicked()
@@ -403,9 +729,10 @@ impl Sequencer {
             && spec.track == Track::Notes
             && let Some(p) = back.interact_pointer_pos()
         {
-            let start = (step_at(p.x) / 16.0).floor() * 16.0;
+            let (start, end) = project.bars().around(step_at(p.x) as f64);
+            let (start, bar) = (start as f32, (end - start) as f32);
             let n = module.free_clip();
-            let clip = Op::Clip { id: id.clone(), clip: n, start: Some(start), len: Some(16.0), cycle: Some(16.0), notes: Some(Vec::new()), audio: None };
+            let clip = Op::Clip { id: id.clone(), clip: n, start: Some(start), len: Some(bar), cycle: Some(bar), notes: Some(Vec::new()), audio: None };
             actions.push(Action::Edit(format!("New clip in {id}"), vec![clip]));
             self.selected = Some((id.clone(), n));
         }
@@ -416,18 +743,42 @@ impl Sequencer {
             }
             let r = ui.interact(rect.intersect(lane), Id::unique(("clip", id, clip.clip)), Sense::click_and_drag());
             r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{id} clip {}", clip.clip)));
-            let chosen = self.selected.as_ref().is_some_and(|s| s.0 == *id && s.1 == clip.clip);
-            let [cr, cg, cb] = spec.color;
-            let color = Color32::from_rgb(cr, cg, cb);
+            if let (Some(from), Some(to)) = (self.frame, ui.input(|i| i.pointer.latest_pos()))
+                && Rect::from_two_pos(from, to).intersects(rect)
+                && !self.has(id, clip.clip)
+            {
+                if self.selected.is_none() { self.selected = Some((id.clone(), clip.clip)) } else { self.also.push((id.clone(), clip.clip)) }
+            }
+            let chosen = self.has(id, clip.clip);
+            let color = clip.color.map_or(color_of(module), paint);
+            let color = if clip.mute { Color32::from_gray(58) } else { color };
             ui.painter().rect_filled(rect, 3.0, shade(color, if chosen { 1.25 } else { 0.95 }));
             match &clip.content {
                 Content::Notes(notes) => draw_notes(ui, rect, clip, notes),
                 Content::Audio(s) => match takes.get(&s.take) {
-                    Some(take) => draw_take(ui, rect, lane, clip, s, take, step_seconds),
+                    Some(take) => draw_take(ui, rect, lane, clip, s, take, &time),
                     None => text(ui, rect.left_center() + vec2(5.0, 0.0), Align2::LEFT_CENTER, "its sound is missing", 10.0, INK),
                 },
             }
             ui.painter().rect_stroke(rect, 3.0, Stroke::new(if chosen { 1.5 } else { 1.0 }, if chosen { INK } else { shade(color, 0.5) }), StrokeKind::Inside);
+
+            if let Some(name) = clip.name.as_deref().or(clip.mute.then_some("muted")) {
+                let painter = ui.painter().with_clip_rect(rect.shrink(2.0).intersect(ui.clip_rect()));
+                painter.text(rect.min + vec2(5.0, 2.0), Align2::LEFT_TOP, name, FontId::proportional(10.0), if clip.mute { DIM } else { INK });
+            }
+
+            // which of the times that it was recorded; a click goes to the next
+            if let Content::Audio(s) = &clip.content && s.versions.len() > 1 && rect.width() > 40.0 {
+                let n = s.version().unwrap_or(0);
+                let chip = Rect::from_min_size(rect.right_top() + vec2(-31.0, 2.0), vec2(24.0, 12.0));
+                let r = ui.interact(chip, Id::unique(("version", id, clip.clip)), Sense::click()).on_hover_text("Which of the times that it was recorded. Click: the next one");
+                r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{id} clip {} version", clip.clip)));
+                ui.painter().rect_filled(chip, 3.0, if r.hovered() { LIT } else { PIT });
+                text(ui, chip.center(), Align2::CENTER_CENTER, format!("{}/{}", n + 1, s.versions.len()), 9.0, if r.hovered() { PIT } else { INK });
+                if r.clicked() && let Some(new) = s.with_version((n + 1) % s.versions.len()) {
+                    actions.push(Action::Edit(format!("Another version of a clip of {id}"), vec![moved(id, clip.clip, None, None, Some(new))]));
+                }
+            }
 
             // the ends change its length; the rest moves it
             let audio = matches!(clip.content, Content::Audio(_));
@@ -444,8 +795,32 @@ impl Sequencer {
             if let Some(p) = r.hover_pos() {
                 ui.ctx().set_cursor_icon(if part_at(p.x) == Part::Whole { CursorIcon::Grab } else { CursorIcon::ResizeHorizontal });
             }
-            if r.clicked() || r.drag_started() || r.secondary_clicked() {
-                self.selected = Some((id.clone(), clip.clip));
+            if self.tool != Tool::Select {
+                if r.clicked() && let Some(p) = r.interact_pointer_pos() {
+                    let (what, ops) = match self.tool {
+                        Tool::Cut => ("Split", project.ops_to_split(id, clip.clip, self.snapped(step_at(p.x), project))),
+                        Tool::Mute => ("Mute", vec![Op::Mark { id: id.clone(), clip: clip.clip, name: None, color: None, mute: Some(!clip.mute) }]),
+                        _ => ("Remove", vec![Op::RemoveClip { id: id.clone(), clip: clip.clip }]),
+                    };
+                    actions.push(Action::Edit(format!("{what} a clip of {id}"), ops));
+                }
+                if self.tool == Tool::Cut && let Some(p) = r.hover_pos() {
+                    ui.painter().vline(x_of(self.snapped(step_at(p.x), project)), rect.y_range(), Stroke::new(1.0, INK));
+                }
+                continue;
+            }
+            let this = (id.clone(), clip.clip);
+            if r.clicked() && ui.input(|i| i.modifiers.command || i.modifiers.shift) && self.selected.is_some() {
+                if self.selected.as_ref() == Some(&this) {
+                    self.selected = self.also.pop();
+                } else if chosen {
+                    self.also.retain(|s| *s != this);
+                } else {
+                    self.also.push(this);
+                }
+            } else if r.clicked() || !chosen && (r.drag_started() || r.secondary_clicked()) {
+                self.selected = Some(this);
+                self.also.clear();
                 self.chosen = Some(id.clone());
             }
             if r.double_clicked() && !audio {
@@ -454,7 +829,8 @@ impl Sequencer {
             if r.drag_started()
                 && let Some(p) = ui.input(|i| i.pointer.press_origin())
             {
-                self.grab = Some(Grab { id: id.clone(), clip: clip.clone(), part: part_at(p.x), from: step_at(p.x) });
+                let others = self.all(project).into_iter().filter(|(m, c)| m.id != *id || c.clip != clip.clip).map(|(m, c)| (m.id.clone(), c.clip, c.start)).collect();
+                self.grab = Some(Grab { id: id.clone(), clip: clip.clone(), part: part_at(p.x), from: step_at(p.x), others });
             }
             if r.dragged()
                 && let (Some(grab), Some(p)) = (&self.grab, r.interact_pointer_pos())
@@ -464,31 +840,62 @@ impl Sequencer {
                 let by = step_at(p.x) - grab.from;
                 let old = &grab.clip;
                 let least = SNAPS[self.snap].1.clamp(0.25, old.len.max(0.25));
+                let mut with = Vec::new();
+                let seconds = |from: f32, to: f32| (time.seconds(to as f64) - time.seconds(from as f64)) as f32;
                 let op = match (grab.part, &old.content) {
-                    (Part::Whole, _) => moved(id, clip.clip, Some(self.snapped(old.start + by)), None, None),
+                    (Part::Whole, _) => {
+                        // all of them the same, and none before the song
+                        let first = grab.others.iter().map(|o| o.2).fold(old.start, f32::min);
+                        let by = (self.snapped(old.start + by, project) - old.start).max(-first);
+                        with = grab.others.iter().map(|(id, n, start)| moved(id, *n, Some(start + by), None, None)).collect();
+                        moved(id, clip.clip, Some(old.start + by), None, None)
+                    }
                     (Part::End, content) => {
-                        let mut len = (self.snapped(old.end() + by) - old.start).max(least);
+                        let mut len = (self.snapped(old.end() + by, project) - old.start).max(least);
                         if let (Content::Audio(s), None) = (content, old.cycle)
                             && let Some(take) = takes.get(&s.take)
                         {
-                            len = len.min((take.seconds() - s.offset) / step_seconds);
+                            len = len.min(project.steps_of(old.start, take.seconds() - s.offset));
                         }
                         moved(id, clip.clip, None, Some(len), None)
                     }
                     (Part::Start, Content::Audio(s)) => {
-                        let first = old.start - s.offset / step_seconds;
-                        let start = self.snapped(old.start + by).max(first).min(old.end() - least);
-                        let offset = s.offset + (start - old.start) * step_seconds;
-                        moved(id, clip.clip, Some(start), Some(old.end() - start), Some(Sound { offset, ..s.clone() }))
+                        let first = project.steps_of(old.start, -s.before()) + old.start;
+                        let start = self.snapped(old.start + by, project).max(first).min(old.end() - least);
+                        moved(id, clip.clip, Some(start), Some(old.end() - start), Some(s.later(seconds(old.start, start))))
                     }
                     (Part::Start, _) => continue,
                 };
-                actions.push(Action::Drag(format!("Move a clip of {id}"), vec![op]));
+                with.push(op);
+                actions.push(Action::Drag(format!("Move a clip of {id}"), with));
             }
             if r.drag_stopped() {
                 self.grab = None;
             }
+            if let Content::Audio(sound) = &clip.content {
+                self.fades(ui, rect, id, clip, sound, &time, actions);
+            }
             r.context_menu(|ui| {
+                if let Some(name) = named(ui, r.id.with("name"), clip.name.as_deref().unwrap_or("")) {
+                    actions.push(Action::Edit(format!("Name a clip of {id}"), vec![Op::Mark { id: id.clone(), clip: clip.clip, name: Some(name), color: None, mute: None }]));
+                }
+                let all = self.all(project);
+                ui.menu_button("Color", |ui| {
+                    if let Some(color) = palette(ui, clip.color) {
+                        actions.push(Action::Edit("Color of clips".into(), all.iter().map(|(m, c)| Op::Mark { id: m.id.clone(), clip: c.clip, name: None, color: Some(color), mute: None }).collect()));
+                    }
+                });
+                if ui.button(if clip.mute { "Let it sound (Shift+M)" } else { "Mute (Shift+M)" }).clicked() {
+                    actions.push(Action::Edit("Mute clips".into(), all.iter().map(|(m, c)| Op::Mark { id: m.id.clone(), clip: c.clip, name: None, color: None, mute: Some(!clip.mute) }).collect()));
+                }
+                let many = all.iter().any(|(m, c)| m.id == *id && c.clip != clip.clip) || clip.cycle.is_some();
+                if !audio && many && ui.button(if clip.cycle.is_some() { "Join, with its repeats written (Ctrl+J)" } else { "Join (Ctrl+J)" }).clicked() {
+                    actions.push(Action::Edit(format!("Join in {id}"), self.join(project)));
+                }
+                ui.separator();
+                if let Content::Audio(sound) = &clip.content {
+                    sound_menu(ui, id, clip, sound, actions);
+                }
                 if !audio && ui.button("Edit the notes").clicked() {
                     self.editing = Some((id.clone(), clip.clip));
                 }
@@ -497,6 +904,13 @@ impl Sequencer {
                         for (name, grid) in [("1/4", 4.0), ("1/8", 2.0), ("1/8 triplet", 4.0 / 3.0), ("1/16", 1.0), ("1/32", 0.5)] {
                             if ui.button(name).clicked() {
                                 actions.push(Action::Edit(format!("Quantize in {id}"), project.ops_to_quantize(id, clip.clip, grid)));
+                            }
+                        }
+                    });
+                    ui.menu_button("Change", |ui| {
+                        for (name, touch) in [("Twice as fast", Touch::Scale(0.5)), ("Twice as slow", Touch::Scale(2.0)), ("Backwards", Touch::Reverse), ("An octave up", Touch::Transpose(12)), ("An octave down", Touch::Transpose(-12)), ("Like a person", Touch::Loosen { time: 0.08, vel: 0.08 }), ("Until the next note", Touch::Legato { gap: 0.0 })] {
+                            if ui.button(name).clicked() {
+                                actions.push(Action::Edit(format!("Change a clip of {id}"), project.ops_to_touch(id, clip.clip, &[], touch)));
                             }
                         }
                     });
@@ -527,7 +941,7 @@ impl Sequencer {
         let armed = spec.param("rec").is_some_and(|p| module.get(p) > 0.5);
         if armed {
             controller.recording_shape(|start, peaks| {
-                let steps = (peaks.len() * PEAK) as f32 / controller.sr / step_seconds;
+                let steps = project.steps_of(start, (peaks.len() * PEAK) as f32 / controller.sr);
                 let rect = Rect::from_x_y_ranges(x_of(start)..=x_of(start + steps), lane.y_range()).shrink2(vec2(0.0, 1.0));
                 ui.painter().rect_filled(rect, 2.0, Color32::from_rgb(130, 40, 36));
                 wave_shape(ui, rect, lane, |a, b| {
@@ -540,10 +954,9 @@ impl Sequencer {
 }
 
 fn name(ui: &mut Ui, rect: Rect, project: &Project, module: &Module, chosen: bool, controller: &Controller, actions: &mut Vec<Action>) {
-    let [r, g, b] = module.spec().color;
     ui.painter().rect_filled(rect, 2.0, Color32::from_gray(if chosen { 66 } else { 44 }));
-    ui.painter().rect_filled(rect.with_max_x(rect.left() + 5.0), 2.0, Color32::from_rgb(r, g, b));
-    ui.painter().with_clip_rect(rect.with_max_x(rect.right() - 4.0)).text(rect.min + vec2(12.0, 4.0), Align2::LEFT_TOP, &module.id, FontId::proportional(13.0), INK);
+    ui.painter().rect_filled(rect.with_max_x(rect.left() + 5.0), 2.0, color_of(module));
+    ui.painter().with_clip_rect(rect.with_max_x(rect.right() - 4.0)).text(rect.min + vec2(12.0, 4.0), Align2::LEFT_TOP, module.title(), FontId::proportional(13.0), INK);
     // while it waits to record, what matters is what comes in
     let armed = module.spec().param("rec").is_some_and(|p| module.get(p) > 0.5);
     meter(ui, Rect::from_min_size(rect.min + vec2(12.0, rect.height() - 11.0), vec2(70.0, 5.0)), if armed { controller.heard() } else { controller.level(&module.id) });
@@ -606,12 +1019,229 @@ fn wave_shape(ui: &Ui, rect: Rect, lane: Rect, peak: impl Fn(f32, f32) -> f32) {
     }
 }
 
-fn draw_take(ui: &Ui, rect: Rect, lane: Rect, clip: &Clip, sound: &Sound, take: &Take, step_seconds: f32) {
+fn draw_take(ui: &Ui, rect: Rect, lane: Rect, clip: &Clip, sound: &Sound, take: &Take, time: &Time) {
     let gain = 10f32.powf(sound.gain / 20.0);
+    let start = time.seconds(clip.start as f64);
+    let long = (time.seconds(clip.end() as f64) - start) as f32;
     wave_shape(ui, rect, lane, |a, b| {
-        let at = |k: f32| ((sound.offset + (k * clip.len) % clip.inside() * step_seconds) * take.sr / PEAK as f32) as usize;
+        let at = |k: f32| {
+            let turn = clip.cycle.map_or(0.0, |c| (k * clip.len / c).floor() * c);
+            let now = time.seconds((clip.start + k * clip.len) as f64) - time.seconds((clip.start + turn) as f64);
+            ((sound.offset + now as f32) * take.sr / PEAK as f32) as usize
+        };
         let from = at(a);
         let to = (at(b).max(from) + 1).min(take.peaks.len());
-        take.peaks.get(from..to).map_or(0.0, |p| p.iter().fold(0f32, |m, x| m.max(*x))) * gain
+        let t = a * long;
+        let fade = |t: f32, long: f32| if long > 0.0 { (t / long).clamp(0.0, 1.0) } else { 1.0 };
+        take.peaks.get(from..to).map_or(0.0, |p| p.iter().fold(0f32, |m, x| m.max(*x))) * gain * fade(t, sound.fade_in) * fade(long - t, sound.fade_out)
     });
+}
+
+/// A lane of values along the song: a knob, or the tempo.
+struct Curve<'a> {
+    key: String,
+    title: String,
+    below: String,
+    p: &'static Param,
+    points: &'a [Point],
+    put: Box<dyn Fn(&[Point]) -> Vec<Op> + 'a>,
+}
+
+impl Sequencer {
+    /// Two handles in the top corners of a clip of sound.
+    #[allow(clippy::too_many_arguments)]
+    fn fades(&self, ui: &mut Ui, rect: Rect, id: &str, clip: &Clip, sound: &Sound, time: &Time, actions: &mut Vec<Action>) {
+        if rect.width() < 40.0 {
+            return;
+        }
+        let long = (time.seconds(clip.end() as f64) - time.seconds(clip.start as f64)) as f32;
+        let per = long / rect.width();
+        for (name, value, side) in [("fade in", sound.fade_in, 1.0), ("fade out", sound.fade_out, -1.0)] {
+            let edge = if side > 0.0 { rect.left() } else { rect.right() };
+            let x = edge + side * (value / per).min(rect.width());
+            let spot = Rect::from_center_size(pos2(x + side * 8.0, rect.top() + 6.0), vec2(11.0, 11.0));
+            let r = ui.interact(spot, Id::unique((name, id, clip.clip)), Sense::drag());
+            r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{id} clip {} {name}", clip.clip)));
+            let hot = r.hovered() || r.dragged();
+            if value > 0.0 {
+                ui.painter().line_segment([pos2(edge, rect.bottom()), pos2(x, rect.top())], Stroke::new(1.0, INK));
+            }
+            if hot || value > 0.0 {
+                ui.painter().rect_filled(spot.shrink(2.0), 2.0, if hot { LIT } else { INK });
+            }
+            if r.dragged() {
+                let by = r.drag_delta().x * side * per;
+                let new = (value + by).clamp(0.0, long);
+                let sound = if side > 0.0 { Sound { fade_in: new, ..sound.clone() } } else { Sound { fade_out: new, ..sound.clone() } };
+                actions.push(Action::Drag(format!("Fade of {id}"), vec![moved(id, clip.clip, None, None, Some(sound))]));
+            }
+            if hot {
+                ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
+                text(ui, spot.center() + vec2(side * 10.0, 0.0), if side > 0.0 { Align2::LEFT_CENTER } else { Align2::RIGHT_CENTER }, format!("{value:.2} s"), 10.0, LIT);
+            }
+        }
+    }
+
+    /// What the whole song has in a moment: names, bars, tempo and holes.
+    fn ruler_menu(&self, r: &Response, project: &Project, step_at: &dyn Fn(f32) -> f32, actions: &mut Vec<Action>) {
+        let spot = r.id.with("menu");
+        if r.secondary_clicked() && let Some(p) = r.interact_pointer_pos() {
+            r.ctx.data_mut(|d| d.insert_temp(spot, step_at(p.x)));
+        }
+        r.context_menu(|ui| {
+            let raw: f32 = ui.data(|d| d.get_temp(spot)).unwrap_or(0.0);
+            let bars = project.bars();
+            let (at, here) = (self.snapped(raw, project), bars.nearest(raw as f64) as f32);
+            let bar = bars.place(here as f64).0;
+            ui.label(RichText::new(format!("Bar {bar}")).color(DIM));
+            let marker = project.markers.iter().position(|m| (m.step - raw).abs() < bars.meter(raw as f64).bar() as f32 * 0.5);
+            ui.menu_button(if marker.is_some() { "Name of this part" } else { "Name this part" }, |ui| {
+                let old = marker.map_or("", |i| project.markers[i].name.as_str());
+                if let Some(name) = named(ui, spot.with("name"), old) {
+                    let mut markers = project.markers.clone();
+                    match marker {
+                        Some(i) if name.trim().is_empty() => { markers.remove(i); }
+                        Some(i) => markers[i].name = name,
+                        None => markers.push(Marker { step: at, name }),
+                    }
+                    actions.push(Action::Edit("Names of the song".into(), vec![Op::Markers { markers }]));
+                }
+            });
+            ui.menu_button("Bars of", |ui| {
+                for (beats, unit) in [(4, 4), (3, 4), (2, 4), (5, 4), (6, 8), (7, 8), (9, 8), (12, 8)] {
+                    if ui.button(format!("{beats}/{unit}")).clicked() {
+                        let mut meters: Vec<Meter> = project.meters.iter().filter(|m| m.step != here).copied().collect();
+                        meters.push(Meter { step: here, beats, unit });
+                        actions.push(Action::Edit("Bars".into(), vec![Op::Meters { meters }]));
+                    }
+                }
+                if !project.meters.is_empty() && ui.button("Take away all the changes").clicked() {
+                    actions.push(Action::Edit("Bars".into(), vec![Op::Meters { meters: Vec::new() }]));
+                }
+            });
+            if ui.button("Change the tempo from here").on_hover_text("It gets a lane with points, over the tracks").clicked() {
+                let now = project.time().bpm(at as f64) as f32;
+                let mut points = project.tempos.clone();
+                if points.is_empty() {
+                    points.push(Point { step: 0.0, value: now });
+                }
+                points.push(Point { step: at, value: now });
+                actions.push(Action::Edit("Tempo".into(), vec![Op::Tempos { points }]));
+            }
+            ui.separator();
+            ui.menu_button("Open a hole of", |ui| {
+                for n in [1, 2, 4, 8, 16] {
+                    if ui.button(format!("{n} {}", if n == 1 { "bar" } else { "bars" })).clicked() {
+                        let long = bars.step(bar - 1 + n) as f32 - here;
+                        actions.push(Action::Edit("Open a hole in the song".into(), project.ops_to_open(here, long)));
+                    }
+                }
+            });
+            let l = project.looping;
+            if ui.button("Remove the part of the loop").on_hover_text("From all of the tracks, and what comes after closes the hole").clicked() {
+                actions.push(Action::Edit("Remove a part of the song".into(), project.ops_to_close(l.start, l.end)));
+            }
+        });
+    }
+}
+
+/// How a clip of sound is played, and what can be done to it.
+fn sound_menu(ui: &mut Ui, id: &str, clip: &Clip, sound: &Sound, actions: &mut Vec<Action>) {
+    let mut new = sound.clone();
+    ui.horizontal(|ui| {
+        ui.label("Gain");
+        called(ui.add(DragValue::new(&mut new.gain).range(-60.0..=24.0).speed(0.1).fixed_decimals(1).suffix(" dB")), "Gain of the clip");
+    });
+    ui.horizontal(|ui| {
+        ui.label("Fades");
+        called(ui.add(DragValue::new(&mut new.fade_in).range(0.0..=60.0).speed(0.01).fixed_decimals(2).suffix(" s")), "Fade in");
+        called(ui.add(DragValue::new(&mut new.fade_out).range(0.0..=60.0).speed(0.01).fixed_decimals(2).suffix(" s")), "Fade out");
+    });
+    if new != *sound {
+        actions.push(Action::Drag(format!("Sound of a clip of {id}"), vec![moved(id, clip.clip, None, None, Some(new))]));
+    }
+    if !sound.versions.is_empty() {
+        ui.menu_button("Versions", |ui| {
+            for n in 0..sound.versions.len() {
+                if ui.selectable_label(sound.version() == Some(n), format!("Version {}", n + 1)).clicked()
+                    && let Some(new) = sound.with_version(n)
+                {
+                    actions.push(Action::Edit(format!("Version {} of a clip of {id}", n + 1), vec![moved(id, clip.clip, None, None, Some(new))]));
+                }
+            }
+            ui.separator();
+            if ui.button("Keep only this one").clicked() {
+                actions.push(Action::Edit(format!("One version in a clip of {id}"), vec![moved(id, clip.clip, None, None, Some(Sound { versions: Vec::new(), ..sound.clone() }))]));
+            }
+        }).response.on_hover_text("Cut the clip where you want, and choose for each part the best of the times that it was recorded");
+    }
+    let mut ask = |ui: &mut Ui, name: &str, what: Rework| {
+        if ui.button(name).clicked() {
+            actions.push(Action::Rework(id.into(), clip.clip, what));
+        }
+    };
+    ui.menu_button("Time", |ui| {
+        ask(ui, "To the tempo of the song", Rework::Fit);
+        for (name, k) in [("Half as long", 0.5), ("2/3 as long", 2.0 / 3.0), ("3/4 as long", 0.75), ("4/3 as long", 4.0 / 3.0), ("3/2 as long", 1.5), ("Twice as long", 2.0)] {
+            ask(ui, name, Rework::Stretch(k, 0.0));
+        }
+    });
+    ui.menu_button("Pitch", |ui| {
+        for semi in [12, 7, 5, 4, 3, 2, 1, -1, -2, -3, -4, -5, -7, -12] {
+            ask(ui, &format!("{semi:+} semitones"), Rework::Stretch(1.0, semi as f64));
+        }
+    });
+    ask(ui, "Backwards", Rework::Reverse);
+    ask(ui, "As loud as it can be", Rework::Normalize);
+}
+
+/// The menu of a track: its name, its color, how it plays and copies of it.
+fn track_menu(ui: &mut Ui, project: &Project, module: &Module, actions: &mut Vec<Action>) {
+    let id = &module.id;
+    let track = |name, color, groove| Op::Track { id: id.clone(), name, color, groove };
+    if let Some(name) = named(ui, Id::unique(("track name", id)), module.name.as_deref().unwrap_or("")) {
+        actions.push(Action::Edit(format!("Name of {id}"), vec![track(Some(name), None, None)]));
+    }
+    ui.menu_button("Color", |ui| {
+        if let Some(color) = palette(ui, module.color) {
+            actions.push(Action::Edit(format!("Color of {id}"), vec![track(None, Some(color), None)]));
+        }
+    });
+    if module.spec().track == Track::Notes {
+        ui.separator();
+        ui.label(RichText::new("Groove").color(DIM));
+        let mut g = module.groove;
+        let mut own = g.swing.is_some();
+        ui.horizontal(|ui| {
+            if ui.checkbox(&mut own, "Its own swing").changed() {
+                g.swing = own.then_some(project.swing);
+            }
+            if let Some(swing) = &mut g.swing {
+                called(ui.add(DragValue::new(swing).range(0.0..=1.0).speed(0.005).fixed_decimals(2)), "Swing of the track");
+            }
+        });
+        for (name, value, range, about) in [
+            ("Behind", &mut g.late, -1.0..=1.0, "Steps that it goes after the others, or before them"),
+            ("Loose", &mut g.loose, 0.0..=1.0, "How far each note falls from its place"),
+            ("Accent", &mut g.accent, 0.0..=1.0, "Louder on the beats, softer between them"),
+        ] {
+            ui.horizontal(|ui| {
+                called(ui.add(DragValue::new(value).range(range).speed(0.005).fixed_decimals(2)), name);
+                ui.label(name).on_hover_text(about);
+            });
+        }
+        if g != module.groove {
+            actions.push(Action::Drag(format!("Groove of {id}"), vec![track(None, None, Some(g))]));
+        }
+    }
+    ui.separator();
+    if ui.button("Duplicate").on_hover_text("With its clips, its players and its channel").clicked() {
+        actions.push(Action::Edit(format!("Duplicate {id}"), project.ops_to_duplicate(id)));
+    }
+    if module.spec().track == Track::Notes && ui.button("Turn it into audio").on_hover_text("What it plays, before the desk, in a new audio track").clicked() {
+        actions.push(Action::Bounce(id.clone()));
+    }
+    if ui.button("Remove").clicked() {
+        actions.push(Action::Edit(format!("Remove {id}"), project.ops_to_remove(id)));
+    }
 }

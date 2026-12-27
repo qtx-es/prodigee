@@ -26,7 +26,9 @@ pub static SPEC: Spec = Spec {
     buses: 0,
     presets: &[],
     sampler: false,
+    zones: 0,
     latency: |_| 0,
+    plugin: None,
     build: |_| Box::new(Eq::default()),
 };
 
@@ -34,7 +36,7 @@ pub static SPEC: Spec = Spec {
 struct Eq([[BiquadState; 4]; 2]);
 
 impl Processor for Eq {
-    fn process(&mut self, cx: &Context, p: &[f32], inputs: &Inputs, out: &mut [Signal]) {
+    fn process(&mut self, cx: &Context, p: &[f64], inputs: &Inputs, out: &mut [Signal]) {
         let g = |i: P| p[i as usize];
         let bands = [
             // at its minimum it is not there, nor what it turns the phase

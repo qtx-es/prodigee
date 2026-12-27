@@ -19,6 +19,12 @@ pub struct ListenInput {
 }
 
 #[derive(Deserialize)]
+pub struct PluginsInput {
+    #[serde(default)]
+    pub words: String,
+}
+
+#[derive(Deserialize)]
 pub struct MatchInput {
     pub id: String,
     pub reference: String,
@@ -69,7 +75,7 @@ fn schema() -> Value {
         "properties": {
             "summary": {"type": "string", "description": "What this does, in a few words and in the person's language. It is shown in the chat and in undo"},
             "ops": {"type": "array", "items": {"anyOf": [
-                op("add", &["kind", "id"], json!({"kind": {"enum": kinds}, "id": id, "params": params})),
+                op("add", &["kind", "id"], json!({"kind": {"anyOf": [{"enum": kinds}, {"type": "string", "description": "A plugin of this computer, as `plugins` writes it"}]}, "id": id, "params": params})),
                 op("remove", &["id"], json!({"id": id})),
                 op("set", &["id", "params"], json!({"id": id, "params": params})),
                 op("preset", &["id", "name"], json!({"id": id, "name": {"type": "string", "description": "One of the presets of its kind: all its knobs change"}})),
@@ -87,6 +93,39 @@ fn schema() -> Value {
                 op("copy_clip", &["id", "clip", "new", "start"], json!({"id": id, "clip": {"type": "integer"}, "new": {"type": "integer", "description": "Number of the copy"}, "start": {"type": "number"}})),
                 op("remove_clip", &["id", "clip"], json!({"id": id, "clip": {"type": "integer"}})),
                 op("tempo", &["bpm"], json!({"bpm": {"type": "number"}})),
+                op("tempos", &["points"], json!({"points": {"type": "array", "description": "The tempo along the song, in straight lines between points; two at the same step make a jump. Empty: it does not change", "items": {"type": "object", "properties": {"step": {"type": "number"}, "value": {"type": "number", "description": "bpm"}}, "required": ["step", "value"], "additionalProperties": false}}})),
+                op("meters", &["meters"], json!({"meters": {"type": "array", "description": "All the changes of the bars; 4/4 until the first", "items": {"type": "object", "properties": {"step": {"type": "number"}, "beats": {"type": "integer"}, "unit": {"type": "integer", "description": "4 or 8"}}, "required": ["step", "beats", "unit"], "additionalProperties": false}}})),
+                op("markers", &["markers"], json!({"markers": {"type": "array", "description": "All the names of parts of the song: verse, chorus…", "items": {"type": "object", "properties": {"step": {"type": "number"}, "name": {"type": "string"}}, "required": ["step", "name"], "additionalProperties": false}}})),
+                op("automate", &["id", "param", "points"], json!({
+                    "id": id, "param": {"type": "string"},
+                    "points": {"type": "array", "description": "The song moves this knob: straight lines between points, or jumps where it is a choice. Empty: it no longer moves it", "items": {"type": "object", "properties": {"step": {"type": "number"}, "value": {"type": ["number", "string"]}}, "required": ["step", "value"], "additionalProperties": false}},
+                    "from": {"type": "number", "description": "Only between these steps; without them, all of its lane"},
+                    "to": {"type": "number"}
+                })),
+                op("mark", &["id", "clip"], json!({"id": id, "clip": {"type": "integer"}, "name": {"type": "string"}, "color": {"type": "integer", "description": "0 to 15"}, "mute": {"type": "boolean"}})),
+                op("track", &["id"], json!({
+                    "id": id, "name": {"type": "string"}, "color": {"type": "integer", "description": "0 to 15"},
+                    "groove": {"type": "object", "description": "How it plays its notes, all four at once", "properties": {
+                        "swing": {"type": "number", "description": "Its own, 0 to 1; without it, that of the song"},
+                        "late": {"type": "number", "description": "Steps behind the others, -1 to 1"},
+                        "loose": {"type": "number", "description": "0 to 1: how far notes fall from their place"},
+                        "accent": {"type": "number", "description": "0 to 1: louder on the beats"}
+                    }, "additionalProperties": false}
+                })),
+                op("zones", &["id", "zones"], json!({"id": id, "zones": {"type": "array", "description": "All the samples of a sampler, slicer or pads, with takes that are in the project", "items": {"type": "object", "properties": {
+                    "take": {"type": "string"}, "root": {"type": "number", "description": "Key at which it sounds as it is"},
+                    "low": {"type": "integer"}, "high": {"type": "integer"}, "soft": {"type": "number"}, "hard": {"type": "number"},
+                    "gain": {"type": "number", "description": "dB"}, "pan": {"type": "number"}, "start": {"type": "number", "description": "0 to 1"}, "end": {"type": "number"},
+                    "looping": {"enum": ["off", "forward", "ping_pong", "held"]}, "loop_start": {"type": "number"}, "loop_end": {"type": "number"},
+                    "reverse": {"type": "boolean"}, "turn": {"type": "integer"}, "choke": {"type": "integer"}, "slices": {"type": "array", "items": {"type": "number"}}
+                }, "required": ["take"], "additionalProperties": false}}})),
+                op("route", &["id"], json!({"id": id, "to": {"type": "string", "description": "The channel that this channel goes to, as a group; without it, the master"}})),
+                op("link", &["id", "param", "to", "key", "low", "high"], json!({
+                    "id": {"type": "string", "description": "A module of kind `knobs`"}, "param": {"type": "string", "description": "k1 to k8, or b1 to b4"},
+                    "to": {"type": "string", "description": "The module that it moves"}, "key": {"type": "string", "description": "Its parameter"},
+                    "low": {"type": ["number", "string"], "description": "Its value with the knob at 0"}, "high": {"type": ["number", "string"], "description": "And at 1; it can be the lower one"}
+                })),
+                op("unlink", &["to", "key"], json!({"to": id, "key": {"type": "string"}})),
                 op("swing", &["amount"], json!({"amount": {"type": "number", "description": "0 to 1"}})),
                 op("loop", &["on", "start", "end"], json!({"on": {"type": "boolean"}, "start": {"type": "number"}, "end": {"type": "number"}})),
                 op("move", &["id", "index"], json!({"id": id, "index": {"type": "integer", "description": "Place in the rack, 0 is the top"}}))
@@ -96,7 +135,7 @@ fn schema() -> Value {
     })
 }
 
-pub fn all() -> [BetaTool; 4] {
+pub fn all() -> [BetaTool; 5] {
     let tool = |name: &str, about: &str, schema| BetaTool::new(name, BetaToolInputSchema::from_raw(schema)).description(about.to_string()).eager_input_streaming(true);
     [
         tool("edit_rack", "Changes the project. All the operations are applied, in order, or none if one is wrong; then the error says which and why.", schema()),
@@ -116,6 +155,11 @@ pub fn all() -> [BetaTool; 4] {
                 "reference": {"type": "string", "description": "What to sound like: the id of a module, or the name of a recorded sound"},
                 "bands": {"type": "integer", "description": "How many at most, 1 to 16; 6 if missing"}
             }, "required": ["id", "reference"]}),
+        ),
+        tool(
+            "plugins",
+            "The plugins that are installed in this computer, with the kind to add each one. Of those that say exactly one, also its ports and parameters.",
+            json!({"type": "object", "properties": {"words": {"type": "string", "description": "Part of its name, its maker, or `instrument` or `effect`; without it, all"}}}),
         ),
         tool("get_rack", "The state of the project now, in case the person changed something while you worked.", json!({"type": "object", "properties": {}})),
     ]

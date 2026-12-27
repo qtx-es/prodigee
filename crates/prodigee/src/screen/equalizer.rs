@@ -4,10 +4,11 @@
 //! taken with the mouse.
 
 use super::*;
+use crate::hand::Now;
 use crate::rack::control;
-use prodigee_core::modules::equalizer::{BANDS, EACH, OUTPUT, has_gain, has_slope, param, response};
+use super::draw::{fit, has_gain, has_slope, ops_to_put, response};
+use prodigee_core::modules::equalizer::{BANDS, EACH, OUTPUT, param};
 use prodigee_core::take::Takes;
-use prodigee_core::tone::{fit, ops_to_put};
 
 pub const TALL: f32 = 460.0;
 const PANEL: f32 = 72.0;
@@ -66,6 +67,25 @@ impl Default for View {
     }
 }
 
+const IN_HAND: &str = "equalizer in hand";
+
+/// The key Delete takes away the chosen bands. To be called before others can
+/// take the key.
+pub fn keys(ctx: &Context, project: &Project, actions: &mut Vec<Action>) {
+    let Some(id) = ctx.data(|d| d.get_temp::<String>(Id::unique(IN_HAND))) else { return };
+    let Some(module) = project.module(&id).filter(|m| m.kind == "equalizer") else { return };
+    let view_id = Id::unique(("equalizer view", id.as_str()));
+    let Some(mut view) = ctx.data(|d| d.get_temp::<View>(view_id)) else { return };
+    view.chosen.retain(|b| module.get(param(*b, 0)) > 0.5);
+    if view.chosen.is_empty() || ctx.text_edit_focused() {
+        return;
+    }
+    if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Delete) || i.consume_key(Modifiers::NONE, Key::Backspace)) {
+        actions.push(Action::Edit(format!("Remove bands of {id}"), view.chosen.drain(..).map(|b| Op::set(&id, param(b, 0).key, 0.0)).collect()));
+        ctx.data_mut(|d| d.insert_temp(view_id, view));
+    }
+}
+
 /// Peaks of the spectrum: where they are and how wide, in octaves.
 fn peaks(levels: &[f32], freqs: &[f32]) -> Vec<(usize, f32)> {
     let mut found: Vec<(usize, f32, f32)> = Vec::new();
@@ -93,6 +113,7 @@ fn peaks(levels: &[f32], freqs: &[f32]) -> Vec<(usize, f32)> {
 pub fn show(s: &mut Screen, project: &Project, takes: &Takes) {
     let view_id = Id::unique(("equalizer view", s.id));
     let mut view: View = s.ui.data(|d| d.get_temp(view_id)).unwrap_or_default();
+    let had = view.chosen.clone();
     let panel = s.rect.with_min_y(s.rect.bottom() - 2.0 * PANEL - 6.0);
     let all = s.rect.with_max_y(panel.top() - 6.0);
     let rect = if view.piano { all.with_max_y(all.bottom() - 16.0) } else { all };
@@ -425,7 +446,15 @@ pub fn show(s: &mut Screen, project: &Project, takes: &Takes) {
         piano(s, all.with_min_y(rect.bottom() + 1.0), &bands.iter().map(|b| (*b, of(*b)[2])).collect::<Vec<_>>());
     }
     tools(s, rect, &mut view, project, takes);
-    controls(s, panel, &mut view);
+    controls(s, panel, &mut view, Now::new(project, s.controller));
+    // what the key Delete takes away: the bands that were touched last
+    let hand = Id::unique(IN_HAND);
+    let mine = s.ui.data(|d| d.get_temp::<String>(hand)).as_deref() == Some(s.id);
+    if s.ui.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| s.rect.contains(p))) || !had.iter().all(|b| view.chosen.contains(b)) || had.len() != view.chosen.len() {
+        s.ui.data_mut(|d| d.insert_temp(hand, s.id.to_string()));
+    } else if mine && s.ui.input(|i| i.pointer.any_pressed()) {
+        s.ui.data_mut(|d| d.remove_temp::<String>(hand));
+    }
     s.ui.data_mut(|d| d.insert_temp(view_id, view));
 }
 
@@ -557,7 +586,7 @@ fn tools(s: &mut Screen, rect: Rect, view: &mut View, project: &Project, takes: 
 }
 
 /// Those of the band that is chosen, and those of the output.
-fn controls(s: &mut Screen, panel: Rect, view: &mut View) {
+fn controls(s: &mut Screen, panel: Rect, view: &mut View, now: Now) {
     let params = s.module.spec().params;
     let (upper, lower) = (panel.with_max_y(panel.top() + PANEL), panel.with_min_y(panel.bottom() - PANEL));
     let chosen = view.chosen.first().copied().filter(|b| s.values[b * EACH] > 0.5);
@@ -575,7 +604,7 @@ fn controls(s: &mut Screen, panel: Rect, view: &mut View) {
     let out = lower.with_max_x(lower.left() + outputs.len() as f32 * 62.0 + 8.0);
     plate(s, out, "OUTPUT");
     for (i, p) in outputs.iter().enumerate() {
-        control(s.ui, cell(out, 4.0 + i as f32 * 62.0, 62.0), s.module, p, s.actions);
+        control(s.ui, cell(out, 4.0 + i as f32 * 62.0, 62.0), s.module, p, now, s.actions);
     }
     let split = upper.left() + 420.0;
     let (still, dynamic) = (upper.with_max_x(split - 6.0), upper.with_min_x(split));
@@ -589,7 +618,7 @@ fn controls(s: &mut Screen, panel: Rect, view: &mut View) {
     let mut x = 6.0;
     for (which, wide, useful) in [(1, 80.0, true), (8, 54.0, slopes), (5, 64.0, true), (2, 54.0, true), (3, 54.0, gains), (4, 54.0, true)] {
         if useful {
-            control(s.ui, cell(still, x, wide), s.module, param(band, which), s.actions);
+            control(s.ui, cell(still, x, wide), s.module, param(band, which), now, s.actions);
         }
         x += wide;
     }
@@ -598,7 +627,7 @@ fn controls(s: &mut Screen, panel: Rect, view: &mut View) {
     let auto = s.values[band * EACH + 13] > 0.5;
     for (which, wide, useful) in [(6, 50.0, true), (7, 54.0, !auto), (13, 46.0, true), (9, 48.0, true), (10, 48.0, true), (11, 66.0, !spectral), (12, 52.0, true)] {
         if gains && useful {
-            control(s.ui, cell(dynamic, x, wide), s.module, param(band, which), s.actions);
+            control(s.ui, cell(dynamic, x, wide), s.module, param(band, which), now, s.actions);
         }
         x += wide;
     }

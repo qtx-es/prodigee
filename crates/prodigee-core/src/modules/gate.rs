@@ -29,7 +29,9 @@ pub static SPEC: Spec = Spec {
     buses: 0,
     presets: PRESETS,
     sampler: false,
+    zones: 0,
     latency: |_| AHEAD,
+    plugin: None,
     build: |_| Box::new(Gate { line: Dry::new(AHEAD), hears: Default::default(), level: 0.0, open: false, left: 0.0, down: 90.0, listening: false }),
 };
 
@@ -45,16 +47,16 @@ const PRESETS: &[Preset] = &[
 struct Gate {
     line: Dry,
     hears: [[BiquadState; 2]; 2],
-    level: f32,
+    level: f64,
     open: bool,
     /// Seconds that it still waits before closing.
-    left: f32,
-    down: f32,
+    left: f64,
+    down: f64,
     listening: bool,
 }
 
 impl Processor for Gate {
-    fn process(&mut self, cx: &Context, p: &[f32], inputs: &Inputs, out: &mut [Signal]) {
+    fn process(&mut self, cx: &Context, p: &[f64], inputs: &Inputs, out: &mut [Signal]) {
         let g = |i: P| p[i as usize];
         let hears = [Biquad::highpass(g(P::low), 0.707, cx.sr), Biquad::lowpass(g(P::high), 0.707, cx.sr)];
         let (cut_low, cut_high) = (g(P::low) > 20.5, g(P::high) < 19500.0);
@@ -87,19 +89,19 @@ impl Processor for Gate {
             let want = if self.open { 0.0 } else { ((threshold - level).max(0.0) * (ratio - 1.0)).min(range) };
             // it closes in a straight line of decibels, more or less, and opens at once
             self.down += (want - self.down) * if want < self.down { attack } else { release };
-            let gain = if self.down > 89.0 { 0.0 } else { 10f32.powf(-self.down / 20.0) };
+            let gain = if self.down > 89.0 { 0.0 } else { 10f64.powf(-self.down / 20.0) };
             let x = self.line.tick(l[i], r[i]);
             [out.l[i], out.r[i]] = if self.listening { k } else { x.map(|x| x * gain) };
         }
     }
 
-    fn reduction(&self) -> f32 {
+    fn reduction(&self) -> f64 {
         self.down
     }
 
-    fn tell(&self, said: &mut [f32; SAID]) {
+    fn tell(&self, said: &mut [f64; SAID]) {
         said[0] = to_db(self.level);
-        said[1] = self.open as u8 as f32;
+        said[1] = self.open as u8 as f64;
     }
 
     fn listen(&mut self, part: usize) {
