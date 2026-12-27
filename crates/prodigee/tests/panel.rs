@@ -2141,9 +2141,11 @@ fn whatever_is_touched_the_panel_goes_on() {
                 (was, changes) = (h.state().project().clone(), changes + 1);
             }
             if step % 25 == 0 {
-                let project = h.state().project();
+                // it always opens in the song, and not in the block that was seen
+                let mut project = h.state().project().clone();
+                project.apply(&[Op::Look { block: None }]).unwrap();
                 let again = Project::from_json(&project.to_json()).unwrap_or_else(|e| panic!("song {n}: it could not be opened again: {e}, after:\n{last}"));
-                assert!(again == *project, "song {n}: it is another one when it is opened again, after:\n{last}");
+                assert!(again == project, "song {n}: it is another one when it is opened again, after:\n{last}");
             }
         }
         shot(&mut h, &format!("touched_{n}"));
