@@ -1,11 +1,12 @@
 //! What is saved in a file: modules, cables and the clips of the song.
 
+use crate::blocks::{Aside, Block, Placed};
 use crate::catalog::{self, Param, SignalKind, Spec, Track};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
 
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 /// The module that is always there, and where the sound leaves.
 pub const OUT: &str = "out";
 
@@ -38,6 +39,17 @@ pub struct Project {
     /// The knobs of a module that move those of others.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub links: Vec<Link>,
+    /// Parts that are written once, and where the song has them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub blocks: Vec<Block>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub placed: Vec<Placed>,
+    /// They are there, but they do not sound.
+    #[serde(default, skip_serializing_if = "plain")]
+    pub blocks_off: bool,
+    /// What the song has in its tracks, while they show a block.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aside: Option<Box<Aside>>,
 }
 
 /// A value of a knob at a moment of the song.
@@ -493,6 +505,19 @@ impl fmt::Display for PortRef {
     }
 }
 
+/// What a curve, which has points, says at a moment.
+pub(crate) fn along(points: &[Point], param: &Param, step: f32) -> f32 {
+    let next = points.partition_point(|p| p.step <= step);
+    let last = points[next.saturating_sub(1)];
+    match points.get(next) {
+        Some(next) if next.step > step && last.step <= step && !param.jumps() => {
+            let (a, b) = (param.to_knob(last.value), param.to_knob(next.value));
+            param.clean(param.from_knob(a + (b - a) * (step - last.step) / (next.step - last.step)))
+        }
+        _ => last.value,
+    }
+}
+
 impl Module {
     pub fn new(id: &str, spec: &Spec) -> Self {
         let mut module = Module { id: id.into(), kind: spec.kind.into(), name: None, color: None, route: None, groove: Groove::default(), params: BTreeMap::new(), plugin: spec.plugin.map(|p| p.card()), sample: None, zones: Vec::new(), clips: Vec::new(), lanes: BTreeMap::new() };
@@ -548,16 +573,18 @@ impl Module {
 
     /// What a knob says at a moment of the song: that of its lane, if it has one.
     pub fn at(&self, param: &Param, step: f32) -> f32 {
-        let Some(points) = self.lanes.get(param.key).filter(|p| !p.is_empty()) else { return self.get(param) };
-        let next = points.partition_point(|p| p.step <= step);
-        let last = points[next.saturating_sub(1)];
-        match points.get(next) {
-            Some(next) if next.step > step && last.step <= step && !param.jumps() => {
-                let (a, b) = (param.to_knob(last.value), param.to_knob(next.value));
-                param.clean(param.from_knob(a + (b - a) * (step - last.step) / (next.step - last.step)))
-            }
-            _ => last.value,
+        self.lanes.get(param.key).filter(|p| !p.is_empty()).map_or_else(|| self.get(param), |points| along(points, param, step))
+    }
+
+    /// What comes from a file.
+    pub(crate) fn check(&mut self) -> Result<(), String> {
+        self.complete(self.spec());
+        self.settle()?;
+        let numbers: std::collections::HashSet<_> = self.clips.iter().map(|c| c.clip).collect();
+        if numbers.len() != self.clips.len() {
+            return Err(format!("two clips of `{}` have the same number", self.id));
         }
+        Ok(())
     }
 
     /// Orders the clips and checks that they are of the kind of the track.
@@ -616,6 +643,10 @@ impl Default for Project {
             markers: Vec::new(),
             controls: Vec::new(),
             links: Vec::new(),
+            blocks: Vec::new(),
+            placed: Vec::new(),
+            blocks_off: false,
+            aside: None,
         }
     }
 }
@@ -625,9 +656,13 @@ impl Project {
         self.modules.iter().find(|m| m.id == id)
     }
 
-    /// Where the last clip ends, in steps.
+    /// Where the last clip ends, in steps; or the block that is looked at.
     pub fn end(&self) -> f32 {
-        self.modules.iter().flat_map(|m| &m.clips).map(Clip::end).fold(0.0, f32::max)
+        if let Some(block) = self.viewing() {
+            return block.len;
+        }
+        let placed = self.placed.iter().filter(|_| !self.blocks_off).map(Placed::end);
+        self.modules.iter().flat_map(|m| &m.clips).map(Clip::end).chain(placed).fold(0.0, f32::max)
     }
 
     /// What goes before an instrument, from the first to the last.
@@ -746,22 +781,19 @@ impl Project {
             return Err("the file is from before the song had a single sequencer (format 1), and it cannot be opened".into());
         }
         project.version = VERSION;
+        // it opens in the song
+        project.look(None)?;
         project.tempo = clean_tempo(project.tempo)?;
         project.swing = project.swing.clamp(0.0, 1.0);
         clean_loop(&project.looping)?;
         (project.tempos, project.meters, project.markers) = (clean_tempos(&project.tempos)?, clean_meters(&project.meters)?, clean_markers(&project.markers)?);
         for (i, module) in project.modules.iter_mut().enumerate() {
-            let spec = catalog::spec(&module.kind)
+            catalog::spec(&module.kind)
                 .or_else(|| module.plugin.as_ref().filter(|_| module.kind.contains(':')).map(|card| catalog::missing(module, card)))
                 .ok_or_else(|| format!("module {i} is of an unknown kind: `{}`", module.kind))?;
             check_id(&module.id)?;
             module.groove = module.groove.tidy();
-            module.complete(spec);
-            module.settle()?;
-            let numbers: std::collections::HashSet<_> = module.clips.iter().map(|c| c.clip).collect();
-            if numbers.len() != module.clips.len() {
-                return Err(format!("two clips of `{}` have the same number", module.id));
-            }
+            module.check()?;
         }
         let ids: std::collections::HashSet<_> = project.modules.iter().map(|m| &m.id).collect();
         if ids.len() != project.modules.len() {
@@ -770,6 +802,7 @@ impl Project {
         if project.modules.iter().filter(|m| m.kind == "output").count() != 1 || project.module(OUT).is_none_or(|m| m.kind != "output") {
             return Err("a project needs exactly one output, called `out`".into());
         }
+        project.check_blocks()?;
         for cable in std::mem::take(&mut project.cables) {
             project.connect(cable.from, cable.to)?;
         }

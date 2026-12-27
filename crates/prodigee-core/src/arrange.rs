@@ -303,6 +303,14 @@ impl Project {
             }
             ops.push(Op::Tempos { points: moved });
         }
+        match self.viewing() {
+            // what is not in it goes on being where it was
+            Some(b) => {
+                ops.push(Op::Block { block: b.block, name: None, color: None, len: Some((b.len + if to > from { from.min(b.len) - to.min(b.len) } else { by }).max(1.0)) });
+                return ops;
+            }
+            None => ops.extend(self.ops_to_shift_places(from, to, by)),
+        }
         if !self.meters.is_empty() {
             let meters = self.meters.iter().filter(|m| m.step < from || m.step >= to).map(|m| Meter { step: if m.step >= to && m.step > 0.0 { m.step + by } else { m.step }, ..*m }).collect();
             ops.push(Op::Meters { meters });

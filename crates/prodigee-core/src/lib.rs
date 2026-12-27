@@ -3,6 +3,7 @@
 
 pub mod analysis;
 pub mod arrange;
+pub mod blocks;
 pub mod catalog;
 pub mod crew;
 pub mod demo;

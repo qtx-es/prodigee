@@ -183,6 +183,8 @@ pub struct Controller {
     garbage: Consumer<Garbage>,
     /// What the engine is playing, or will be when it reads its messages.
     sent: Project,
+    /// What it was made of, if it had blocks.
+    seen: Option<Project>,
     places: HashMap<String, usize>,
     meters: HashMap<String, Meter>,
     pub shared: Arc<Shared>,
@@ -222,7 +224,8 @@ pub fn pair(project: &Project, takes: &Takes, sr: f32) -> (Controller, Player) {
     let controller = Controller {
         messages,
         garbage,
-        sent: project.clone(),
+        sent: project.heard().into_owned(),
+        seen: None,
         places: places(project, &plan),
         meters,
         shared: shared.clone(),
@@ -299,9 +302,12 @@ impl Controller {
     pub fn sync(&mut self, project: &Project, takes: &Takes) {
         while self.garbage.pop().is_ok() {}
         self.heed();
-        if *project == self.sent && !self.stale {
+        if project == self.seen.as_ref().unwrap_or(&self.sent) && !self.stale {
             return;
         }
+        let whole = project;
+        let heard = project.heard();
+        let project = &*heard;
         let same_shape = !self.stale
             && project.cables == self.sent.cables
             && project.meters == self.sent.meters
@@ -338,6 +344,7 @@ impl Controller {
             let _ = self.messages.push(Message::Plan(plan));
         }
         self.sent = project.clone();
+        self.seen = matches!(heard, std::borrow::Cow::Owned(_)).then(|| whole.clone());
         self.stale = false;
     }
 

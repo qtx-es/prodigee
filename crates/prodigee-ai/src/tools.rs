@@ -126,6 +126,19 @@ fn schema() -> Value {
                     "low": {"type": ["number", "string"], "description": "Its value with the knob at 0"}, "high": {"type": ["number", "string"], "description": "And at 1; it can be the lower one"}
                 })),
                 op("unlink", &["to", "key"], json!({"to": id, "key": {"type": "string"}})),
+                op("block", &["block"], json!({"block": {"type": "integer", "description": "1 to 32. If it exists, only what is given changes"}, "name": {"type": "string"}, "color": {"type": "integer", "description": "0 to 15"}, "len": {"type": "number", "description": "Steps; 64 if missing"}})),
+                op("copy_block", &["block", "new"], json!({"block": {"type": "integer"}, "new": {"type": "integer"}})),
+                op("remove_block", &["block"], json!({"block": {"type": "integer"}})),
+                op("gather_block", &["block", "from", "to"], json!({"block": {"type": "integer", "description": "A new one, with a copy of what the tracks have between these steps"}, "from": {"type": "number"}, "to": {"type": "number"}})),
+                op("look", &[], json!({"block": {"type": "integer", "description": "The operations on clips and curves that come after are of this block; without it, of the song"}})),
+                op("place", &["place"], json!({
+                    "place": {"type": "integer", "description": "Its number, unique. If it exists, only what is given changes"},
+                    "block": {"type": "integer"}, "start": {"type": "number", "description": "Step of the song"}, "len": {"type": "number", "description": "The block repeats until here"},
+                    "offset": {"type": "number", "description": "Steps of the block that are skipped at the beginning"},
+                    "mute": {"type": "array", "description": "Modules whose clips do not sound here, or module.param for a curve", "items": {"type": "string"}}
+                })),
+                op("unplace", &["place"], json!({"place": {"type": "integer"}})),
+                op("blocks", &["on"], json!({"on": {"type": "boolean", "description": "Whether the blocks sound in the song"}})),
                 op("swing", &["amount"], json!({"amount": {"type": "number", "description": "0 to 1"}})),
                 op("loop", &["on", "start", "end"], json!({"on": {"type": "boolean"}, "start": {"type": "number"}, "end": {"type": "number"}})),
                 op("move", &["id", "index"], json!({"id": id, "index": {"type": "integer", "description": "Place in the rack, 0 is the top"}}))

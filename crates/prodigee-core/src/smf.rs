@@ -41,6 +41,8 @@ fn meta(kind: u8, data: &[u8]) -> Vec<u8> {
 }
 
 pub fn write(project: &Project) -> Vec<u8> {
+    let heard = project.heard();
+    let project = &*heard;
     let tick = |step: f32| (step.max(0.0) as f64 * PPQ as f64 / 4.0).round() as u32;
     let tracks: Vec<&Module> = project.modules.iter().filter(|m| m.spec().track == Track::Notes && !m.clips.is_empty()).collect();
     let mut out = b"MThd\0\0\0\x06\0\x01".to_vec();

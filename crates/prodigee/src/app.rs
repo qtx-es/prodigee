@@ -327,7 +327,7 @@ impl App {
         let Some(path) = path else { return };
         self.gather(true);
         let (sender, receiver) = channel();
-        let (project, takes, ctx) = (self.project().clone(), self.document.takes().clone(), ctx.clone());
+        let (project, takes, ctx) = (self.project().whole().into_owned(), self.document.takes().clone(), ctx.clone());
         std::thread::spawn(move || {
             let _ = sender.send(if stems { export_stems(&project, &takes, &path) } else { export(&project, &takes, &path, None) }.map(|()| "Exported".to_string()));
             ctx.request_repaint();
@@ -365,7 +365,7 @@ impl App {
         let Some(path) = rfd::FileDialog::new().add_filter("WAV", &["wav"]).set_file_name(name).save_file() else { return };
         self.gather(true);
         let (sender, receiver) = channel();
-        let (project, takes, ctx) = (self.project().clone(), self.document.takes().clone(), ctx.clone());
+        let (project, takes, ctx) = (self.project().whole().into_owned(), self.document.takes().clone(), ctx.clone());
         std::thread::spawn(move || {
             let done = if atmos { immersive::atmos(&project, &takes, &path) } else { immersive::speakers(&project, &takes, &path) };
             let _ = sender.send(done.map(|d| {
@@ -393,7 +393,9 @@ impl App {
     }
 
     pub fn bring_file(&mut self, data: &[u8]) -> Result<(), String> {
-        let (mut part, takes) = file::load(data)?;
+        let (part, takes) = file::load(data)?;
+        // the blocks of another song come written in its tracks
+        let mut part = part.heard().into_owned();
         let new: HashMap<String, String> = takes.iter().map(|(name, take)| (name.clone(), self.document.add_take(Take::new(take.sr, take.left.clone(), take.right.clone())))).collect();
         let change = |name: &mut String| {
             if let Some(new) = new.get(name) {
@@ -421,7 +423,7 @@ impl App {
 
     fn export_midi(&mut self) {
         let Some(path) = rfd::FileDialog::new().add_filter("MIDI", &["mid"]).set_file_name("song.mid").save_file() else { return };
-        self.notice = Some(std::fs::write(&path, smf::write(self.project())).map_or_else(|e| format!("Not exported: {}: {e}", path.display()), |()| "Exported".into()));
+        self.notice = Some(std::fs::write(&path, smf::write(&self.project().whole())).map_or_else(|e| format!("Not exported: {}: {e}", path.display()), |()| "Exported".into()));
     }
 
     /// Makes in another thread the new sound of a clip, which takes its place.
@@ -1340,7 +1342,7 @@ impl eframe::App for App {
         if self.arranging {
             let tall = ui.available_height();
             let ask = Panel::bottom("sequencer")
-                .default_size(250.0)
+                .default_size(274.0)
                 .size_range(120.0..=(tall - 160.0).max(140.0))
                 .resizable(true)
                 .frame(Frame::new().fill(Color32::from_rgb(34, 35, 39)).inner_margin(6))
@@ -1410,6 +1412,12 @@ impl eframe::App for App {
                 Action::Window(id) => self.plugin_window(&id),
                 Action::Rework(id, clip, what) => self.rework(ui.ctx(), &id, clip, what),
                 Action::Bounce(id) => self.bounce(ui.ctx(), &id),
+                Action::Look(block) => {
+                    // it is not a change to be undone
+                    if let Err(e) = self.document.note(&[Op::Look { block }]) {
+                        self.notice = Some(e);
+                    }
+                }
                 Action::Preview(id, pitch) => self.audio.controller.preview(&id, pitch),
             }
         }

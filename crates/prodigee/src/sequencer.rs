@@ -8,6 +8,7 @@ use crate::rack::Action;
 use crate::widgets::*;
 use eframe::egui::*;
 use prodigee_core::arrange::Touch;
+use prodigee_core::blocks::{Block, Placed};
 use prodigee_core::catalog::{Param, Scale, Track, log};
 use prodigee_core::live::Controller;
 use prodigee_core::ops::Op;
@@ -21,6 +22,8 @@ const ROW: f32 = 46.0;
 /// Of a lane of automation.
 const LANE: f32 = 40.0;
 const RULER: f32 = 24.0;
+/// Of the row of the blocks.
+const BLOCKS: f32 = 24.0;
 const SNAPS: [(&str, f32); 5] = [("Bar", 16.0), ("1/4", 4.0), ("1/8", 2.0), ("1/16", 1.0), ("Free", 0.0)];
 
 /// The tempo as if it were a knob, to draw its lane.
@@ -162,11 +165,20 @@ pub struct Sequencer {
     /// The lane whose point is in the hand, how it was, and which one.
     held: Option<(Id, Vec<Point>, usize)>,
     grids: Grids,
+    /// The block that is put with a double click.
+    block: u32,
+    /// The place of a block that is chosen, and the one in the hand: as it was,
+    /// by which part, and from where.
+    place: Option<u32>,
+    lifted: Option<(Placed, Part, f32)>,
+    /// What the tracks showed the last time, and where the song was.
+    view: Option<u32>,
+    came: f32,
 }
 
 impl Default for Sequencer {
     fn default() -> Self {
-        Sequencer { zoom: 2.6, left: 0.0, snap: 1, follow: true, selected: None, also: Vec::new(), tool: Tool::Select, frame: None, chosen: None, copied: None, editing: None, grab: None, held: None, grids: Grids::default() }
+        Sequencer { zoom: 2.6, left: 0.0, snap: 1, follow: true, selected: None, also: Vec::new(), tool: Tool::Select, frame: None, chosen: None, copied: None, editing: None, grab: None, held: None, grids: Grids::default(), block: 1, place: None, lifted: None, view: None, came: 0.0 }
     }
 }
 
@@ -285,6 +297,15 @@ impl Sequencer {
         if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             self.editing = None;
         }
+        if let (Some(place), None, None) = (self.place, &self.selected, &self.editing) {
+            if keys::hit(ui.ctx(), Do::Remove) {
+                actions.push(Action::Edit("Take a block out".into(), vec![Op::Unplace { place }]));
+                self.place = None;
+            } else if keys::hit(ui.ctx(), Do::Duplicate) && let Some(p) = project.placed.iter().find(|p| p.place == place) {
+                actions.push(self.again(project, p));
+            }
+            return None;
+        }
         // with a clip open, these are for its notes
         if self.editing.is_some() && self.grids.selecting() {
             return None;
@@ -349,7 +370,19 @@ impl Sequencer {
     }
 
     pub fn show(&mut self, ui: &mut Ui, project: &Project, takes: &Takes, controller: &Controller, actions: &mut Vec<Action>) -> Option<Ask> {
-        let asked = self.keys(ui, project, controller, actions);
+        let mut asked = self.keys(ui, project, controller, actions);
+        let view = project.viewing().map(|b| b.block);
+        if view != self.view {
+            // the clips are others, and so is the time
+            (self.selected, self.editing, self.grab, self.held, self.place, self.lifted) = (None, None, None, None, None, None);
+            self.also.clear();
+            asked = Some(Ask::Seek(if view.is_some() { 0.0 } else { self.came }));
+            if self.view.is_none() {
+                self.came = controller.step();
+            }
+            (self.view, self.left) = (view, 0.0);
+            self.block = view.unwrap_or(self.block);
+        }
         let open = self.editing.clone().and_then(|(id, n)| {
             let module = project.module(&id)?;
             let clip = module.clip(n)?;
@@ -494,7 +527,9 @@ impl Sequencer {
         }
 
         let bar = Rect::from_min_max(pos2(lanes.left(), all.bottom() - 9.0), all.max);
-        let body = Rect::from_min_max(pos2(all.left(), ruler.bottom()), pos2(all.right(), bar.top() - 1.0));
+        let row = Rect::from_min_size(pos2(all.left(), ruler.bottom()), vec2(all.width(), BLOCKS - 2.0));
+        self.blocks(ui, row, project, controller, &x_of, &step_at, actions);
+        let body = Rect::from_min_max(pos2(all.left(), ruler.bottom() + BLOCKS), pos2(all.right(), bar.top() - 1.0));
         ui.scope_builder(UiBuilder::new().max_rect(body).id_salt("tracks"), |ui| {
             ui.set_clip_rect(body.intersect(ui.clip_rect()));
             ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
@@ -567,6 +602,13 @@ impl Sequencer {
                         self.frame = None;
                     }
                 }
+                // after its end, a block is not heard
+                if let Some(b) = project.viewing() {
+                    let after = body.with_min_x(x_of(b.len).max(lanes.left()));
+                    if after.width() > 0.0 {
+                        ui.painter().rect_filled(after, 0.0, Color32::from_black_alpha(110));
+                    }
+                }
                 let x = x_of(controller.step());
                 if lanes.x_range().contains(x) {
                     ui.painter().vline(x, body.y_range(), Stroke::new(1.5, INK));
@@ -586,6 +628,209 @@ impl Sequencer {
             self.follow = false;
         }
         ask
+    }
+
+    /// A block again, right after one of its places.
+    fn again(&mut self, project: &Project, p: &Placed) -> Action {
+        let new = project.free_place();
+        self.place = Some(new);
+        Action::Edit("Duplicate a block".into(), vec![Op::Place { place: new, block: Some(p.block), start: Some(p.end()), len: Some(p.len), offset: Some(p.offset), mute: Some(p.mute.clone()) }])
+    }
+
+    /// The row of the blocks: where the song has each one, or the end of the one
+    /// that is looked at.
+    #[allow(clippy::too_many_arguments)]
+    fn blocks(&mut self, ui: &mut Ui, row: Rect, project: &Project, controller: &Controller, x_of: &dyn Fn(f32) -> f32, step_at: &dyn Fn(f32) -> f32, actions: &mut Vec<Action>) {
+        let (head, lane) = (row.with_max_x(row.left() + NAMES - 2.0), row.with_min_x(row.left() + NAMES));
+        let view = project.viewing();
+        let free = !controller.recording();
+        ui.painter().rect_filled(head, 2.0, Color32::from_gray(38));
+        let mut inside = ui.new_child(UiBuilder::new().max_rect(head.shrink2(vec2(4.0, 1.0))).layout(Layout::left_to_right(Align::Center)).id_salt("blocks head"));
+        inside.spacing_mut().item_spacing.x = 4.0;
+        inside.spacing_mut().button_padding = vec2(6.0, 1.0);
+        if inside.add_enabled(free, Button::new("Song").selected(view.is_none())).on_hover_text("The tracks show the song").clicked() && view.is_some() {
+            actions.push(Action::Look(None));
+        }
+        let title = view.map_or("Blocks".into(), Block::title);
+        let title: String = if title.chars().count() > 11 { title.chars().take(10).chain(['…']).collect() } else { title };
+        inside.menu_button(title, |ui| self.blocks_menu(ui, project, free, actions));
+        if view.is_none() && !project.placed.is_empty() {
+            let r = inside.add(Button::new("M").selected(project.blocks_off)).on_hover_text("Silence all the blocks of the song");
+            called(r.clone(), "mute blocks");
+            if r.clicked() {
+                actions.push(Action::Edit("Silence the blocks".into(), vec![Op::Blocks { on: project.blocks_off }]));
+            }
+        }
+
+        let painter = ui.painter().with_clip_rect(lane.intersect(ui.clip_rect()));
+        painter.rect_filled(lane, 0.0, Color32::from_gray(23));
+        if let Some(b) = view {
+            let rect = Rect::from_x_y_ranges(x_of(0.0)..=x_of(b.len), lane.y_range()).shrink2(vec2(0.0, 1.0));
+            painter.rect_filled(rect, 2.0, shade(paint(b.paint()), 0.9));
+            painter.text(pos2(rect.left().max(lane.left()) + 6.0, rect.center().y), Align2::LEFT_CENTER, b.title(), FontId::proportional(11.0), PIT);
+            let handle = Rect::from_center_size(rect.right_center(), vec2(10.0, rect.height()));
+            if lane.contains(handle.center()) {
+                let h = ui.interact(handle, Id::unique("block end"), Sense::drag()).on_hover_text("Where it ends, and starts again").on_hover_cursor(CursorIcon::ResizeHorizontal);
+                h.widget_info(|| WidgetInfo::labeled(Role::Button, true, "block end"));
+                painter.rect_filled(handle, 2.0, if h.hovered() || h.dragged() { LIT } else { INK });
+                if h.dragged() && let Some(p) = h.interact_pointer_pos() {
+                    let len = self.snapped(step_at(p.x), project).max(1.0);
+                    actions.push(Action::Drag("Length of a block".into(), vec![Op::Block { block: b.block, name: None, color: None, len: Some(len) }]));
+                }
+            }
+            return;
+        }
+
+        let back = ui.interact(lane, Id::unique("blocks row"), Sense::click());
+        back.widget_info(|| WidgetInfo::labeled(Role::Canvas, true, "blocks row"));
+        if back.clicked() {
+            self.place = None;
+        }
+        let chosen = project.block(self.block).or(project.blocks.first());
+        if project.placed.is_empty() {
+            let hint = if chosen.is_some() { "A double click puts a block here" } else { "Parts that are written once and placed many times" };
+            painter.text(lane.left_center() + vec2(6.0, 0.0), Align2::LEFT_CENTER, hint, FontId::proportional(10.0), shade(DIM, 0.8));
+        }
+        if back.double_clicked() && let (Some(b), Some(p)) = (chosen, back.interact_pointer_pos()) {
+            let start = project.bars().around(step_at(p.x) as f64).0 as f32;
+            let place = project.free_place();
+            self.place = Some(place);
+            self.selected = None;
+            actions.push(Action::Edit(format!("Put {}", b.title()), vec![Op::place(place, b.block, start, b.len)]));
+        }
+        for p in &project.placed {
+            let Some(b) = project.block(p.block) else { continue };
+            let rect = Rect::from_x_y_ranges(x_of(p.start)..=x_of(p.end()), lane.y_range()).shrink2(vec2(0.5, 1.0));
+            if !rect.intersects(lane) {
+                continue;
+            }
+            let r = ui.interact(rect.intersect(lane), Id::unique(("place", p.place)), Sense::click_and_drag());
+            r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("place {}", p.place)));
+            let this = self.place == Some(p.place);
+            let color = if project.blocks_off { Color32::from_gray(62) } else { paint(b.paint()) };
+            painter.rect_filled(rect, 3.0, shade(color, if this { 1.25 } else { 0.95 }));
+            let mut turn = p.start - p.offset + b.len;
+            while turn < p.end() - 0.01 {
+                if turn > p.start {
+                    painter.vline(x_of(turn), rect.y_range(), Stroke::new(1.0, Color32::from_black_alpha(130)));
+                }
+                turn += b.len;
+            }
+            painter.with_clip_rect(rect.shrink(2.0).intersect(lane)).text(pos2(rect.left().max(lane.left()) + 6.0, rect.center().y), Align2::LEFT_CENTER, b.title(), FontId::proportional(11.0), PIT);
+            painter.rect_stroke(rect, 3.0, Stroke::new(if this { 1.5 } else { 1.0 }, if this { INK } else { shade(color, 0.5) }), StrokeKind::Inside);
+
+            let edge = 7f32.min(rect.width() / 4.0);
+            let part_at = |x: f32| if x > rect.right() - edge { Part::End } else if x < rect.left() + edge { Part::Start } else { Part::Whole };
+            if let Some(at) = r.hover_pos() {
+                ui.ctx().set_cursor_icon(if part_at(at.x) == Part::Whole { CursorIcon::Grab } else { CursorIcon::ResizeHorizontal });
+            }
+            if r.clicked() || r.drag_started() || r.secondary_clicked() {
+                (self.place, self.block, self.selected) = (Some(p.place), p.block, None);
+                self.also.clear();
+            }
+            if r.clicked() && let Some(at) = r.interact_pointer_pos() {
+                match self.tool {
+                    Tool::Cut => actions.push(Action::Edit("Split a block".into(), project.ops_to_split_place(p.place, self.snapped(step_at(at.x), project)))),
+                    Tool::Erase => actions.push(Action::Edit("Take a block out".into(), vec![Op::Unplace { place: p.place }])),
+                    _ => {}
+                }
+            }
+            if r.double_clicked() && self.tool == Tool::Select && free {
+                actions.push(Action::Look(Some(p.block)));
+            }
+            if r.drag_started() && let Some(at) = ui.input(|i| i.pointer.press_origin()) {
+                self.lifted = Some((p.clone(), part_at(at.x), step_at(at.x)));
+            }
+            if r.dragged() && let (Some((old, part, from)), Some(at)) = (&self.lifted, r.interact_pointer_pos()) && old.place == p.place {
+                let by = step_at(at.x) - from;
+                let least = SNAPS[self.snap].1.clamp(0.25, old.len.max(0.25));
+                let (start, end) = match part {
+                    Part::Whole => {
+                        let start = self.snapped(old.start + by, project);
+                        (start, start + old.len)
+                    }
+                    Part::End => (old.start, self.snapped(old.end() + by, project).max(old.start + least)),
+                    Part::Start => (self.snapped(old.start + by, project).min(old.end() - least), old.end()),
+                };
+                // by its start, what sounds stays where it was
+                let offset = if *part == Part::Start { old.offset + start - old.start } else { old.offset };
+                actions.push(Action::Drag("Move a block".into(), vec![Op::Place { place: p.place, block: None, start: Some(start), len: Some(end - start), offset: Some(offset), mute: None }]));
+            }
+            if r.drag_stopped() {
+                self.lifted = None;
+            }
+            r.context_menu(|ui| {
+                if ui.add_enabled(free, Button::new(format!("Open {}", b.title()))).on_hover_text("Or a double click").clicked() {
+                    actions.push(Action::Look(Some(p.block)));
+                }
+                ui.menu_button("Another block here", |ui| {
+                    for other in project.blocks.iter().filter(|o| o.block != p.block) {
+                        if ui.button(other.title()).clicked() {
+                            actions.push(Action::Edit("Another block".into(), vec![Op::Place { place: p.place, block: Some(other.block), start: None, len: None, offset: None, mute: None }]));
+                        }
+                    }
+                });
+                if !p.mute.is_empty() && ui.button("Let all its tracks sound").clicked() {
+                    actions.push(Action::Edit("Tracks of a block".into(), vec![Op::Place { place: p.place, block: None, start: None, len: None, offset: None, mute: Some(Vec::new()) }]));
+                }
+                if ui.button("Write it in the tracks").on_hover_text("As clips of the song, that go over the block").clicked() {
+                    actions.push(Action::Edit("Write a block in the tracks".into(), project.ops_to_write_blocks(&[p.place])));
+                }
+                if ui.button("Duplicate").clicked() {
+                    actions.push(self.again(project, p));
+                }
+                if ui.button("Take it out").clicked() {
+                    actions.push(Action::Edit("Take a block out".into(), vec![Op::Unplace { place: p.place }]));
+                }
+            });
+        }
+    }
+
+    fn blocks_menu(&mut self, ui: &mut Ui, project: &Project, free: bool, actions: &mut Vec<Action>) {
+        let view = project.viewing();
+        for b in &project.blocks {
+            let (rect, _) = ui.allocate_exact_size(vec2(150.0, 3.0), Sense::hover());
+            ui.painter().rect_filled(rect, 1.0, paint(b.paint()));
+            if ui.add_enabled(free, Button::new(b.title()).selected(view == Some(b))).clicked() {
+                actions.push(Action::Look(Some(b.block)));
+                ui.close();
+            }
+        }
+        if !project.blocks.is_empty() {
+            ui.separator();
+        }
+        if let Some(n) = project.free_block() {
+            if ui.add_enabled(free, Button::new("New block")).clicked() {
+                actions.push(Action::Edit("New block".into(), vec![Op::Block { block: n, name: None, color: None, len: None }]));
+                actions.push(Action::Look(Some(n)));
+            }
+            let l = project.looping;
+            if view.is_none() && ui.button("Make one of the loop").on_hover_text("What the tracks have between the two marks of the ruler becomes a block, and stays in its place").clicked() {
+                self.block = n;
+                actions.push(Action::Edit("Make a block".into(), project.ops_to_make_block(l.start, l.end)));
+            }
+            if let Some(b) = view && ui.button("New one like this").clicked() {
+                actions.push(Action::Edit("Copy a block".into(), vec![Op::CopyBlock { block: b.block, new: n }]));
+                actions.push(Action::Look(Some(n)));
+            }
+        }
+        if view.is_none() && !project.placed.is_empty() && ui.button("Write them all in the tracks").on_hover_text("As clips of the song, and the blocks are silenced").clicked() {
+            actions.push(Action::Edit("Write the blocks in the tracks".into(), project.ops_to_write_blocks(&[])));
+        }
+        let Some(b) = view else { return };
+        ui.separator();
+        let looks = |name, color| Op::Block { block: b.block, name, color, len: None };
+        if let Some(name) = named(ui, Id::unique(("name of block", b.block)), b.name.as_deref().unwrap_or("")) {
+            actions.push(Action::Edit("Name a block".into(), vec![looks(Some(name), None)]));
+        }
+        ui.menu_button("Color", |ui| {
+            if let Some(color) = palette(ui, b.color) {
+                actions.push(Action::Edit("Color of a block".into(), vec![looks(None, Some(color))]));
+            }
+        });
+        if ui.button("Remove this block").on_hover_text("Also from the song").clicked() {
+            actions.push(Action::Edit("Remove a block".into(), vec![Op::RemoveBlock { block: b.block }]));
+        }
     }
 
     /// The lane of a knob: a click puts a point, which can be dragged, and a
@@ -712,6 +957,32 @@ impl Sequencer {
                 self.also.clear();
             }
         }
+        // what the blocks play, under the clips of the song
+        let ghosts = if ui.is_rect_visible(lane) { project.from_blocks(id) } else { Vec::new() };
+        for (place, c) in &ghosts {
+            let rect = Rect::from_x_y_ranges(x_of(c.start)..=x_of(c.end()), lane.y_range()).shrink2(vec2(0.5, 1.0));
+            if !rect.intersects(lane) {
+                continue;
+            }
+            let block = project.placed.iter().find(|p| p.place == *place).and_then(|p| project.block(p.block));
+            let color = block.map_or(DIM, |b| paint(b.paint()));
+            ui.painter().rect_filled(rect, 3.0, color.gamma_multiply(if c.mute { 0.08 } else { 0.32 }));
+            ui.painter().rect_stroke(rect, 3.0, Stroke::new(1.0, color.gamma_multiply(0.6)), StrokeKind::Inside);
+            if c.mute {
+                text(ui, rect.left_top() + vec2(5.0, 7.0), Align2::LEFT_CENTER, "muted", 10.0, DIM);
+            } else if let Content::Notes(notes) = &c.content {
+                draw_notes(ui, rect, c, notes);
+            } else if let Content::Audio(s) = &c.content && let Some(take) = takes.get(&s.take) {
+                draw_take(ui, rect, lane, c, s, take, &time);
+            }
+            if self.tool == Tool::Mute {
+                let r = ui.interact(rect.intersect(lane), Id::unique(("ghost", id, c.clip)), Sense::click());
+                r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{id} from block {}", c.clip)));
+                if r.clicked() {
+                    actions.push(silence(project, *place, id));
+                }
+            }
+        }
         // where the button was pressed, and not where the menu is
         let spot = Id::unique(("paste", id));
         if back.secondary_clicked()
@@ -724,6 +995,12 @@ impl Sequencer {
                 && let (Some(copied), Some(start)) = (self.copied.clone(), ui.data(|d| d.get_temp(spot)))
             {
                 self.paste(&copied, start, project, actions);
+            }
+            let at: f32 = ui.data(|d| d.get_temp(spot)).unwrap_or(0.0);
+            if let Some((place, c)) = ghosts.iter().find(|(_, c)| c.start <= at && at < c.end())
+                && ui.button(if c.mute { "Let this track of the block sound" } else { "Silence this track of the block" }).clicked()
+            {
+                actions.push(silence(project, *place, id));
             }
         });
         if back.double_clicked()
@@ -986,6 +1263,16 @@ fn name(ui: &mut Ui, rect: Rect, project: &Project, module: &Module, chosen: boo
     }
     switch(ui, module, "monitor", "in", LIT);
     switch(ui, module, "rec", "R", Color32::from_rgb(240, 60, 50));
+}
+
+/// A track of a block sounds in a place, or it does not.
+fn silence(project: &Project, place: u32, id: &str) -> Action {
+    let mut mute = project.placed.iter().find(|p| p.place == place).map(|p| p.mute.clone()).unwrap_or_default();
+    match mute.iter().position(|m| m == id) {
+        Some(at) => _ = mute.remove(at),
+        None => mute.push(id.into()),
+    }
+    Action::Edit(format!("Silence {id} in a block"), vec![Op::Place { place, block: None, start: None, len: None, offset: None, mute: Some(mute) }])
 }
 
 fn draw_notes(ui: &Ui, rect: Rect, clip: &Clip, notes: &[prodigee_core::project::Note]) {

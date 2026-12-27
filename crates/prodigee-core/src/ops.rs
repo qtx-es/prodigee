@@ -87,6 +87,43 @@ pub enum Op {
     /// All the names of moments of the song.
     Markers { markers: Vec<Marker> },
     Swing { amount: f32 },
+    /// Makes a block, or changes what is given of one that exists.
+    Block {
+        block: u32,
+        #[serde(default)]
+        name: Option<String>,
+        #[serde(default)]
+        color: Option<u8>,
+        #[serde(default)]
+        len: Option<f32>,
+    },
+    CopyBlock { block: u32, new: u32 },
+    RemoveBlock { block: u32 },
+    /// A new block with what the tracks have in a part of the song.
+    GatherBlock { block: u32, from: f32, to: f32 },
+    /// The tracks have the clips of a block from here on; without it, those of
+    /// the song.
+    Look {
+        #[serde(default)]
+        block: Option<u32>,
+    },
+    /// Puts a block in the song, or changes what is given of one of its places.
+    Place {
+        place: u32,
+        #[serde(default)]
+        block: Option<u32>,
+        #[serde(default)]
+        start: Option<f32>,
+        #[serde(default)]
+        len: Option<f32>,
+        #[serde(default)]
+        offset: Option<f32>,
+        #[serde(default)]
+        mute: Option<Vec<String>>,
+    },
+    Unplace { place: u32 },
+    /// Whether the blocks sound in the song.
+    Blocks { on: bool },
     Loop { on: bool, start: f32, end: f32 },
     Move { id: String, index: usize },
     /// The song moves a knob. These points take the place of those that there
@@ -148,6 +185,10 @@ impl Op {
         Op::Automate { id: id.into(), param: param.into(), points, from: between.map(|b| b.0), to: between.map(|b| b.1) }
     }
 
+    pub fn place(place: u32, block: u32, start: f32, len: f32) -> Op {
+        Op::Place { place, block: Some(block), start: Some(start), len: Some(len), offset: None, mute: None }
+    }
+
     pub fn set(id: &str, param: &str, value: f32) -> Op {
         Op::Set { id: id.into(), params: [(param.to_string(), Value::Number(value))].into() }
     }
@@ -168,7 +209,7 @@ impl Op {
     }
 }
 
-fn look(name: &mut Option<String>, color: &mut Option<u8>, new: &Option<String>, paint: &Option<u8>) {
+pub(crate) fn look(name: &mut Option<String>, color: &mut Option<u8>, new: &Option<String>, paint: &Option<u8>) {
     if let Some(new) = new {
         *name = Some(clean_name(new)).filter(|n| !n.is_empty());
     }
@@ -235,6 +276,7 @@ impl Project {
                 self.cables.retain(|c| c.from.module != *id && c.to.module != *id);
                 self.controls.retain(|c| c.id != *id);
                 self.links.retain(|l| l.id != *id && l.to != *id);
+                self.forget_in_blocks(id);
                 for m in self.modules.iter_mut().filter(|m| m.route.as_ref() == Some(id)) {
                     m.route = None;
                 }
@@ -370,6 +412,30 @@ impl Project {
                 self.modules[at].route = to;
                 Ok(())
             }
+            Op::Tempos { .. } | Op::Meters { .. } | Op::Markers { .. } if self.aside.is_some() => Err("the names, the bars and the curve of the tempo are of the song, and what is looked at is a block: go back to the song first".into()),
+            Op::Block { block, name, color, len } => self.set_block(*block, name, *color, *len),
+            Op::CopyBlock { block, new } => self.copy_block(*block, *new),
+            Op::RemoveBlock { block } => self.remove_block(*block),
+            Op::GatherBlock { block, from, to } => self.gather_block(*block, *from, *to),
+            Op::Look { block } => self.look(*block),
+            Op::Place { place, block, start, len, offset, mute } => {
+                let old = self.placed.iter().find(|p| p.place == *place).cloned();
+                let (Some(block), Some(start), Some(len)) = (block.or(old.as_ref().map(|o| o.block)), start.or(old.as_ref().map(|o| o.start)), len.or(old.as_ref().map(|o| o.len))) else {
+                    return Err(format!("no block is in the place {place}, and a new one needs block, start and len"));
+                };
+                let offset = offset.or(old.as_ref().map(|o| o.offset)).unwrap_or(0.0);
+                let mute = mute.clone().or(old.map(|o| o.mute)).unwrap_or_default();
+                self.set_place(crate::blocks::Placed { place: *place, block, start, len, offset, mute })
+            }
+            Op::Unplace { place } => {
+                let many = self.placed.len();
+                self.placed.retain(|p| p.place != *place);
+                if self.placed.len() == many { Err(format!("no block is in the place {place}")) } else { Ok(()) }
+            }
+            Op::Blocks { on } => {
+                self.blocks_off = !on;
+                Ok(())
+            }
             Op::Tempos { points } => {
                 self.tempos = clean_tempos(points)?;
                 Ok(())
@@ -397,7 +463,7 @@ impl Project {
             }
             Op::Tempo { bpm } => {
                 self.tempo = clean_tempo(*bpm)?;
-                self.tempos.clear();
+                self.forget_tempos();
                 Ok(())
             }
             Op::Automate { id, param, points, from, to } => {

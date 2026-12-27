@@ -54,6 +54,11 @@ fn click(h: &mut Harness<App>, at: Pos2) {
     h.run_steps(2);
 }
 
+fn click_label(h: &mut Harness<App>, name: &str) {
+    let at = rect(h, name).center();
+    click(h, at);
+}
+
 fn shot(h: &mut Harness<App>, name: &str) {
     if let Ok(dir) = std::env::var("PRODIGEE_SHOTS") {
         h.render().expect("a renderer").save(format!("{dir}/{name}.png")).expect("the folder exists");
@@ -551,7 +556,7 @@ fn the_effects_show_what_they_do() {
         p.apply(&[prodigee_core::ops::Op::Move { id, index: i }]).unwrap();
     }
     assert_eq!(p.modules.len(), first + kinds.len());
-    let mut h = sized(p, MockHttpClient::new(), 2500.0);
+    let mut h = sized(p, MockHttpClient::new(), 2524.0);
     let get = |h: &Harness<App>, id: &str, key: &str| {
         let project = h.state().project();
         let m = project.module(id).unwrap();
@@ -1212,6 +1217,75 @@ fn macros_folds_and_patches() {
     h.run_steps(2);
     let p = h.state().project();
     assert!(p.module("synth2").is_some() && p.link("synth2", "cutoff").is_some());
+}
+
+/// A block is made, written, placed, silenced in a track and taken to the song.
+#[test]
+fn blocks_are_placed() {
+    let mut p = Project::default();
+    for kind in ["bassline", "synth"] {
+        p.apply(&p.ops_to_add(kind)).unwrap();
+    }
+    let mut h = sized(p, MockHttpClient::new(), 1000.0);
+    let menu = |h: &mut Harness<App>, title: &str, item: &str| {
+        for name in [title, item] {
+            let at = rect(h, name).center();
+            click(h, at);
+            h.run_steps(3);
+        }
+        h.run_steps(30);
+    };
+    menu(&mut h, "Blocks", "New block");
+    assert_eq!(h.state().project().viewing().map(|b| b.block), Some(1));
+    // two clips, and its end two bars sooner
+    for id in ["bassline1", "synth1"] {
+        let at = rect(&h, &format!("{id} track")).left_center() + vec2(10.0, 0.0);
+        double_click(&mut h, at);
+        assert_eq!(h.state().project().module(id).unwrap().clips.len(), 1);
+        h.run_steps(30);
+    }
+    let end = rect(&h, "block end").center();
+    drag(&mut h, end, end - vec2(2.0 * 16.0 * 2.6, 0.0));
+    assert_eq!(h.state().project().blocks[0].len, 32.0);
+    shot(&mut h, "block");
+
+    click_label(&mut h, "Song");
+    assert!(h.state().project().viewing().is_none() && h.state().project().module("synth1").unwrap().clips.is_empty());
+    h.run_steps(30);
+    let row = rect(&h, "blocks row");
+    double_click(&mut h, row.left_center() + vec2(50.0, 0.0));
+    let placed = |h: &Harness<App>| h.state().project().placed.clone();
+    assert_eq!((placed(&h)[0].start, placed(&h)[0].len), (16.0, 32.0));
+    h.run_steps(30);
+    // longer by its end, and later by the middle
+    let at = rect(&h, "place 1");
+    drag(&mut h, at.right_center() - vec2(3.0, 0.0), at.right_center() + vec2(16.0 * 2.6 * 3.0, 0.0));
+    assert_eq!(placed(&h)[0].len, 80.0);
+    let at = rect(&h, "place 1").center();
+    drag(&mut h, at, at + vec2(16.0 * 2.6, 0.0));
+    assert_eq!(placed(&h)[0].start, 32.0);
+    let first = h.state().project().heard().module("synth1").unwrap().clips.len();
+    assert_eq!(first, 3);
+    // the tool that silences works on the tracks of a block
+    click_label(&mut h, "Mute");
+    let at = rect(&h, "synth1 from block 1").center();
+    click(&mut h, at);
+    assert_eq!(placed(&h)[0].mute, ["synth1"]);
+    shot(&mut h, "blocks");
+    click_label(&mut h, "Select");
+    h.run_steps(30);
+    let at = rect(&h, "place 1").center();
+    right_click(&mut h, at);
+    h.run_steps(3);
+    click_label(&mut h, "Write it in the tracks");
+    let of = |h: &Harness<App>, id: &str| h.state().project().module(id).unwrap().clips.len();
+    assert_eq!((of(&h, "bassline1"), of(&h, "synth1")), (3, 0));
+    h.run_steps(30);
+    let at = rect(&h, "place 1").center();
+    click(&mut h, at);
+    h.key_press(Key::Delete);
+    h.run_steps(3);
+    assert!(placed(&h).is_empty());
 }
 
 /// The buttons of the drums, the steps with their curve, the operators and the

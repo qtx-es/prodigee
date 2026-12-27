@@ -60,7 +60,7 @@
 - [x] Follow the clock of another machine
 - [x] Record what a channel, or the whole mix, gives while it plays
 - [x] Choose the keys of the commands
-- [ ] Blocks: parts of the song that are written once and placed many times
+- [x] Blocks: parts of the song that are written once and placed many times, with clips of the song over them
 
 ## Desk
 - [x] Order of the sections, input gain, phase, expander, peak detection, automatic gain

@@ -13,8 +13,9 @@ use anthropic::{Client, ConfigError};
 use prodigee_core::analysis::listen;
 use prodigee_core::catalog;
 use prodigee_core::ops::Op;
-use prodigee_core::project::{Content, Project};
+use prodigee_core::project::{Clip, Content, Point, Project};
 use prodigee_core::take::Takes;
+use std::collections::BTreeMap;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use tokio::sync::{mpsc, oneshot};
 
@@ -255,7 +256,7 @@ async fn hear(from_bar: f32, bars: f32, out: &Out) -> Result<String, String> {
     serde_json::to_string(&heard).map_err(|e| e.to_string())
 }
 
-fn points(points: &[prodigee_core::project::Point]) -> String {
+fn points(points: &[Point]) -> String {
     // a long recording says little point by point
     let every = points.len().div_ceil(60).max(1);
     let list: Vec<_> = points.iter().step_by(every).map(|p| format!("{}:{}", p.step, (p.value * 1000.0).round() / 1000.0)).collect();
@@ -279,10 +280,48 @@ fn plugins(words: &str) -> String {
     }
 }
 
+/// The clips of a track and the knobs that move with them.
+fn track(out: &mut String, clips: &[Clip], lanes: &BTreeMap<String, Vec<Point>>) {
+    use std::fmt::Write;
+    for (key, lane) in lanes {
+        let _ = writeln!(out, "  the song moves {key}: {}", points(lane));
+    }
+    for c in clips {
+        let _ = write!(out, "  clip {}: start {}, len {}", c.clip, c.start, c.len);
+        if let Some(cycle) = c.cycle {
+            let _ = write!(out, ", cycle {cycle}");
+        }
+        if let Some(name) = &c.name {
+            let _ = write!(out, ", called {name:?}");
+        }
+        if c.mute {
+            out.push_str(", muted");
+        }
+        match &c.content {
+            Content::Notes(notes) => {
+                out.push_str(", notes as step:pitch:len:vel");
+                for n in notes {
+                    let _ = write!(out, " {}:{}:{}:{}", n.step, n.pitch, n.len, n.vel);
+                }
+            }
+            Content::Audio(s) => {
+                let _ = write!(out, ", recorded sound {}", s.take);
+                if s.versions.len() > 1 {
+                    let _ = write!(out, " (one of {} versions, which the person chooses)", s.versions.len());
+                }
+            }
+        }
+        out.push('\n');
+    }
+}
+
 /// The project in few words: parameters only where they are not the default.
 fn rack(project: &Project) -> String {
     use std::fmt::Write;
     let mut out = format!("tempo {}, swing {}, loop {} from step {} to {}, the song ends at step {}\n", project.tempo, project.swing, if project.looping.on { "on" } else { "off" }, project.looping.start, project.looping.end, project.end());
+    if let Some(b) = project.viewing() {
+        let _ = writeln!(out, "the person is looking at block {}: the tracks have its clips, and not those of the song", b.block);
+    }
     if !project.tempos.is_empty() {
         let _ = writeln!(out, "tempos: {}", points(&project.tempos));
     }
@@ -328,36 +367,22 @@ fn rack(project: &Project) -> String {
             let _ = if m.plugin.is_some() { write!(out, " {} ({})={value}", p.key, p.label) } else { write!(out, " {}={value}", p.key) };
         }
         out.push('\n');
-        for (key, lane) in &m.lanes {
-            let _ = writeln!(out, "  the song moves {key}: {}", points(lane));
+        track(&mut out, &m.clips, &m.lanes);
+    }
+    for b in &project.blocks {
+        let shown = project.viewing() == Some(b);
+        let _ = writeln!(out, "block {} ({:?}): {} steps{}", b.block, b.title(), b.len, if shown { ", its clips are those of the tracks above" } else { "" });
+        for (id, strip) in &b.tracks {
+            let _ = writeln!(out, " in {id}:");
+            track(&mut out, &strip.clips, &strip.lanes);
         }
-        for c in &m.clips {
-            let _ = write!(out, "  clip {}: start {}, len {}", c.clip, c.start, c.len);
-            if let Some(cycle) = c.cycle {
-                let _ = write!(out, ", cycle {cycle}");
-            }
-            if let Some(name) = &c.name {
-                let _ = write!(out, ", called {name:?}");
-            }
-            if c.mute {
-                out.push_str(", muted");
-            }
-            match &c.content {
-                Content::Notes(notes) => {
-                    out.push_str(", notes as step:pitch:len:vel");
-                    for n in notes {
-                        let _ = write!(out, " {}:{}:{}:{}", n.step, n.pitch, n.len, n.vel);
-                    }
-                }
-                Content::Audio(s) => {
-                    let _ = write!(out, ", recorded sound {}", s.take);
-                    if s.versions.len() > 1 {
-                        let _ = write!(out, " (one of {} versions, which the person chooses)", s.versions.len());
-                    }
-                }
-            }
-            out.push('\n');
-        }
+    }
+    for p in &project.placed {
+        let _ = write!(out, "place {}: block {}, start {}, len {}, offset {}", p.place, p.block, p.start, p.len, p.offset);
+        out.push_str(&if p.mute.is_empty() { "\n".into() } else { format!(", without {}\n", p.mute.join(" ")) });
+    }
+    if project.blocks_off {
+        out.push_str("the blocks are silenced\n");
     }
     for l in &project.links {
         let _ = writeln!(out, "{} of {} moves {} of {} from {} to {}", l.param, l.id, l.key, l.to, l.low, l.high);

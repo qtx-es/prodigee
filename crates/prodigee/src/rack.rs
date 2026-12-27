@@ -27,6 +27,8 @@ pub enum Action {
     /// Joins the previous one until the mouse is released.
     Drag(String, Vec<Op>),
     Preview(String, u8),
+    /// The tracks show a block, or the song.
+    Look(Option<u32>),
     /// Give an equalizer the balance of another module or of a recording.
     Match(String, String),
     /// Hear only a part of a module, or all of it with 0.

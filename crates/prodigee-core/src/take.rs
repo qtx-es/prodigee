@@ -233,6 +233,6 @@ pub type Takes = HashMap<String, Arc<Take>>;
 /// Those that some clip or sampler uses.
 pub fn used<'a>(project: &'a Project, takes: &'a Takes) -> impl Iterator<Item = (&'a String, &'a Arc<Take>)> {
     takes.iter().filter(|(name, _)| {
-        project.modules.iter().any(|m| m.sample.as_ref() == Some(*name) || m.zones.iter().any(|z| z.take == **name)) || project.modules.iter().flat_map(|m| &m.clips).any(|c| matches!(&c.content, Content::Audio(s) if s.take == **name || s.versions.iter().any(|v| v.take == **name)))
+        project.modules.iter().any(|m| m.sample.as_ref() == Some(*name) || m.zones.iter().any(|z| z.take == **name)) || project.every_clip().any(|c| matches!(&c.content, Content::Audio(s) if s.take == **name || s.versions.iter().any(|v| v.take == **name)))
     })
 }

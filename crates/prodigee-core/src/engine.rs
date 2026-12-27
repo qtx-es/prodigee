@@ -633,6 +633,9 @@ impl Plan {
 
     /// `live`: for the sound card, with the plugins whose windows are seen.
     pub fn of(project: &Project, takes: &Takes, sr: f64, live: bool, mut meter: impl FnMut(&str) -> Meter) -> Plan {
+        // with what the blocks have
+        let heard = project.heard();
+        let project = &*heard;
         let order = order(project);
         let place = |id: &str| order.iter().position(|&m| project.modules[m].id == id);
         let channels: Vec<usize> = (0..order.len()).filter(|&i| project.modules[order[i]].kind == "channel").collect();
