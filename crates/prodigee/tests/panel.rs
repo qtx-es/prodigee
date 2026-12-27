@@ -247,6 +247,16 @@ fn files_are_dropped_on_the_tracks() {
     let audio: Vec<_> = h.state().project().modules.iter().filter(|m| m.kind == "audio").collect();
     assert_eq!(audio.len(), count + 1);
     assert_eq!(audio.last().unwrap().clips.len() + audio[0].clips.len(), 2);
+    // several at once do not erase one another
+    let long = |h: &Harness<App>| h.state().project().modules.iter().filter(|m| m.kind == "audio").map(|m| m.clips.len()).collect::<Vec<_>>();
+    let before = long(&h);
+    h.state_mut().bring_in(["tone.mp3", "tone.flac", "tone.mp3"].map(|n| format!("{folder}/{n}").into()).to_vec(), Some("voice"), Some(96.0));
+    h.run_steps(2);
+    let after = long(&h);
+    assert_eq!(after.len(), before.len() + 2);
+    assert_eq!(after.iter().sum::<usize>(), before.iter().sum::<usize>() + 3);
+    let starts: Vec<_> = h.state().project().modules.iter().filter(|m| m.kind == "audio").map(|m| m.clips.last().unwrap().start).collect();
+    assert_eq!(starts.iter().filter(|s| **s == 96.0).count(), 3, "{starts:?}");
 }
 
 #[test]

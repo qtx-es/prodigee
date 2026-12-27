@@ -5,6 +5,8 @@ use std::path::PathBuf;
 
 const HELP: &str = "prodigee                             opens the demo
 prodigee song.prodigee                opens a project
+prodigee drums.wav voice.flac tune.mid
+                                      starts a song with them, each in its track
 prodigee --render song.prodigee out.wav [bars]
                                       writes the song in a WAV or a FLAC, without a window or a sound card
 prodigee --demo name                 opens one of the demo songs: neon or lanterns
@@ -40,6 +42,7 @@ fn main() -> Result<(), String> {
     {
         prodigee_plugins::start(program, false);
     }
+    let mut bring: Vec<PathBuf> = Vec::new();
     let ((project, takes), path) = match list[..] {
         ["--help" | "-h"] => {
             println!("{HELP}");
@@ -61,12 +64,29 @@ fn main() -> Result<(), String> {
         }
         ["--demo", name] => (demo_song(name)?, None),
         [] => ((demo::project(), Takes::new()), None),
-        [song] if !song.starts_with('-') => (load(song.as_ref())?, Some(PathBuf::from(song))),
+        [song] if song.ends_with(".json") || song.ends_with(".prodigee") => (load(song.as_ref())?, Some(PathBuf::from(song))),
+        // sounds, MIDI and patches start a new song
+        [..] if list.iter().all(|f| !f.starts_with('-')) => {
+            if let Some(none) = list.iter().find(|f| !std::path::Path::new(f).is_file()) {
+                return Err(format!("There is no file {none}"));
+            }
+            // a song by another name
+            if let [song] = list[..] && let Ok(known) = load(song.as_ref()) {
+                (known, Some(PathBuf::from(song)))
+            } else {
+                bring = list.iter().map(PathBuf::from).collect();
+                ((Project::default(), Takes::new()), None)
+            }
+        }
         _ => return Err(format!("I do not understand that.\n{HELP}")),
     };
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default().with_inner_size([1440.0, 900.0]).with_min_inner_size([900.0, 480.0]),
         ..Default::default()
     };
-    eframe::run_native("prodigee", options, Box::new(|cx| Ok(Box::new(App::new(&cx.egui_ctx, project, takes, path))))).map_err(|e| e.to_string())
+    eframe::run_native("prodigee", options, Box::new(|cx| {
+        let mut app = App::new(&cx.egui_ctx, project, takes, path);
+        app.bring_in(bring, None, Some(0.0));
+        Ok(Box::new(app))
+    })).map_err(|e| e.to_string())
 }

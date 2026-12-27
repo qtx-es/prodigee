@@ -400,8 +400,9 @@ impl App {
     }
 
     /// Files from outside: songs are opened, patches are added, and the rest goes
-    /// to its tracks.
-    fn bring_in(&mut self, paths: Vec<PathBuf>, track: Option<&str>, step: Option<f32>) {
+    /// to its tracks: several sounds start together, each in its own.
+    pub fn bring_in(&mut self, paths: Vec<PathBuf>, mut track: Option<&str>, step: Option<f32>) {
+        let step = Some(step.unwrap_or(self.audio.controller.step()));
         for path in paths {
             let ending = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
             if ending == "prodigee" {
@@ -410,8 +411,11 @@ impl App {
             let name = path.file_stem().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
             let read = std::fs::read(&path).map_err(|e| e.to_string());
             let done = read.and_then(|data| if ending == "prodpatch" { self.bring_file(&data) } else { self.import_at(&data, &name, track, step) });
-            if let Err(e) = done {
-                self.notice = Some(format!("{}: {e}", path.display()));
+            match done {
+                // the next one would erase it: it gets a new track
+                Ok(()) if sounds::endings().contains(&ending.as_str()) => track = Some(""),
+                Ok(()) => {}
+                Err(e) => self.notice = Some(format!("{}: {e}", path.display())),
             }
         }
     }

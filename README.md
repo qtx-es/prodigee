@@ -42,7 +42,7 @@ In the song, a double click in that row places the chosen block. Dragged by its 
 
 ### Files, in and out
 
-**File > Import**, or files dropped on the tracks, brings WAV, FLAC, MP3, Ogg Vorbis, M4A (AAC and ALAC), AIFF and MIDI. The samplers open the same ones. **Export** writes the song, what is between the marks of the loop or each channel, in WAV or FLAC of 44.1 to 96 kHz, as loud as it is, with its peak at -1 dB or at the LUFS of streaming, podcasts or television. It is only turned up as far as its peaks allow. The whole song for loudspeakers, for Atmos and as MIDI have their own entries.
+**File > Import**, or files dropped on the tracks, brings WAV, FLAC, MP3, Ogg Vorbis, M4A (AAC and ALAC), AIFF and MIDI. Several sounds at once start together, each in its track, and `prodigee drums.wav voice.flac` starts a song with them. The samplers open the same ones. **Export** writes the song, what is between the marks of the loop or each channel, in WAV or FLAC of 44.1 to 96 kHz, as loud as it is, with its peak at -1 dB or at the LUFS of streaming, podcasts or television. It is only turned up as far as its peaks allow. The whole song for loudspeakers, for Atmos and as MIDI have their own entries.
 
 ### Recording notes
 
