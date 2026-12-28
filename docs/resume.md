@@ -53,6 +53,8 @@ All that was asked for is done, tested and in `main`. There is nothing half made
 - **`look.rs` has the letters, the colors and the icons**, and `widgets.rs` the knobs, faders and meters. What is on is amber and the rest is grey: the colors left are those of the modules. No icon is a file: they are lines in a square of 16.
 - **`app/bar.rs`** has the bar, the browser of what can be added (`SHELVES`), the line of news and what is seen in an empty song. The bar drops things by their importance as the window gets narrower; the test `the_bar_fits` looks at it.
 - **The rack is as wide as there is room**, from 860 to 1200 points, and each row of knobs fills it: never write places in points from the left without asking for the width. The back has only its connectors.
+- **Windows** are made with `look::window`, with one `look::primary` button and `look::segments` for what has few options.
+- **In the desk the fader is what gives** (`Desk::foot_of`): first the sections, and what is left is for it.
 - After touching it, look at the pictures of the test `look`, at 1000, 1440 and 1920 points of width.
 
 ### The singer
@@ -64,6 +66,7 @@ All that was asked for is done, tested and in `main`. There is nothing half made
 - **It declares 0.45 s of delay** and with that it knows what comes: the consonants are placed before the note, and shortened if they do not fit (`Singer::say`).
 - **To make a voice**: sentences read by one person at 48 kHz, and the moment of each sound in them, by the Montreal Forced Aligner (`align/<name>/s/*.wav` with its `.lab`, and `out/<name>/s/*.TextGrid`); then `tools/voices/build.py work out`. Some 400 sentences are enough. `words.py` makes the list of English. When the library of instruments is made again, `library/voices` has to stay.
 - **One's own voice** (`own.rs`, and its window in `studio.rs`) does the same without other programs: pitch, envelope and air of each sentence, and when each sound happens by moving the time of one of our voices that says the same text (`align`), three times, the last ones with the voice that is being made. Against the aligner of `tools/voices`, vowels start within 5 ms half of the times and 20 to 25 ms nine of ten. The pairs that were not read come from the nearest voice with the difference between both throats. The lines that are read are in `lines/`, ordered by how much each one adds.
+- **The syllables have to be as many as the notes**: the last ones are lost otherwise. `Project::spare_syllables` counts them, the panel and the assistant tell it, and the demo songs do not open with one of more. In a mix, what makes words clear is the level of the voice, little reverb and room for it near 2.3 kHz in guitars and choirs, in this order; turning all of the band down with a compressor did not help.
 - It was checked with a speech recognizer: alone, it writes nearly all of what the four of them sing. Very high or very breathy it understands less.
 
 ## How to check it

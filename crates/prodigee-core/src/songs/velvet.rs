@@ -30,11 +30,11 @@ const NIGHT: [&[u8]; 4] = [&[61, 64, 68], &[62, 66, 69], &[61, 64, 69], &[60, 63
 const NIGHT_ROOTS: [u8; 4] = [37, 38, 33, 32];
 
 /// What the voice sings when it all opens.
-const TUNE: [N; 19] = [
+const TUNE: [N; 18] = [
     (0.0, 73, 8.2, 0.9), (8.0, 71, 4.2, 0.8), (12.0, 68, 12.0, 0.9), (24.0, 64, 4.2, 0.7), (28.0, 66, 4.2, 0.8),
     (32.0, 68, 12.2, 0.9), (44.0, 66, 4.2, 0.75), (48.0, 71, 11.0, 0.95), (60.0, 73, 4.2, 0.85),
     (64.0, 75, 10.2, 1.0), (74.0, 73, 6.2, 0.85), (80.0, 68, 11.0, 0.9), (92.0, 71, 4.2, 0.8),
-    (96.0, 73, 8.2, 0.95), (104.0, 71, 8.2, 0.85), (112.0, 66, 8.2, 0.85), (120.0, 68, 3.0, 0.75), (123.0, 71, 3.0, 0.8), (126.0, 71, 2.0, 0.7),
+    (96.0, 73, 8.2, 0.95), (104.0, 71, 8.2, 0.85), (112.0, 66, 4.2, 0.85), (116.0, 68, 4.2, 0.8), (120.0, 71, 7.0, 0.85),
 ];
 /// And what it almost says before.
 const WHISPER: [N; 12] = [
@@ -208,7 +208,7 @@ fn guitars(s: &mut Song) {
         strung(s, id, "Wall, low", json!({"make": make, "pick": place, "two": "off", "loose": 0.006}), [2.2, pan, -20.0, -24.0]);
         s.add("amp", &format!("{id}_amp"), amp, json!({"gain": gain, "bass": 0.55, "middle": 0.5, "cab": cab}));
         s.wire(&format!("{id}.out>{id}_amp.in {id}_amp.out>{id}_ch.in"));
-        s.set(&format!("{id}_ch"), json!({"hpf_on": "on", "hpf": 85, "hmf": 1, "hmf_freq": 3600}));
+        s.set(&format!("{id}_ch"), json!({"hpf_on": "on", "hpf": 85, "hmf": -3, "hmf_freq": 2300, "hmf_q": 0.6}));
 
         let vel = if late > 0.0 { 0.82 } else { 0.88 };
         let fifth = |x: f32, r: u8, l: f32| [r, r + 7, r + 12].map(|p| (x + late, p, l, vel));
@@ -305,14 +305,14 @@ const OPEN_WIDE: [&[u8]; 4] = [&[49, 57, 59, 64], &[52, 56, 59, 66], &[49, 56, 6
 
 fn voices(s: &mut Song) {
     // one that whispers and then sings
-    s.add("singer", "voice", "Alba, close", json!({"glide": 0.07, "level": -3, "vibrato": 0.3, "scoop": 0.35}));
+    s.add("singer", "voice", "Alba, close", json!({"glide": 0.07, "level": -3, "pace": 0.85, "vibrato": 0.3, "scoop": 0.35}));
     s.add("saturator", "voice_warm", "Warm voice", json!({}));
     s.add("comp", "voice_comp", "Voice, even", json!({}));
-    s.add("unison", "voice_double", "Double", json!({"mix": 0.25}));
-    s.add("channel", "voice_ch", "", json!({"level": 0, "send1": -18, "send2": -11, "send4": -15, "hpf_on": "on", "hpf": 170, "hmf": 2}));
+    s.add("unison", "voice_double", "Double", json!({"mix": 0.1}));
+    s.add("channel", "voice_ch", "", json!({"level": 0, "send1": -30, "send2": -18, "send4": -24, "hpf_on": "on", "hpf": 170, "hmf": 2}));
     s.chain("voice voice_warm voice_comp voice_double voice_ch");
     const WATERS: &str = "Bajo~el mar, duerme~el sol. Sin tu voz todo~es sal.";
-    const HONEYS: [&str; 2] = ["Arde~el mar sobre mí, y~es miel la luz que cae despacio sobre tu piel.", "Arde~el mar sobre mí, y~es miel tu voz que va cayendo sobre mi piel."];
+    const HONEYS: [&str; 2] = ["Ven al mar, ven a mí, que~es miel la luz que va cayendo por tu piel.", "Ven al mar, ven a mí, que~es miel la voz que va cayendo por mi piel."];
     s.clip("voice", "Almost says it", 128.0, 128.0, 0.0, &WHISPER);
     s.says("voice", WATERS);
     s.clip("voice", "Breath", BREATH, 128.0, 0.0, &WHISPER);
@@ -326,16 +326,16 @@ fn voices(s: &mut Song) {
         }
     }
     s.clip("voice", "Alone", NOTHING + 64.0, 72.0, 0.0, &part(&TUNE, 0.0, 64.0).iter().map(|&(x, p, l, v)| (x, p, l, v * 0.6)).collect::<Vec<_>>());
-    s.says("voice", "Arde~el mar sobre mí, sin ti -");
+    s.says("voice", "Ven al mar, ven a mí, por fin -");
     s.clip("voice", "Afterglow", AFTER + 64.0, 96.0, 0.0, &part(&WHISPER, 0.0, 64.0));
-    s.says("voice", WATERS);
+    s.says("voice", "Bajo~el mar, duerme~el sol.");
     s.moves("voice", "force", &[(0.0, 0.25), (HONEY - 4.0, 0.35), (HONEY, 0.7), (HONEY + 192.0, 0.85), (CHASE, 0.7), (NOTHING, 0.25), (ALL - 1.0, 0.4), (ALL, 0.8), (ALL + 192.0, 1.0), (AFTER, 0.2)]);
-    s.moves("voice", "letters", &[(0.0, 2.0), (HONEY - 1.0, 2.0), (HONEY, 5.0), (NOTHING, 2.0), (ALL, 6.0), (AFTER, 2.0)]);
-    s.moves("voice_ch", "level", &[(0.0, -2.0), (BREATH, 0.5), (HONEY - 1.0, 0.5), (HONEY, 7.5), (NOTHING, 0.5), (ALL - 1.0, 0.5), (ALL, 9.0), (AFTER, -2.0)]);
+    s.moves("voice", "letters", &[(0.0, 4.0), (HONEY - 1.0, 4.0), (HONEY, 7.0), (NOTHING, 4.0), (ALL, 8.0), (AFTER, 4.0)]);
+    s.moves("voice_ch", "level", &[(0.0, 0.5), (BREATH, 3.0), (HONEY - 1.0, 3.0), (HONEY, 9.8), (NOTHING, 3.0), (ALL - 1.0, 3.0), (ALL, 11.0), (AFTER, 0.5)]);
     s.moves("voice", "breath", &[(0.0, 0.42), (HONEY - 1.0, 0.35), (HONEY, 0.1), (NOTHING, 0.42), (ALL - 1.0, 0.35), (ALL, 0.05), (AFTER, 0.45)]);
 
     s.add("choir", "choir", "Women ah", json!({"width": 1}));
-    s.add("channel", "choir_ch", "", json!({"level": -12, "send2": -9, "hpf_on": "on", "hpf": 180}));
+    s.add("channel", "choir_ch", "", json!({"level": -12, "send2": -9, "hpf_on": "on", "hpf": 180, "hmf": -3, "hmf_freq": 2300, "hmf_q": 0.6}));
     s.chain("choir choir_ch");
     s.clip("choir", "Honey", HONEY + 128.0, 128.0, 0.0, &chords(32.0, 0.7, &OPEN));
     s.clip("choir", "It comes", ALL - 64.0, 60.0, 0.0, &[(0.0, 59, 59.0, 0.5), (0.0, 66, 59.0, 0.5), (32.0, 71, 27.0, 0.6), (32.0, 75, 27.0, 0.6)]);
@@ -397,6 +397,10 @@ fn desk(s: &mut Song) {
         for id in ids.split_whitespace() {
             s.ops.push(json!({"op": "route", "id": format!("{id}_ch"), "to": group}));
         }
+    }
+    // they leave room for the voice when all of it opens
+    for group in ["band", "night", "air"] {
+        s.moves(group, "level", &[(0.0, 0.0), (HONEY - 1.0, 0.0), (HONEY, -1.2), (CHASE - 1.0, -1.2), (CHASE, 0.0), (ALL - 1.0, 0.0), (ALL, -2.0), (AFTER, 0.0)]);
     }
     s.add("equalizer", "master_eq", "Master, air and floor", json!({}));
     s.add("tape", "master_tape", "Studio, 30 ips", json!({}));

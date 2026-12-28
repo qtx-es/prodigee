@@ -39,7 +39,29 @@ fn label(ui: &Ui, cell: Rect, y: f32, name: &str) {
 /// Returns the new value while it is turned. Its size is that of the cell.
 pub fn knob(ui: &mut Ui, cell: Rect, id: Id, name: &str, p: &Param, value: f32, cap: Color32) -> Option<f32> {
     let k = (cell.height() / 54.0).min(1.0);
-    let center = pos2(cell.center().x, cell.top() + 19.0 * k);
+    let (new, shown, hot) = dial(ui, cell, pos2(cell.center().x, cell.top() + 19.0 * k), k, id, name, p, value, cap);
+    let y = cell.top() + 38.0 * k;
+    if hot.is_some() {
+        text(ui, pos2(cell.center().x, y), Align2::CENTER_TOP, p.show(shown), 10.5, LIT);
+    } else {
+        label(ui, cell, y, p.label);
+    }
+    new
+}
+
+/// A small one, for a row where the names are above. It says how much beside the pointer.
+pub fn bare_knob(ui: &mut Ui, cell: Rect, id: Id, name: &str, p: &Param, value: f32, cap: Color32) -> Option<f32> {
+    let k = (cell.width().min(cell.height()) / 36.0).min(1.0);
+    let (new, shown, hot) = dial(ui, cell, cell.center(), k, id, name, p, value, cap);
+    if let Some(r) = hot {
+        r.show_tooltip_text(format!("{} {}", p.label, p.show(shown)));
+    }
+    new
+}
+
+/// What is turned: the new value, the one that is seen, and the mouse if it is there.
+#[allow(clippy::too_many_arguments)]
+fn dial(ui: &mut Ui, cell: Rect, center: Pos2, k: f32, id: Id, name: &str, p: &Param, value: f32, cap: Color32) -> (Option<f32>, f32, Option<Response>) {
     let r = ui.interact(cell, id, Sense::click_and_drag());
     let mut new = None;
     if r.double_clicked() {
@@ -70,16 +92,10 @@ pub fn knob(ui: &mut Ui, cell: Rect, id: Id, name: &str, p: &Param, value: f32, 
     painter.circle_filled(center, 11.8 * k, shade(cap, if hot { 1.6 } else { 1.35 }));
     painter.circle_filled(center + vec2(0.0, 0.7 * k), 11.0 * k, if hot { shade(cap, 1.2) } else { cap });
     painter.line_segment([point(at, 4.5), point(at, 10.5)], Stroke::new(2.2 * k, Color32::WHITE));
-    let y = cell.top() + 38.0 * k;
-    if hot {
-        text(ui, pos2(cell.center().x, y), Align2::CENTER_TOP, p.show(shown), 10.5, LIT);
-    } else {
-        label(ui, cell, y, p.label);
-    }
     if r.hovered() && !r.dragged() {
         ui.ctx().set_cursor_icon(CursorIcon::ResizeVertical);
     }
-    (new != Some(value)).then_some(new).flatten()
+    ((new != Some(value)).then_some(new).flatten(), shown, hot.then_some(r))
 }
 
 /// A little screen with the name of what is chosen; it opens a list.
@@ -186,9 +202,13 @@ pub fn fader(ui: &mut Ui, rect: Rect, id: Id, name: &str, p: &Param, value: f32)
     let shown = new.unwrap_or(value);
     r.widget_info(|| WidgetInfo::slider(true, shown as f64, name));
     let x = rect.right() - 13.0;
-    for mark in [12.0, 6.0, 0.0, -6.0, -12.0, -20.0, -40.0] {
-        if mark <= p.max {
-            let y = y_of(mark);
+    let mut last = f32::INFINITY;
+    // 0 dB always, and the others if there is room between them
+    for mark in [0.0, 12.0, 6.0, -6.0, -12.0, -20.0, -40.0] {
+        let y = y_of(mark);
+        let far = |other: f32| (y - other).abs() > 9.0;
+        if mark <= p.max && (mark == 0.0 || far(y_of(0.0)) && far(last)) {
+            last = y;
             ui.painter().hline(x - 11.0..=x + 11.0, y, Stroke::new(1.0, Color32::from_gray(if mark == 0.0 { 150 } else { 85 })));
             text(ui, pos2(x - 13.0, y), Align2::RIGHT_CENTER, format!("{}", mark.abs()), 9.0, look::FAINT);
         }

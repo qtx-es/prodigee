@@ -300,9 +300,21 @@ async fn do_tool(name: &str, call: Given<'_>, out: &Out) -> Result<String, Strin
 async fn edit(call: Given<'_>, out: &Out) -> Result<String, String> {
     let input = call.parse_input::<tools::EditInput>().map_err(|e| format!("{e}. Nothing was changed"))?;
     let (reply, answer) = oneshot::channel();
+    let sung: Vec<_> = input.ops.iter().filter_map(|op| if let Op::Sing { id, clip, text } = op { Some((id.clone(), *clip, text.clone())) } else { None }).collect();
     out.send(Event::Edit { summary: input.summary, ops: input.ops, reply });
     answer.await.map_err(|_| "the panel is closed".to_string())??;
-    Ok("Done.".into())
+    let mut said = String::from("Done.");
+    if !sung.is_empty() {
+        let (project, _) = out.snapshot().await?;
+        for (id, clip, text) in sung {
+            match project.spare_syllables(&id, clip, &text) {
+                Some(n) if n > 0 => said += &format!(" The last {n} syllables of clip {clip} of `{id}` have no note, and are not sung: more notes, or less words."),
+                Some(n) if n < 0 => said += &format!(" The last {} notes of clip {clip} of `{id}` have no syllable.", -n),
+                _ => {}
+            }
+        }
+    }
+    Ok(said)
 }
 
 async fn match_tone(input: tools::MatchInput, out: &Out) -> Result<String, String> {

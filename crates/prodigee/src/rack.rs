@@ -80,6 +80,8 @@ pub struct Rack {
     folded: std::collections::HashSet<String>,
     /// The end of a cable that is not in the hand, and whether it is an output.
     cable: Option<(PortRef, bool, SignalKind)>,
+    /// The module that is dragged to another place.
+    moving: Option<String>,
     /// The track that was chosen the last time: another one is brought to view.
     seen: Option<String>,
 }
@@ -256,10 +258,12 @@ impl Rack {
             let (space, _) = ui.allocate_exact_size(vec2(ui.available_width().max(wide), total), Sense::hover());
             let mut top = pos2((space.center().x - wide / 2.0).round(), space.top() + 8.0);
             let mut jacks = HashMap::new();
+            let mut places = Vec::new();
             for (at, tall) in shown.into_iter().zip(heights) {
                 let module = &project.modules[at];
                 let rect = Rect::from_min_size(top, vec2(wide, tall));
                 top.y += tall + 4.0;
+                places.push(rect);
                 if new == Some(module.id.as_str()) && !ui.clip_rect().contains_rect(rect) {
                     ui.scroll_to_rect(rect.expand(8.0), Some(Align::TOP));
                 }
@@ -283,6 +287,7 @@ impl Rack {
             if self.back {
                 self.cables(ui, project, &jacks, &mut actions);
             }
+            self.drag(ui, project, &places, &mut actions);
         });
         actions
     }
@@ -293,6 +298,49 @@ impl Rack {
     }
 
     /// The box, its name and its buttons. Returns the space that is left.
+    /// The one that is dragged by its head: where it would go, and there it goes.
+    fn drag(&mut self, ui: &mut Ui, project: &Project, places: &[Rect], actions: &mut Vec<Action>) {
+        let Some(id) = &self.moving else { return };
+        let (at, pointer) = (project.modules.iter().position(|m| m.id == *id), ui.input(|i| i.pointer.latest_pos()));
+        let (Some(at), Some(pointer), false) = (at, pointer, ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))) else {
+            self.moving = None;
+            return;
+        };
+        let gap = places.iter().position(|r| pointer.y < r.center().y).unwrap_or(places.len());
+        let goes = gap != at && gap != at + 1;
+        if ui.input(|i| i.pointer.any_released() || !i.pointer.any_down()) {
+            if goes {
+                actions.push(Action::Edit(format!("Move {id}"), vec![Op::Move { id: id.clone(), index: if gap > at { gap - 1 } else { gap } }]));
+            }
+            self.moving = None;
+            return;
+        }
+        ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
+        ui.painter().rect_filled(places[at], 6.0, look::DEEP.gamma_multiply(0.6));
+        if goes {
+            let y = places.get(gap).map_or(places[places.len() - 1].bottom() + 2.0, |r| r.top() - 2.0);
+            let (left, right) = (places[at].left(), places[at].right());
+            ui.painter().hline(left..=right, y, Stroke::new(3.0, LIT));
+            for x in [left, right] {
+                ui.painter().circle_filled(pos2(x, y), 5.0, LIT);
+            }
+        }
+        // near the edges, the rest of the rack comes
+        let view = ui.clip_rect();
+        let over = (view.top() + 48.0 - pointer.y).max(0.0) - (pointer.y - view.bottom() + 48.0).max(0.0);
+        if over != 0.0 {
+            ui.scroll_with_delta(vec2(0.0, over.clamp(-60.0, 60.0) * 0.35));
+            ui.ctx().request_repaint();
+        }
+        let module = &project.modules[at];
+        let [r, g, b] = module.spec().color;
+        let above = ui.ctx().layer_painter(LayerId::new(Order::Tooltip, Id::unique("moving")));
+        let words = above.layout_no_wrap(module.title().to_string(), look::strong(13.0), Color32::WHITE);
+        let card = Rect::from_min_size(pointer + vec2(12.0, -HEAD / 2.0), vec2(words.size().x + 28.0, HEAD));
+        above.rect(card, 5.0, look::mix(Color32::from_rgb(r, g, b), Color32::from_rgb(40, 42, 47), 0.3), Stroke::new(1.0, LIT), StrokeKind::Inside);
+        above.galley(pos2(card.left() + 14.0, card.center().y - words.size().y / 2.0), words, Color32::WHITE);
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn case(&mut self, ui: &mut Ui, rect: Rect, at: usize, project: &Project, controller: &Controller, chosen: bool, actions: &mut Vec<Action>) -> Rect {
         let module = &project.modules[at];
@@ -318,6 +366,15 @@ impl Rack {
         ui.painter().rect_filled(Rect::from_min_size(head.min, vec2(4.0, plate.height())), CornerRadius { nw: 4, sw: 4, ne: 0, se: 0 }, look::mix(own, Color32::WHITE, 0.2));
         if chosen {
             ui.painter().rect_stroke(rect, 6.0, Stroke::new(1.5, LIT.gamma_multiply(0.8)), StrokeKind::Outside);
+        }
+        if !self.equalizers {
+            // under its buttons, which are asked first
+            let r = ui.interact(head, Id::unique(("case head", id)), Sense::drag());
+            if r.drag_started_by(PointerButton::Primary) {
+                self.moving = Some(id.clone());
+            } else if r.hovered() && self.moving.is_none() && self.cable.is_none() {
+                ui.ctx().set_cursor_icon(CursorIcon::Grab);
+            }
         }
         if folds {
             let spot = Rect::from_center_size(head.left_center() + vec2(16.0, 0.0), Vec2::splat(18.0));
@@ -377,7 +434,7 @@ impl Rack {
                 }
             }
         });
-        r.on_hover_text("Right click: name, fold, duplicate, keep in a file");
+        r.on_hover_text("Drag to move it. Right click: name, fold, duplicate, keep in a file");
 
         if spec.place == Place::Desk && !self.back {
             text(ui, head.left_center() + vec2(250.0, 0.5), Align2::LEFT_CENTER, "its controls are in the mixer", 10.5, look::FAINT);

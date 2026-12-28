@@ -1234,19 +1234,33 @@ impl App {
             return;
         }
         let (mut open, mut chosen) = (true, None);
-        Window::new("Not saved the last time").default_pos(ctx.content_rect().center_top() + vec2(-240.0, 80.0)).open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
-            ui.label(RichText::new("The program ended before these were saved. If you close this, they will be offered again the next time").color(DIM).size(11.0));
+        look::window(ctx, "Not saved the last time", &mut open).show(ctx, |ui| {
+            ui.set_width(480.0);
+            look::hint(ui, "The program ended before this was saved. If you close this window, it will be offered again the next time");
+            ui.add_space(6.0);
             for (i, left) in self.left.iter().enumerate() {
-                ui.horizontal(|ui| {
-                    let r = ui.label(left.says());
-                    if let Some(path) = &left.path {
-                        r.on_hover_text(path.display().to_string());
-                    }
-                    for (label, back) in [("Bring it back", true), ("Throw it away", false)] {
-                        if ui.button(label).clicked() {
-                            chosen = Some((i, back));
+                Frame::new().fill(look::RAISED).corner_radius(8).inner_margin(12).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.set_width(456.0);
+                        let says = left.says();
+                        let (name, ago) = says.rsplit_once(", ").unwrap_or((&says, ""));
+                        let r = ui.vertical(|ui| {
+                            ui.set_max_width(210.0);
+                            ui.add(Label::new(RichText::new(name).font(look::strong(13.0)).color(INK)).truncate());
+                            ui.label(RichText::new(ago).size(11.0).color(DIM));
+                        }).response;
+                        if let Some(path) = &left.path {
+                            r.on_hover_text(path.display().to_string());
                         }
-                    }
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if look::primary(ui, "Bring it back", true).clicked() {
+                                chosen = Some((i, true));
+                            }
+                            if ui.add(Button::new("Throw it away").min_size(vec2(0.0, 32.0))).clicked() {
+                                chosen = Some((i, false));
+                            }
+                        });
+                    });
                 });
             }
         });
@@ -1674,7 +1688,7 @@ impl eframe::App for App {
         if self.arranging {
             let tall = ui.available_height();
             let ask = Panel::bottom("sequencer")
-                .default_size(320.0)
+                .default_size((ui.ctx().content_rect().height() * 0.36).min(320.0))
                 .size_range(120.0..=(tall - 160.0).max(140.0))
                 .resizable(true)
                 .frame(Frame::new().fill(look::PANEL).inner_margin(Margin { left: 6, right: 6, top: 6, bottom: 4 }))

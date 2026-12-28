@@ -1749,7 +1749,7 @@ fn what_was_not_saved_comes_back() {
     let mut h = open(demo::project(), MockHttpClient::new());
     h.state_mut().keep_aside(root.clone());
     h.run_steps(3);
-    assert!(h.query_by_label_contains("A song without a name, less than a minute ago").is_some());
+    assert!(h.query_by_label("A song without a name").is_some() && h.query_by_label("less than a minute ago").is_some());
     shot(&mut h, "left_behind");
     h.get_by_label("Bring it back").click();
     h.run_steps(3);
@@ -2348,6 +2348,15 @@ fn words_are_written_over_the_notes() {
     h.run_steps(2);
     h.get_by_label("s words").type_text("corazón de miel -");
     h.run_steps(2);
+    assert!(h.query_by_label_contains("without a").is_none());
+    // one more would not be sung, and it is told
+    h.get_by_label("s words").type_text(" sol");
+    h.run_steps(2);
+    assert!(h.query_by_label("1 syllable without a note").is_some());
+    for _ in 0..4 {
+        h.key_press(Key::Backspace);
+    }
+    h.run_steps(2);
     h.key_press(Key::Enter);
     h.run_steps(4);
     let said = |h: &Harness<App>| match &h.state().project().module("s").unwrap().clips[0].content { Content::Notes(n) => prodigee_core::project::said(n), _ => unreachable!() };
@@ -2492,4 +2501,76 @@ fn the_bar_fits() {
         }
         assert!(all.iter().all(|(_, r)| r.left() >= 0.0 && r.right() <= wide), "{wide}");
     }
+}
+
+fn wheel(h: &mut Harness<App>, at: Pos2, delta: eframe::egui::Vec2) {
+    h.hover_at(at);
+    h.event(Event::MouseWheel { unit: eframe::egui::MouseWheelUnit::Point, source: eframe::egui::MouseWheelSource::Unknown, delta, phase: eframe::egui::TouchPhase::Move, modifiers: Modifiers::NONE });
+    h.run_steps(30);
+}
+
+/// All the strips can be reached with a wheel that only goes up and down.
+#[test]
+fn the_desk_goes_to_the_right() {
+    let mut h = sized((prodigee_core::songs::SONGS[3].make)().0, MockHttpClient::new(), 900.0);
+    h.key_press(Key::F5);
+    h.run_steps(4);
+    let left = |h: &Harness<App>| rect(h, "drums_ch strip").left();
+    let start = left(&h);
+    let fader = rect(&h, "bass_ch level").center();
+    wheel(&mut h, fader, vec2(0.0, -300.0));
+    assert!((left(&h) - start + 300.0).abs() < 2.0, "{start} {}", left(&h));
+    // over the sections it goes through them, and with the other wheel along
+    let above = rect(&h, "right_ch gain").center();
+    wheel(&mut h, above, vec2(0.0, -100.0));
+    assert!((left(&h) - start + 300.0).abs() < 2.0, "{start} {}", left(&h));
+    assert!(rect(&h, "right_ch gain").center().y < above.y - 90.0);
+    wheel(&mut h, fader, vec2(-9000.0, 0.0));
+    let last = h.state().project().modules.iter().rfind(|m| m.kind == "channel").unwrap().id.clone();
+    assert!(rect(&h, &format!("{last} strip")).right() <= rect(&h, "out strip").left(), "the last one is seen whole");
+}
+
+#[test]
+fn the_tone_is_seen_and_changed_in_the_desk() {
+    let mut h = open(demo::project(), MockHttpClient::new());
+    h.key_press(Key::F5);
+    h.run_steps(4);
+    h.get_by_label("bass_ch tone").click();
+    h.run_steps(4);
+    // the four bands are over the faders, without moving anything
+    let (low, foot) = (rect(&h, "bass_ch lf_freq"), rect(&h, "bass_ch tone"));
+    assert!(low.bottom() <= foot.top(), "{low} {foot}");
+    let value = |h: &Harness<App>, key: &str| { let m = h.state().project().module("bass_ch").unwrap().clone(); m.get(m.spec().param(key).unwrap()) };
+    let (at, before) = (rect(&h, "bass_ch hf").center(), value(&h, "hf"));
+    drag(&mut h, at, at - vec2(0.0, 30.0));
+    assert!(value(&h, "hf") > before + 2.0);
+    let shape = value(&h, "hf_bell");
+    h.get_by_label_contains("bass_ch hf_bell").click();
+    h.run_steps(3);
+    assert!(value(&h, "hf_bell") != shape);
+}
+
+#[test]
+fn modules_are_dragged_to_their_place() {
+    let mut h = open(demo::project(), MockHttpClient::new());
+    let order = |h: &Harness<App>| h.state().project().modules.iter().map(|m| m.id.clone()).collect::<Vec<_>>();
+    let before = order(&h);
+    let name = |h: &Harness<App>, n: usize| rect(h, &format!("{} name", before[n])).center();
+    // by its name, under the next one
+    let (from, next) = (name(&h, 0), name(&h, 1));
+    drag(&mut h, from, next + vec2(0.0, 150.0));
+    h.run_steps(3);
+    let mut wanted = before.clone();
+    wanted.swap(0, 1);
+    assert_eq!(order(&h), wanted);
+    // left where it was, nothing is done; nor with Esc
+    let from = name(&h, 1);
+    drag(&mut h, from, from + vec2(40.0, 6.0));
+    assert_eq!(order(&h), wanted);
+    // back up, by an empty part of its head
+    let from = name(&h, 0) + vec2(420.0, 0.0);
+    let to = name(&h, 1);
+    drag(&mut h, from, to - vec2(0.0, 8.0));
+    h.run_steps(3);
+    assert_eq!(order(&h), before);
 }

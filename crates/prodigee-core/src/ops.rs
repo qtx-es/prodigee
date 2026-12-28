@@ -541,6 +541,24 @@ impl Project {
         }
     }
 
+    /// The syllables of a text that have no note in a clip, or with less than 0
+    /// the notes that are left without any.
+    pub fn spare_syllables(&self, id: &str, clip: u32, text: &str) -> Option<i32> {
+        let module = self.module(id)?;
+        let Content::Notes(notes) = &module.clips.iter().find(|c| c.clip == clip)?.content else { return None };
+        let tongue = if module.kind == "singer" { crate::voice::tongue(module.params.get("voice").copied().unwrap_or(0.0) as f64) } else { Tongue::Spanish };
+        let mut steps: Vec<f32> = notes.iter().map(|n| n.step).collect();
+        steps.sort_by(f32::total_cmp);
+        // those of a chord say the same
+        let (mut last, mut places) = (f32::NEG_INFINITY, 0);
+        for step in steps {
+            if step - last > 0.01 {
+                (last, places) = (step, places + 1);
+            }
+        }
+        Some(crate::lyrics::syllables(text, tongue).len() as i32 - places)
+    }
+
     /// What the panel does when a module is added by hand: gives it a free id
     /// and, if it makes sound by itself, its channel in the desk.
     pub fn ops_to_add(&self, kind: &str) -> Vec<Op> {

@@ -1,5 +1,6 @@
 //! The keys of the commands, which the person can change.
 
+use crate::look;
 use crate::widgets::*;
 use eframe::egui::*;
 use std::collections::BTreeMap;
@@ -199,6 +200,7 @@ pub fn hit(ctx: &Context, what: Do) -> bool {
 pub struct Chooser {
     pub open: bool,
     waiting: Option<Do>,
+    wanted: String,
     said: String,
 }
 
@@ -239,49 +241,85 @@ impl Chooser {
 
     pub fn show(&mut self, ctx: &Context, keys: &mut Keys, keep: bool) {
         let mut open = self.open;
-        Window::new("Keys of the commands").default_pos(ctx.content_rect().center_top() + vec2(-240.0, 80.0)).open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
-            ui.set_width(470.0);
-            ui.label(RichText::new("Click on a key and press another, with Ctrl, Alt or Shift if you want. Esc leaves it as it was. While the keyboard to play is open, its letters are notes").color(DIM).size(11.0));
+        look::window(ctx, "Keys of the commands", &mut open).show(ctx, |ui| {
+            ui.set_width(500.0);
+            ui.horizontal(|ui| {
+                let r = ui.add(TextEdit::singleline(&mut self.wanted).hint_text("Look for a command or a key").desired_width(240.0).margin(vec2(8.0, 6.0)));
+                r.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, "Look for a command"));
+                look::hint(ui, "Click on a key and press another. Esc leaves it as it was");
+            });
+            ui.add_space(6.0);
             let mut changed = false;
-            ScrollArea::vertical().max_height(480.0).show(ui, |ui| {
+            let words = self.wanted.to_lowercase();
+            let is = |c: &Command, keys: &Keys| words.split_whitespace().all(|w| c.title.to_lowercase().contains(w) || keys.of(c).iter().any(|k| write(*k).to_lowercase().contains(w)));
+            let tall = (ctx.content_rect().height() - 240.0).clamp(160.0, 520.0);
+            ScrollArea::vertical().max_height(tall).min_scrolled_height(tall).auto_shrink([false, true]).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                let mut none = true;
                 for group in ALL.chunk_by(|a, b| a.group == b.group) {
-                    ui.add_space(6.0);
-                    ui.label(RichText::new(group[0].group).color(LIT));
-                    for c in group {
-                        ui.horizontal(|ui| {
-                            ui.allocate_ui_with_layout(vec2(210.0, 20.0), Layout::left_to_right(Align::Center), |ui| {
-                                ui.set_min_width(210.0);
-                                ui.label(c.title);
-                            });
-                            let text = keys.of(c).iter().copied().map(write).collect::<Vec<_>>().join(", ");
-                            let waits = self.waiting == Some(c.what);
-                            let shown = if waits { "press a key…" } else if text.is_empty() { "none" } else { &text };
-                            let r = ui.add(Button::new(RichText::new(shown).monospace()).min_size(vec2(130.0, 20.0)).selected(waits));
-                            r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("key of {}", c.id)));
-                            if r.clicked() {
-                                self.waiting = if waits { None } else { Some(c.what) };
-                                self.said.clear();
-                            }
-                            if !text.is_empty() {
-                                let r = ui.small_button("x").on_hover_text("Without a key");
-                                r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("no key for {}", c.id)));
-                                if r.clicked() {
-                                    keys.mine.insert(c.id.into(), Vec::new());
-                                    changed = true;
-                                }
-                            }
-                        });
+                    let seen: Vec<&Command> = group.iter().filter(|c| is(c, keys)).collect();
+                    if seen.is_empty() {
+                        continue;
                     }
+                    none = false;
+                    ui.add_space(8.0);
+                    look::caption(ui, &group[0].group.to_uppercase());
+                    ui.add_space(4.0);
+                    for (i, c) in seen.into_iter().enumerate() {
+                        let (row, _) = ui.allocate_exact_size(vec2(ui.available_width() - 10.0, 30.0), Sense::hover());
+                        let fill = if ui.rect_contains_pointer(row) { look::RAISED } else if i % 2 == 0 { Color32::from_rgb(36, 37, 41) } else { Color32::TRANSPARENT };
+                        ui.painter().rect_filled(row, 5.0, fill);
+                        crate::widgets::text(ui, row.left_center() + vec2(10.0, 0.0), Align2::LEFT_CENTER, c.title, 12.5, INK);
+                        let own = keys.of(c).to_vec();
+                        let written = own.iter().copied().map(write).collect::<Vec<_>>().join(", ");
+                        let waits = self.waiting == Some(c.what);
+                        // each key is a cap, from the right
+                        let mut right = row.right() - 34.0;
+                        let spot = Rect::from_min_max(pos2(row.right() - 214.0, row.top() + 2.0), pos2(right, row.bottom() - 2.0));
+                        let r = ui.interact(spot, Id::unique(("key", c.id)), Sense::click());
+                        r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("key of {}", c.id)));
+                        let caps = if waits { vec!["press a key…".to_string()] } else if own.is_empty() { vec!["none".into()] } else { own.iter().rev().copied().map(write).collect() };
+                        for cap in caps {
+                            let ink = if waits { LIT } else if own.is_empty() { look::FAINT } else { INK };
+                            let words = ui.painter().layout_no_wrap(cap, FontId::monospace(11.5), ink);
+                            let key = Rect::from_min_size(pos2(right - words.size().x - 16.0, row.top() + 4.0), vec2(words.size().x + 16.0, 22.0));
+                            ui.painter().rect(key, 5.0, if waits { look::GLOW } else if r.hovered() { look::HOT } else { look::DEEP }, Stroke::new(1.0, if waits || r.hovered() { LIT } else { look::EDGE }), StrokeKind::Inside);
+                            ui.painter().galley(key.center() - words.size() / 2.0, words, ink);
+                            right = key.left() - 5.0;
+                        }
+                        if r.on_hover_text("Click to give it another key").clicked() {
+                            self.waiting = if waits { None } else { Some(c.what) };
+                            self.said.clear();
+                        }
+                        if !written.is_empty() {
+                            let cross = Rect::from_center_size(pos2(row.right() - 17.0, row.center().y), Vec2::splat(18.0));
+                            let r = ui.interact(cross, Id::unique(("no key", c.id)), Sense::click());
+                            r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("no key for {}", c.id)));
+                            look::icon(ui.painter(), cross.shrink(2.0), look::Icon::Close, if r.hovered() { LIT } else { look::FAINT });
+                            if r.on_hover_text("Without a key").clicked() {
+                                keys.mine.insert(c.id.into(), Vec::new());
+                                changed = true;
+                            }
+                        }
+                    }
+                }
+                if none {
+                    ui.add_space(20.0);
+                    look::hint(ui, "No command has that");
                 }
             });
             ui.separator();
             ui.horizontal(|ui| {
-                if ui.button("All as they came").clicked() {
+                if ui.add_enabled(!keys.mine.is_empty(), Button::new("All as they came")).clicked() {
                     keys.mine.clear();
                     self.said.clear();
                     changed = true;
                 }
-                ui.label(RichText::new(&self.said).color(LIT).size(11.0));
+                if self.said.is_empty() {
+                    look::hint(ui, "While the keyboard to play is open, its letters are notes");
+                } else {
+                    ui.add(Label::new(RichText::new(&self.said).color(LIT)).wrap());
+                }
             });
             if changed {
                 self.changed(ctx, keys, keep);

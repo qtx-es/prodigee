@@ -124,24 +124,35 @@ struct Channel {
     level: f64,
 }
 
+/// The filters and the equalizer: those that do something.
+fn bands(sr: f64, p: &[f64]) -> [Option<Biquad>; 6] {
+    let g = |i: P| p[i as usize];
+    let on = |i: P| p[i as usize] > 0.5;
+    let eq = on(P::eq_on);
+    let end = |bell: P, side: f64, at: P, boost: P| {
+        if on(bell) { Biquad::peak(g(at), 0.8, g(boost), sr) } else { Biquad::shelf(side, g(at), g(boost), sr) }
+    };
+    let used = |boost: P| eq && g(boost).abs() > 0.05;
+    [
+        on(P::hpf_on).then(|| Biquad::highpass(g(P::hpf), 0.707, sr)),
+        on(P::lpf_on).then(|| Biquad::lowpass(g(P::lpf), 0.707, sr)),
+        used(P::hf).then(|| end(P::hf_bell, -1.0, P::hf_freq, P::hf)),
+        used(P::hmf).then(|| Biquad::peak(g(P::hmf_freq), g(P::hmf_q), g(P::hmf), sr)),
+        used(P::lmf).then(|| Biquad::peak(g(P::lmf_freq), g(P::lmf_q), g(P::lmf), sr)),
+        used(P::lf).then(|| end(P::lf_bell, 1.0, P::lf_freq, P::lf)),
+    ]
+}
+
+/// What they do to each frequency, in dB. None if they do nothing.
+pub fn response(p: &[f64], freqs: &[f64]) -> Option<Vec<f64>> {
+    let sr = 48000.0;
+    let bands: Vec<Biquad> = bands(sr, p).into_iter().flatten().collect();
+    (!bands.is_empty()).then(|| freqs.iter().map(|f| to_db(bands.iter().map(|b| b.gain(*f, sr)).product())).collect())
+}
+
 impl Channel {
-    /// The filters and the equalizer.
     fn tone(&mut self, sr: f64, p: &[f64], x: &mut [[f64; BLOCK]; 2]) {
-        let g = |i: P| p[i as usize];
-        let on = |i: P| p[i as usize] > 0.5;
-        let eq = on(P::eq_on);
-        let end = |bell: P, side: f64, at: P, boost: P| {
-            if on(bell) { Biquad::peak(g(at), 0.8, g(boost), sr) } else { Biquad::shelf(side, g(at), g(boost), sr) }
-        };
-        let used = |boost: P| eq && g(boost).abs() > 0.05;
-        let bands = [
-            on(P::hpf_on).then(|| Biquad::highpass(g(P::hpf), 0.707, sr)),
-            on(P::lpf_on).then(|| Biquad::lowpass(g(P::lpf), 0.707, sr)),
-            used(P::hf).then(|| end(P::hf_bell, -1.0, P::hf_freq, P::hf)),
-            used(P::hmf).then(|| Biquad::peak(g(P::hmf_freq), g(P::hmf_q), g(P::hmf), sr)),
-            used(P::lmf).then(|| Biquad::peak(g(P::lmf_freq), g(P::lmf_q), g(P::lmf), sr)),
-            used(P::lf).then(|| end(P::lf_bell, 1.0, P::lf_freq, P::lf)),
-        ];
+        let bands = bands(sr, p);
         for (x, states) in x.iter_mut().zip(&mut self.filters) {
             for (band, state) in bands.iter().zip(states) {
                 match band {

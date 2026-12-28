@@ -254,7 +254,7 @@ impl Grids {
         let (area, below_all) = area.split_top_bottom_at_y(area.bottom() - VELOCITIES);
         let (line, area) = area.split_top_bottom_at_y(area.top() + if sings(module) { LYRICS } else { 0.0 });
         if sings(module) {
-            self.lyrics(ui, line, id, clip, notes, actions);
+            self.lyrics(ui, line, project, id, clip, notes, actions);
         }
         self.keys(ui, id, clip, notes, step, actions);
         let edit = |notes: Vec<Note>| with_notes(id, clip.clip, notes);
@@ -502,7 +502,8 @@ impl Grids {
         }
     }
     /// The words of the clip in a line. They go to their notes when it is left.
-    fn lyrics(&mut self, ui: &mut Ui, area: Rect, id: &str, clip: &Clip, notes: &[Note], actions: &mut Vec<Action>) {
+    #[allow(clippy::too_many_arguments)]
+    fn lyrics(&mut self, ui: &mut Ui, area: Rect, project: &Project, id: &str, clip: &Clip, notes: &[Note], actions: &mut Vec<Action>) {
         // it stays in view when the clip is longer than the window
         let area = area.intersect(ui.clip_rect().with_min_y(area.top()).with_max_y(area.bottom()));
         text(ui, area.left_center() + vec2(2.0, 0.0), Align2::LEFT_CENTER, "Words", 10.0, DIM);
@@ -512,6 +513,14 @@ impl Grids {
             Some((a, b, words)) if a == id && b == clip.clip => words,
             _ => now.clone(),
         };
+        // the last syllables would be lost without a word
+        let spare = if writing.trim().is_empty() { 0 } else { project.spare_syllables(id, clip.clip, &writing).unwrap_or(0) };
+        let field = field.with_max_x(field.right() - if spare == 0 { 0.0 } else { 190.0 });
+        if spare != 0 {
+            let many = |n: i32, what: &str| if n == 1 { format!("1 {what}") } else { format!("{n} {what}s") };
+            let says = if spare > 0 { format!("{} without a note", many(spare, "syllable")) } else { format!("{} without a word", many(-spare, "note")) };
+            ui.put(Rect::from_min_max(pos2(field.right() + 8.0, area.top()), area.max), Label::new(RichText::new(says).size(11.0).color(if spare > 0 { look::RED } else { DIM })));
+        }
         let r = ui.put(field, TextEdit::singleline(&mut writing).id(Id::unique(("words", id, clip.clip))).hint_text("What it sings: a syllable for each note. - holds the last one, ~ joins two words").font(FontId::proportional(12.0)));
         r.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, format!("{id} words")));
         if r.has_focus() {

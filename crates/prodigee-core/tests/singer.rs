@@ -83,6 +83,9 @@ fn words_go_to_their_notes_and_stay() {
     assert_eq!(said(&notes(&p)), "Co- ra- zón -");
     let text = serde_json::to_string(&p).unwrap();
     assert!(serde_json::from_str::<Project>(&text).unwrap() == p);
+    // the notes of a chord are one
+    assert_eq!([p.spare_syllables("s", 1, "Corazón -"), p.spare_syllables("s", 1, "Corazón de miel"), p.spare_syllables("s", 1, "Sol")], [Some(0), Some(1), Some(-3)]);
+    assert_eq!(p.spare_syllables("s", 9, "Sol"), None);
     // the same text again changes nothing, and one that is shorter leaves notes without words
     let sing = |text: &str| -> Vec<Op> { serde_json::from_value(json!([{"op": "sing", "id": "s", "clip": 1, "text": text}])).unwrap() };
     let before = p.clone();

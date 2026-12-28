@@ -113,6 +113,11 @@ impl Song {
         let ops: Vec<Op> = self.ops.into_iter().map(|op| serde_json::from_value(op).expect("tested")).collect();
         let mut project = Project::default();
         project.apply(&ops).expect("tested");
+        for op in &ops {
+            if let Op::Sing { id, clip, text } = op {
+                assert_eq!(project.spare_syllables(id, *clip, text), Some(0), "{text}");
+            }
+        }
         project.apply(&[Op::Move { id: OUT.into(), index: usize::MAX }]).expect("the output is always there");
         crate::library::fill(&project, &mut self.takes);
         (project, self.takes)

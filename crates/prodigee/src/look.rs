@@ -57,7 +57,7 @@ pub fn dress(ctx: &Context) {
         style.spacing.interact_size.y = 24.0;
         style.spacing.menu_margin = Margin::same(8);
         style.spacing.window_margin = Margin::same(14);
-        style.spacing.scroll = style::ScrollStyle { bar_width: 8.0, floating: true, ..style::ScrollStyle::floating() };
+        style.spacing.scroll = style::ScrollStyle { bar_width: 8.0, floating: true, floating_width: 4.0, dormant_handle_opacity: 0.35, ..style::ScrollStyle::floating() };
         style.interaction.tooltip_delay = 0.45;
         let v = &mut style.visuals;
         v.panel_fill = PANEL;
@@ -333,4 +333,40 @@ pub fn well(ui: &Ui, rect: Rect) {
 /// A small title over a group of things.
 pub fn caption(ui: &mut Ui, text: &str) -> Response {
     ui.label(RichText::new(text).font(strong(10.5)).color(FAINT))
+}
+
+/// A window over the rest, in the middle until it is moved.
+pub fn window<'a>(ctx: &Context, title: &'a str, open: &'a mut bool) -> Window<'a> {
+    Window::new(RichText::new(title).font(strong(14.0))).id(Id::unique(("window", title))).pivot(Align2::CENTER_CENTER).default_pos(ctx.content_rect().center()).open(open).collapsible(false).resizable(false)
+}
+
+/// What a window is for: only one in each.
+pub fn primary(ui: &mut Ui, name: &str, enabled: bool) -> Response {
+    let words = RichText::new(name).font(strong(13.0));
+    if !enabled {
+        return ui.add_enabled(false, Button::new(words).min_size(vec2(0.0, 32.0)));
+    }
+    ui.scope(|ui| {
+        ui.spacing_mut().button_padding.x = 16.0;
+        ui.add(Button::new(words.color(ink_on(LIT))).fill(LIT).min_size(vec2(0.0, 32.0)))
+    }).inner
+}
+
+/// One of a few, side by side in a well. Returns if it changed.
+pub fn segments<T: Copy + PartialEq>(ui: &mut Ui, chosen: &mut T, all: &[(&str, T)]) -> bool {
+    let before = *chosen;
+    Frame::new().fill(DEEP).corner_radius(7).inner_margin(2).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            for (name, value) in all {
+                ui.selectable_value(chosen, *value, *name);
+            }
+        });
+    });
+    *chosen != before
+}
+
+/// Words that explain, under what they explain.
+pub fn hint(ui: &mut Ui, text: impl Into<String>) -> Response {
+    ui.add(Label::new(RichText::new(text).size(11.5).color(DIM)).wrap())
 }

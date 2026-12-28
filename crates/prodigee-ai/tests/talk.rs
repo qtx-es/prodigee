@@ -205,3 +205,19 @@ fn a_long_conversation_goes_on() {
     let long: Vec<usize> = requests.iter().map(|r| r["messages"].as_array().unwrap().len()).collect();
     assert_eq!(long, [1, 3, 1]);
 }
+
+#[test]
+fn it_is_told_of_the_syllables_that_are_not_sung() {
+    let api = MockHttpClient::new();
+    let notes = json!([{"step": 0, "pitch": 62, "len": 4, "vel": 0.8}, {"step": 4, "pitch": 64, "len": 4, "vel": 0.8}]);
+    api.push_message_stream(call("t1", "edit_rack", json!({"summary": "A voice", "ops": [{"op": "add", "kind": "singer", "id": "s"}, {"op": "clip", "id": "s", "clip": 1, "start": 0, "len": 16, "notes": notes}, {"op": "sing", "id": "s", "clip": 1, "text": "corazón"}]})));
+    api.push_message_stream(BetaMessage::mock("Done."));
+    let client = api.client();
+    let assistant = Assistant::with_client(move || Ok(client.clone()), || {});
+    let mut document = Document::new(demo::project(), Default::default());
+    assistant.ask("sing", document.project());
+    let (_, errors) = serve(&assistant, &mut document);
+    assert!(errors.is_empty(), "{errors:?}");
+    let answer = result(&api.requests()[1].json()).to_string();
+    assert!(answer.contains("last 1 syllables") && answer.contains("not sung"), "{answer}");
+}

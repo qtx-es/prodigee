@@ -10,6 +10,7 @@ use crate::widgets::*;
 use eframe::egui::*;
 use prodigee_core::catalog::{Param, Scale};
 use prodigee_core::live::Controller;
+use prodigee_core::modules::channel;
 use prodigee_core::ops::{Op, Value};
 use prodigee_core::project::{Module, OUT, Project};
 use std::collections::{BTreeMap, HashSet};
@@ -19,8 +20,15 @@ const MASTER: f32 = 118.0;
 const KNOB: f32 = 44.0;
 const SWITCH: f32 = 20.0;
 const HEAD: f32 = 15.0;
-/// From the pan down: always in view.
-const FOOT: f32 = 262.0;
+/// From the curve of the tone down: always in view. The fader is what gives.
+const FOOT: std::ops::RangeInclusive<f32> = 204.0..=360.0;
+/// In a window with room, before the sections above take more.
+const EASY: f32 = 300.0;
+const CURVE: f32 = 34.0;
+/// The equalizer with small knobs, all of it.
+const TONE: usize = 3;
+const TONE_ROW: f32 = 26.0;
+const TONE_TALL: f32 = HEAD + TONE_ROW + 17.0 + 4.0 * TONE_ROW + 3.0;
 
 #[derive(Default)]
 pub struct Desk {
@@ -86,6 +94,13 @@ fn cells(params: &[Param], wide: f32) -> (Vec<Rect>, f32) {
 }
 
 fn control(ui: &mut Ui, rect: Rect, module: &Module, p: &Param, now: Now, cap: Color32, actions: &mut Vec<Action>) {
+    control_as(ui, rect, module, p, now, cap, knob, actions);
+}
+
+type Turned = fn(&mut Ui, Rect, Id, &str, &Param, f32, Color32) -> Option<f32>;
+
+#[allow(clippy::too_many_arguments)]
+fn control_as(ui: &mut Ui, rect: Rect, module: &Module, p: &Param, now: Now, cap: Color32, knob: Turned, actions: &mut Vec<Action>) {
     let id = Id::unique(("desk", &module.id, p.key));
     let name = format!("{} {}", module.id, p.key);
     let value = hand::shown(ui, id, module, p, now);
@@ -106,6 +121,111 @@ fn control(ui: &mut Ui, rect: Rect, module: &Module, p: &Param, now: Now, cap: C
         new
     };
     hand::menu(ui, id, rect, module, p, now, new, actions);
+}
+
+/// All the tone of a channel in little room: the filters, and a row for each band.
+fn tone(ui: &mut Ui, left: Pos2, module: &Module, now: Now, actions: &mut Vec<Action>) {
+    let more = &mut Vec::new();
+    let wide = WIDE - 3.0;
+    let spec = module.spec();
+    let row = |y: f32, tall: f32| Rect::from_min_size(left + vec2(1.0, y), vec2(wide, tall));
+    let head = row(0.0, HEAD - 1.0);
+    ui.painter().rect_filled(head, 3.0, shade(color("Filters"), 0.62));
+    text(ui, head.center(), Align2::CENTER_CENTER, "FILTERS", 9.5, INK);
+    ui.painter().rect_filled(row(HEAD, TONE_TALL - HEAD - 3.0), 0.0, Color32::from_rgb(35, 36, 40));
+    let mut put = |ui: &mut Ui, rect: Rect, key: &str, cap: Color32| {
+        if let Some(p) = spec.param(key) {
+            control_as(ui, rect, module, p, now, cap, bare_knob, actions);
+        }
+    };
+    for (i, (on, freq)) in [("hpf_on", "hpf"), ("lpf_on", "lpf")].into_iter().enumerate() {
+        let (turn, name) = Rect::from_min_size(row(HEAD, 0.0).min + vec2(i as f32 * wide / 2.0, 0.0), vec2(wide / 2.0, TONE_ROW)).split_left_right_at_x(left.x + 1.0 + i as f32 * wide / 2.0 + 23.0);
+        put(ui, turn, freq, color("Filters"));
+        put(ui, name.shrink2(vec2(0.5, 5.0)), on, CAP);
+    }
+    let each = (wide - 26.0) / 3.0;
+    let top = row(HEAD + TONE_ROW, 17.0);
+    put(ui, top.with_max_x(top.left() + 25.0).shrink(1.0), "eq_on", CAP);
+    for (i, name) in ["Gain", "Freq", "Q"].into_iter().enumerate() {
+        text(ui, pos2(top.left() + 26.0 + (i as f32 + 0.5) * each, top.center().y), Align2::CENTER_CENTER, name, 9.5, DIM);
+    }
+    for (n, (group, keys, bell)) in [
+        ("HF", ["hf", "hf_freq", ""], "hf_bell"),
+        ("HMF", ["hmf", "hmf_freq", "hmf_q"], ""),
+        ("LMF", ["lmf", "lmf_freq", "lmf_q"], ""),
+        ("LF", ["lf", "lf_freq", ""], "lf_bell"),
+    ].into_iter().enumerate() {
+        let line = row(HEAD + TONE_ROW + 17.0 + n as f32 * TONE_ROW, TONE_ROW);
+        for (i, key) in keys.into_iter().enumerate() {
+            put(ui, Rect::from_min_size(line.min + vec2(26.0 + i as f32 * each, 0.0), vec2(each, TONE_ROW)), key, color(group));
+        }
+        let name = line.with_max_x(line.left() + 25.0).shrink2(vec2(1.0, 2.0));
+        ui.painter().rect_filled(name, 3.0, shade(color(group), 0.62));
+        let Some(p) = spec.param(bell) else {
+            text(ui, name.center(), Align2::CENTER_CENTER, group, 9.5, INK);
+            continue;
+        };
+        // its shape is drawn: a click changes it
+        let bell = shape(ui, name, module, p, now, more);
+        text(ui, name.center_top() + vec2(0.0, 2.0), Align2::CENTER_TOP, group, 9.5, INK);
+        let (x, y) = (name.center().x, name.bottom() - 4.0);
+        let points: &[[f32; 2]] = if bell { &[[-8.0, 0.0], [-3.5, -0.6], [0.0, -5.0], [3.5, -0.6], [8.0, 0.0]] } else if group == "HF" { &[[-8.0, 0.0], [-2.0, 0.0], [2.0, -5.0], [8.0, -5.0]] } else { &[[-8.0, -5.0], [-2.0, -5.0], [2.0, 0.0], [8.0, 0.0]] };
+        ui.painter().add(Shape::line(points.iter().map(|p| pos2(x + p[0], y + p[1])).collect(), Stroke::new(1.3, INK)));
+    }
+    actions.append(more);
+    if spec.param("eq_on").is_some_and(|p| module.get(p) < 0.5) {
+        ui.painter().rect_filled(row(HEAD + TONE_ROW + 17.0, 4.0 * TONE_ROW), 0.0, Color32::from_rgba_unmultiplied(35, 36, 40, 150));
+    }
+}
+
+/// A click changes a shelf for a bell. Returns if it is a bell.
+fn shape(ui: &mut Ui, rect: Rect, module: &Module, p: &Param, now: Now, actions: &mut Vec<Action>) -> bool {
+    let id = Id::unique(("desk", &module.id, p.key));
+    let bell = hand::shown(ui, id, module, p, now) > 0.5;
+    let name = if bell { "bell" } else { "shelf" };
+    let r = ui.interact(rect, id, Sense::click());
+    r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{} {}: {name}", module.id, p.key)));
+    let new = r.clicked().then_some(if bell { 0.0 } else { 1.0 });
+    actions.extend(new.map(|v| Action::Edit(format!("Shape of {}", module.id), vec![Op::set(&module.id, p.key, v)])));
+    if r.hovered() {
+        ui.painter().rect_stroke(rect, 3.0, Stroke::new(1.0, LIT), StrokeKind::Inside);
+    }
+    r.on_hover_text(format!("A {name}. Click to change it"));
+    hand::menu(ui, id, rect, module, p, now, new, actions);
+    bell
+}
+
+/// What the filters and the equalizer of a channel do, from 20 Hz to 20 kHz and
+/// 18 dB up and down.
+fn curve(ui: &mut Ui, rect: Rect, module: &Module, now: Now) -> Response {
+    let r = ui.interact(rect, Id::unique(("desk curve", &module.id)), Sense::click());
+    r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{} tone", module.id)));
+    ui.painter().rect(rect, 4.0, look::DEEP, Stroke::new(1.0, if r.hovered() { LIT } else { look::EDGE }), StrokeKind::Inside);
+    let area = rect.shrink(2.0);
+    let y = |db: f64| area.center().y - (db / 18.0).clamp(-1.0, 1.0) as f32 * area.height() / 2.0;
+    ui.painter().hline(area.x_range(), y(0.0), Stroke::new(1.0, look::EDGE));
+    for hertz in [100f32, 1000.0, 10000.0] {
+        ui.painter().vline(area.left() + (hertz / 20.0).log10() / 3.0 * area.width(), area.y_range(), Stroke::new(1.0, Color32::from_white_alpha(10)));
+    }
+    let values: Vec<f64> = module.spec().params.iter().map(|p| if p.group.ends_with('F') || p.group == "EQ" || p.group == "Filters" { hand::shown(ui, Id::unique(("desk", &module.id, p.key)), module, p, now) } else { p.default } as f64).collect();
+    const POINTS: usize = 46;
+    let freqs: [f64; POINTS] = std::array::from_fn(|i| 20.0 * 1000f64.powf(i as f64 / (POINTS - 1) as f64));
+    if let Some(gains) = channel::response(&values, &freqs) {
+        let points: Vec<Pos2> = gains.iter().enumerate().map(|(i, db)| pos2(area.left() + i as f32 / (POINTS - 1) as f32 * area.width(), y(*db))).collect();
+        // what is taken away and what is added, from the middle
+        let mut mesh = Mesh::default();
+        for p in &points {
+            mesh.colored_vertex(*p, LIT.gamma_multiply(0.28));
+            mesh.colored_vertex(pos2(p.x, y(0.0)), LIT.gamma_multiply(0.05));
+        }
+        for i in 0..POINTS as u32 - 1 {
+            mesh.add_triangle(2 * i, 2 * i + 1, 2 * i + 2);
+            mesh.add_triangle(2 * i + 1, 2 * i + 2, 2 * i + 3);
+        }
+        ui.painter().add(Shape::mesh(mesh));
+        ui.painter().add(Shape::line(points, Stroke::new(1.5, LIT)));
+    }
+    r
 }
 
 impl Desk {
@@ -130,30 +250,69 @@ impl Desk {
         });
         Panel::right("master").exact_size(MASTER + 12.0).resizable(false).frame(Frame::new().fill(look::PANEL).inner_margin(4)).show(ui, |ui| {
             let area = ui.available_rect_before_wrap();
-            self.strips(ui, area, &[master], MASTER, project, controller, &mut actions);
+            let foot = self.foot_of(area.height(), &channels, project);
+            self.strips(ui, area, foot, &[master], MASTER, project, controller, &mut actions);
         });
         if channels.is_empty() {
             ui.centered_and_justified(|ui| ui.label(RichText::new("The mixer has no channels yet. An instrument brings its own: Add, at the top").color(DIM)));
             return actions;
         }
+        // a bar with its own place, always in view when there are more strips than room
+        ui.spacing_mut().scroll = style::ScrollStyle { bar_width: 10.0, bar_inner_margin: 3.0, bar_outer_margin: 2.0, foreground_color: false, dormant_background_opacity: 0.4, dormant_handle_opacity: 0.45, active_handle_opacity: 0.6, ..style::ScrollStyle::solid() };
         ScrollArea::horizontal().auto_shrink(false).show(ui, |ui| {
-            let tall = ui.available_height() - 4.0;
+            let tall = ui.available_height();
             let (area, _) = ui.allocate_exact_size(vec2(channels.len() as f32 * WIDE, tall), Sense::hover());
-            self.strips(ui, area, &channels, WIDE, project, controller, &mut actions);
+            let foot = self.foot_of(tall, &channels, project);
+            self.strips(ui, area, foot, &channels, WIDE, project, controller, &mut actions);
+            // the wheel goes along the desk, unless there are sections to go through
+            let whole = if self.page == TONE { TONE_TALL } else { self.tall(&self.sections(channels[0], project), WIDE) } <= tall - foot;
+            let view = ui.clip_rect();
+            let along = if whole { view } else { view.with_min_y(view.bottom() - foot) };
+            if ui.rect_contains_pointer(along) {
+                let down = ui.input_mut(|i| std::mem::take(&mut i.smooth_scroll_delta.y));
+                if down != 0.0 {
+                    ui.scroll_with_delta_animation(vec2(down, 0.0), style::ScrollAnimation::none());
+                }
+            }
         });
         actions
     }
 
+    /// The sections that are seen of a strip.
+    fn sections(&self, module: &Module, project: &Project) -> Vec<&'static [Param]> {
+        let page = PAGES[self.page].1;
+        let mut sections = groups(module, room::format(project) > 0);
+        sections.retain(|g| page.is_empty() || page.contains(&g[0].group));
+        sections
+    }
+
+    fn tall(&self, sections: &[&[Param]], wide: f32) -> f32 {
+        sections.iter().map(|g| HEAD + if self.folded.contains(g[0].group) { 0.0 } else { cells(g, wide).1 + 3.0 }).sum()
+    }
+
+    /// The faders are as long as what is over them lets them be.
+    fn foot_of(&self, tall: f32, channels: &[&Module], project: &Project) -> f32 {
+        let Some(first) = channels.first() else { return EASY.min(tall) };
+        let above = if self.page == TONE { TONE_TALL } else { self.tall(&self.sections(first, project), WIDE) };
+        let left = tall - above - 2.0;
+        if left >= *FOOT.start() { left.min(*FOOT.end()) } else { (tall * 0.55).clamp(*FOOT.start(), EASY) }
+    }
+
     #[allow(clippy::too_many_arguments)]
-    fn strips(&mut self, ui: &mut Ui, area: Rect, modules: &[&Module], wide: f32, project: &Project, controller: &Controller, actions: &mut Vec<Action>) {
-        let (above, below) = area.split_top_bottom_at_y((area.bottom() - FOOT).max(area.top()));
+    fn strips(&mut self, ui: &mut Ui, area: Rect, foot: f32, modules: &[&Module], wide: f32, project: &Project, controller: &Controller, actions: &mut Vec<Action>) {
+        let (above, below) = area.split_top_bottom_at_y((area.bottom() - foot).max(area.top()));
         ui.scope_builder(UiBuilder::new().max_rect(above).id_salt(("strips", wide as u32)), |ui| {
             ui.set_clip_rect(above.intersect(ui.clip_rect()));
             ScrollArea::vertical().auto_shrink(false).scroll_bar_visibility(scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
-                let page = PAGES[self.page].1;
-                let mut sections = groups(modules[0], room::format(project) > 0);
-                sections.retain(|g| page.is_empty() || page.contains(&g[0].group));
-                let tall: f32 = sections.iter().map(|g| HEAD + if self.folded.contains(g[0].group) { 0.0 } else { cells(g, wide).1 + 3.0 }).sum();
+                if self.page == TONE && modules[0].id != OUT {
+                    let (space, _) = ui.allocate_exact_size(vec2(area.width(), TONE_TALL), Sense::hover());
+                    for (n, module) in modules.iter().enumerate() {
+                        tone(ui, space.min + vec2(n as f32 * wide, 0.0), module, Now::new(project, controller), actions);
+                    }
+                    return;
+                }
+                let sections = self.sections(modules[0], project);
+                let tall = self.tall(&sections, wide);
                 let (space, _) = ui.allocate_exact_size(vec2(area.width(), tall), Sense::hover());
                 for (n, module) in modules.iter().enumerate() {
                     let left = space.left() + n as f32 * wide;
@@ -204,6 +363,12 @@ impl Desk {
         let half = rect.width() / 2.0;
         let mut y = rect.top() + 4.0;
         if !master {
+            let r = curve(ui, Rect::from_min_size(pos2(rect.left() + 3.0, y), vec2(rect.width() - 6.0, CURVE)), module, Now::new(project, controller));
+            let r = r.on_hover_text(if self.page == TONE { "Its tone. Click to see the rest of the strip" } else { "Its tone. Click to change it" });
+            if r.clicked() {
+                self.page = if self.page == TONE { 0 } else { TONE };
+            }
+            y += CURVE + 3.0;
             for (keys, tall) in [(["width", "pan"], KNOB), (["mute", "solo"], SWITCH)] {
                 for (i, key) in keys.into_iter().enumerate() {
                     if let Some(p) = spec.param(key) {

@@ -3,6 +3,7 @@
 //! day, until they are erased here.
 
 use crate::audio::{Booth, Choice};
+use crate::look;
 use crate::widgets::*;
 use eframe::egui::*;
 use prodigee_core::lyrics::Tongue;
@@ -39,6 +40,8 @@ pub struct Studio {
     ready: [bool; 2],
     sure: bool,
 }
+
+const WIDE: f32 = 600.0;
 
 /// A sentence does not last more than this, in seconds.
 const MOST: f64 = 20.0;
@@ -230,103 +233,121 @@ impl Studio {
         self.look(ctx, choice);
         let mut open = true;
         let mut wanted = None;
-        Window::new("Your own voice").default_pos(ctx.content_rect().center_top() + vec2(-270.0, 90.0)).open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
-            ui.set_width(540.0);
+        look::window(ctx, "Your own voice", &mut open).show(ctx, |ui| {
+            ui.set_width(WIDE);
             ui.spacing_mut().item_spacing.y = 8.0;
-            ui.label(RichText::new("Read each sentence as you speak, without hurry, in a quiet room and at a hand from the microphone. Nothing leaves this computer").color(DIM).size(11.0));
             let busy = self.rolling.is_some() || self.making.is_some();
             ui.horizontal(|ui| {
                 ui.add_enabled_ui(!busy, |ui| {
-                    for (english, name) in [(false, "Español"), (true, "English")] {
-                        if ui.selectable_label(self.english == english, name).clicked() && self.english != english {
-                            self.english = english;
-                            self.at = self.next(english as usize, 0);
-                            self.sure = false;
-                        }
+                    if look::segments(ui, &mut self.english, &[("Español", false), ("English", true)]) {
+                        self.at = self.next(self.english as usize, 0);
+                        self.sure = false;
                     }
                 });
-                let (r, _) = ui.allocate_exact_size(vec2(180.0, 8.0), Sense::hover());
-                meter(ui, r, if self.booth.is_some() { self.level } else { 0.0 });
+                look::hint(ui, "Read as you speak, without hurry, in a quiet room and at a hand from the microphone. Nothing leaves this computer");
             });
             let k = self.english as usize;
             let lines = own::lines(tongue(k));
+            let read = self.reads[k].get(self.at).and_then(|r| r.as_ref()).map(|r| r.verdict);
+            let rolling = self.rolling.is_some();
+            let edge = if rolling { look::RED } else { look::EDGE };
+            Frame::new().fill(look::DEEP).stroke(Stroke::new(1.0, edge)).corner_radius(10).inner_margin(20).show(ui, |ui| {
+                ui.set_width(WIDE - 42.0);
+                ui.horizontal(|ui| {
+                    look::caption(ui, &format!("SENTENCE {} OF {}", self.at + 1, lines.len()));
+                    let (says, color) = match read {
+                        _ if rolling => ("reading", look::RED),
+                        Some(None) => ("listening to it…", LIT),
+                        Some(Some(Ok(()))) => ("read", look::GREEN),
+                        Some(Some(Err(_))) => ("again, please", look::RED),
+                        None => ("", DIM),
+                    };
+                    ui.label(RichText::new(says).size(11.0).color(color));
+                });
+                ui.add_space(4.0);
+                // the same height for all of them, so that nothing jumps
+                ui.allocate_ui(vec2(ui.available_width(), 84.0), |ui| {
+                    ui.set_min_height(84.0);
+                    ui.label(RichText::new(lines[self.at]).size(23.0).line_height(Some(31.0)).color(if rolling { LIT } else { Color32::WHITE }));
+                });
+                let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 6.0), Sense::hover());
+                meter(ui, r, if self.booth.is_some() { self.level } else { 0.0 });
+            });
+            ui.horizontal(|ui| {
+                ui.add_enabled_ui(self.making.is_none(), |ui| {
+                    let name = if rolling { "Stop (space)" } else { "Record (space)" };
+                    let (fill, ink) = if rolling { (look::RED, Color32::WHITE) } else { (Color32::from_rgb(116, 40, 34), Color32::WHITE) };
+                    if ui.add(Button::new(RichText::new(name).font(look::strong(13.0)).color(ink)).min_size(vec2(150.0, 34.0)).fill(fill)).clicked() {
+                        self.press();
+                    }
+                });
+                ui.add_enabled_ui(!busy, |ui| {
+                    if ui.add_enabled(self.at > 0, Button::new("Before").min_size(vec2(0.0, 34.0))).clicked() {
+                        self.at -= 1;
+                    }
+                    if ui.add_enabled(self.at + 1 < lines.len(), Button::new("After").min_size(vec2(0.0, 34.0))).clicked() {
+                        self.at += 1;
+                    }
+                });
+                let told = match (&self.says, read) {
+                    (Some(says), _) => says.clone(),
+                    _ if rolling => "Press again when the sentence is over".into(),
+                    (_, Some(Some(Err(e)))) => e.into(),
+                    (_, Some(Some(Ok(())))) => "Record it again if you want".into(),
+                    _ => String::new(),
+                };
+                ui.add(Label::new(RichText::new(told).color(LIT)).wrap());
+            });
+            ui.add_space(4.0);
             // one mark for each: read, wrong, or not yet
-            let (r, response) = ui.allocate_exact_size(vec2(540.0, 14.0), Sense::click());
+            let good = self.good(k);
+            let (r, response) = ui.allocate_exact_size(vec2(WIDE, 16.0), Sense::click());
             let wide = r.width() / lines.len() as f32;
             for i in 0..lines.len() {
-                let cell = Rect::from_min_size(r.min + vec2(i as f32 * wide, 0.0), vec2(wide - 2.0, 14.0));
+                let cell = Rect::from_min_size(r.min + vec2(i as f32 * wide, 0.0), vec2(wide - 1.5, 16.0));
                 let color = match self.reads[k].get(i).and_then(|r| r.as_ref()).map(|r| r.verdict) {
-                    Some(Some(Ok(()))) => Color32::from_rgb(92, 160, 96),
-                    Some(Some(Err(_))) => Color32::from_rgb(190, 74, 60),
-                    Some(None) => Color32::from_rgb(130, 130, 90),
-                    None => Color32::from_rgb(52, 53, 58),
+                    Some(Some(Ok(()))) => look::mix(look::GREEN, look::DEEP, 0.3),
+                    Some(Some(Err(_))) => look::mix(look::RED, look::DEEP, 0.2),
+                    Some(None) => look::mix(LIT, look::DEEP, 0.4),
+                    None => look::HOT,
                 };
                 ui.painter().rect_filled(cell, 2.0, color);
                 if i == self.at {
-                    ui.painter().rect_stroke(cell, 2.0, Stroke::new(1.5, LIT), StrokeKind::Outside);
+                    ui.painter().rect_stroke(cell.expand(1.0), 2.0, Stroke::new(1.5, Color32::WHITE), StrokeKind::Outside);
                 }
             }
             if let Some(p) = response.interact_pointer_pos().filter(|_| response.clicked() && !busy) {
                 self.at = (((p.x - r.left()) / wide) as usize).min(lines.len() - 1);
             }
-            Frame::new().fill(PIT).corner_radius(6).inner_margin(16).show(ui, |ui| {
-                ui.set_width(508.0);
-                ui.set_min_height(58.0);
-                ui.label(RichText::new(lines[self.at]).size(21.0).color(if self.rolling.is_some() { LIT } else { INK }));
-            });
-            let read = self.reads[k].get(self.at).and_then(|r| r.as_ref());
-            let told = match (&self.says, read.map(|r| r.verdict)) {
-                (Some(says), _) => says.clone(),
-                _ if self.rolling.is_some() => "Reading. Press again when the sentence is over".into(),
-                (_, Some(Some(Err(e)))) => e.into(),
-                (_, Some(Some(Ok(())))) => "This one is read. Record it again if you want".into(),
-                _ => format!("Sentence {} of {}", self.at + 1, lines.len()),
-            };
-            ui.label(RichText::new(told).color(LIT).size(12.0));
-            ui.horizontal(|ui| {
-                ui.add_enabled_ui(self.making.is_none(), |ui| {
-                    let name = if self.rolling.is_some() { "Stop (space)" } else { "Record (space)" };
-                    if ui.add(Button::new(name).min_size(vec2(130.0, 26.0)).fill(if self.rolling.is_some() { Color32::from_rgb(170, 40, 40) } else { Color32::from_rgb(90, 34, 34) })).clicked() {
-                        self.press();
-                    }
-                });
-                ui.add_enabled_ui(!busy, |ui| {
-                    if ui.button("Before").clicked() {
-                        self.at = self.at.saturating_sub(1);
-                    }
-                    if ui.button("After").clicked() {
-                        self.at = (self.at + 1).min(lines.len() - 1);
-                    }
-                });
-            });
+            response.on_hover_text("Each mark is a sentence: click to go to it");
+            look::hint(ui, if good < own::FEW { format!("{good} read. With {} there is a voice, with {} it is much better", own::FEW, own::ENOUGH) } else if good < own::ENOUGH { format!("{good} read: enough for a voice. With {} it is better", own::ENOUGH) } else { format!("{good} read: it has nearly all of the sounds") });
             ui.separator();
-            let good = self.good(k);
-            ui.label(RichText::new(if good < own::FEW { format!("{good} read. With {} there is a voice, with {} it is much better", own::FEW, own::ENOUGH) } else if good < own::ENOUGH { format!("{good} read: enough for a voice. With {} it is better", own::ENOUGH) } else { format!("{good} read: it has nearly all of the sounds") }).size(12.0));
             ui.horizontal(|ui| {
                 if self.making.is_some() {
-                    ui.add(ProgressBar::new(f32::from_bits(self.done.load(Relaxed))).desired_width(300.0));
+                    ui.add(ProgressBar::new(f32::from_bits(self.done.load(Relaxed))).desired_width(WIDE - 120.0).fill(LIT));
+                    ui.label(RichText::new("Making it…").color(DIM));
                     return;
                 }
-                if ui.add_enabled(good >= own::FEW && !busy && self.checking.is_empty(), Button::new("Make the voice")).clicked() {
+                if look::primary(ui, "Make the voice", good >= own::FEW && !busy && self.checking.is_empty()).clicked() {
                     self.make();
                 }
-                if self.ready[k] && ui.button("Add a Singer with it").clicked() {
+                if self.ready[k] && ui.add(Button::new("Add a Singer with it").min_size(vec2(0.0, 32.0))).clicked() {
                     wanted = Some(voice::NAMES[voice::FILES.len() + k]);
                 }
                 let some = self.reads[k].iter().any(|r| r.is_some()) || voice::voice((voice::FILES.len() + k) as f64).is_some();
-                ui.add_enabled_ui(some && !busy, |ui| {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.add_enabled_ui(some && !busy, |ui| {
                     if self.sure {
-                        if ui.button("Yes, erase what I read and the voice").clicked() {
-                            self.sure = false;
-                            self.erase();
-                        }
                         if ui.button("No").clicked() {
                             self.sure = false;
+                        }
+                        if ui.button(RichText::new("Yes, erase what I read and the voice").color(look::RED)).clicked() {
+                            self.sure = false;
+                            self.erase();
                         }
                     } else if ui.button("Erase…").clicked() {
                         self.sure = true;
                     }
-                });
+                }));
             });
         });
         if !open {

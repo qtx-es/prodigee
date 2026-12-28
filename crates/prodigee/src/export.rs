@@ -1,6 +1,7 @@
 //! What is written out: which part, in which kind of file and how loud.
 
 use crate::app::whole;
+use crate::look;
 use crate::widgets::*;
 use eframe::egui::*;
 use prodigee_core::analysis::{self, measure};
@@ -16,14 +17,6 @@ pub enum Kind {
     Flac(bool),
 }
 
-const KINDS: [(&str, Kind); 5] = [
-    ("WAV 24 bits", Kind::Wav(wav::Format::Bits24)),
-    ("WAV 16 bits", Kind::Wav(wav::Format::Bits16)),
-    ("WAV 32 bits float", Kind::Wav(wav::Format::Float)),
-    ("FLAC 24 bits", Kind::Flac(true)),
-    ("FLAC 16 bits", Kind::Flac(false)),
-];
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Level {
     /// As it comes out of the desk.
@@ -37,12 +30,12 @@ pub enum Level {
 /// Peaks are left under this when it is turned up, in dB.
 const TOP: f64 = -1.0;
 
-const LEVELS: [(&str, Level); 5] = [
-    ("As it is", Level::Same),
-    ("Its peak at -1 dB", Level::Peak(TOP)),
-    ("-14 LUFS, streaming", Level::Loud(-14.0)),
-    ("-16 LUFS, podcasts", Level::Loud(-16.0)),
-    ("-23 LUFS, television", Level::Loud(-23.0)),
+const LEVELS: [(&str, Level, &str); 5] = [
+    ("As it is", Level::Same, "As it comes out of the desk"),
+    ("Peak −1 dB", Level::Peak(TOP), "As loud as it can be without touching how it sounds"),
+    ("−14 LUFS", Level::Loud(-14.0), "What the music services play at"),
+    ("−16 LUFS", Level::Loud(-16.0), "For podcasts"),
+    ("−23 LUFS", Level::Loud(-23.0), "For television"),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -58,13 +51,25 @@ pub struct Choices {
 
 impl Default for Choices {
     fn default() -> Self {
-        Choices { part: None, kind: KINDS[0].1, sr: 48000, level: Level::Same, tail: 2.5 }
+        Choices { part: None, kind: Kind::Wav(wav::Format::Bits24), sr: 48000, level: Level::Same, tail: 2.5 }
     }
 }
 
 impl Choices {
     pub fn ending(&self) -> &'static str {
         if matches!(self.kind, Kind::Flac(_)) { "flac" } else { "wav" }
+    }
+
+    /// How much room it takes, more or less.
+    fn size(&self, seconds: f64, files: usize) -> String {
+        let (bytes, packed) = match self.kind {
+            Kind::Wav(wav::Format::Bits16) => (2.0, 1.0),
+            Kind::Wav(wav::Format::Bits24) => (3.0, 1.0),
+            Kind::Wav(wav::Format::Float) => (4.0, 1.0),
+            Kind::Flac(deep) => (if deep { 3.0 } else { 2.0 }, 0.6),
+        };
+        let mega = (seconds + self.tail as f64 * files as f64) * self.sr as f64 * 2.0 * bytes * packed / 1e6;
+        if mega < 1000.0 { format!("about {:.0} MB", mega.max(1.0)) } else { format!("about {:.1} GB", mega / 1000.0) }
     }
 
     fn write(&self, [l, r]: &[Vec<f64>; 2], path: &Path) -> Result<(), String> {
@@ -138,61 +143,91 @@ impl Exporter {
     /// Returns what to export, and if it is each channel, when it is asked for.
     pub fn show(&mut self, ctx: &Context, project: &Project, busy: bool) -> Option<(Choices, bool)> {
         let (mut open, mut asked) = (self.open, None);
-        Window::new("Export").default_pos(ctx.content_rect().center_top() + vec2(-190.0, 80.0)).open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
-            ui.spacing_mut().item_spacing.y = 8.0;
-            Grid::new("export").num_columns(2).spacing(vec2(16.0, 8.0)).show(ui, |ui| {
-                ui.label("What");
-                ui.horizontal(|ui| {
-                    ui.selectable_value(&mut self.stems, false, "The mix");
-                    ui.selectable_value(&mut self.stems, true, "Each channel").on_hover_text("Each one in its file, to mix them in another place");
+        look::window(ctx, "Export", &mut open).show(ctx, |ui| {
+            ui.set_width(470.0);
+            let part = project.looping;
+            let clock = project.time();
+            let long = |from: f32, to: f32| (clock.seconds(to as f64) - clock.seconds(from as f64)).max(0.0);
+            let end = project.end();
+            let clocked = |s: f64| format!("{}:{:02}", s as u64 / 60, s as u64 % 60);
+            let row = |ui: &mut Ui, name: &str, add: &mut dyn FnMut(&mut Ui)| {
+                ui.horizontal_top(|ui| {
+                    let (r, _) = ui.allocate_exact_size(vec2(64.0, 28.0), Sense::hover());
+                    text(ui, r.left_center(), Align2::LEFT_CENTER, name, 12.0, DIM);
+                    ui.vertical(add);
                 });
-                ui.end_row();
-                ui.label("From");
+                ui.add_space(6.0);
+            };
+            row(ui, "What", &mut |ui| {
+                look::segments(ui, &mut self.stems, &[("The mix", false), ("Each channel", true)]);
+                if self.stems {
+                    look::hint(ui, "A file for each channel of the desk, to mix them in another place");
+                }
+            });
+            row(ui, "Part", &mut |ui| {
+                let (whole, looped) = (format!("The whole song  {}", clocked(long(0.0, end))), format!("The loop  {}", clocked(long(part.start, part.end))));
+                look::segments(ui, &mut self.looped, &[(whole.as_str(), false), (looped.as_str(), true)]);
+            });
+            row(ui, "File", &mut |ui| {
                 ui.horizontal(|ui| {
-                    ui.selectable_value(&mut self.looped, false, "The whole song");
-                    ui.selectable_value(&mut self.looped, true, "The loop").on_hover_text("What is between the two marks of the ruler");
-                });
-                ui.end_row();
-                ui.label("File");
-                let name = KINDS.iter().find(|k| k.1 == self.how.kind).map_or("", |k| k.0);
-                ComboBox::from_id_salt("export kind").width(190.0).selected_text(name).show_ui(ui, |ui| {
-                    for (name, kind) in KINDS {
-                        ui.selectable_value(&mut self.how.kind, kind, name);
+                    let mut packed = matches!(self.how.kind, Kind::Flac(_));
+                    if look::segments(ui, &mut packed, &[("WAV", false), ("FLAC", true)]) {
+                        self.how.kind = match self.how.kind {
+                            Kind::Wav(format) => Kind::Flac(format != wav::Format::Bits16),
+                            Kind::Flac(deep) => Kind::Wav(if deep { wav::Format::Bits24 } else { wav::Format::Bits16 }),
+                        };
                     }
+                    let kinds: &[(&str, Kind)] = if packed { &[("16 bits", Kind::Flac(false)), ("24 bits", Kind::Flac(true))] } else { &[("16 bits", Kind::Wav(wav::Format::Bits16)), ("24 bits", Kind::Wav(wav::Format::Bits24)), ("32 float", Kind::Wav(wav::Format::Float))] };
+                    look::segments(ui, &mut self.how.kind, kinds);
                 });
-                ui.end_row();
-                ui.label("Rate");
+                look::hint(ui, match self.how.kind {
+                    Kind::Flac(_) => "The same sound as a WAV, in some half of the space",
+                    Kind::Wav(wav::Format::Float) => "To go on in another program: it cannot clip",
+                    Kind::Wav(wav::Format::Bits16) => "What a CD has",
+                    _ => "What the studios and the shops of music ask for",
+                });
+            });
+            row(ui, "Rate", &mut |ui| {
                 ui.horizontal(|ui| {
-                    for sr in [44100, 48000, 88200, 96000] {
-                        ui.selectable_value(&mut self.how.sr, sr, format!("{}", sr as f32 / 1000.0));
-                    }
+                    look::segments(ui, &mut self.how.sr, &[("44.1", 44100), ("48", 48000), ("88.2", 88200), ("96", 96000)]);
                     ui.label(RichText::new("kHz").color(DIM));
                 });
-                ui.end_row();
-                ui.label("Level");
-                let name = LEVELS.iter().find(|l| l.1 == self.how.level).map_or("", |l| l.0);
-                ui.add_enabled_ui(!self.stems, |ui| {
-                    ComboBox::from_id_salt("export level").width(190.0).selected_text(if self.stems { "As it is" } else { name }).show_ui(ui, |ui| {
-                        for (name, level) in LEVELS {
-                            ui.selectable_value(&mut self.how.level, level, name);
-                        }
-                    });
+            });
+            row(ui, "Level", &mut |ui| {
+                if self.stems {
+                    look::hint(ui, "Each channel is as loud as in the desk");
+                    return;
+                }
+                look::segments(ui, &mut self.how.level, &LEVELS.map(|(name, level, _)| (name, level)));
+                look::hint(ui, LEVELS.iter().find(|l| l.1 == self.how.level).map_or("", |l| l.2));
+            });
+            row(ui, "Echoes", &mut |ui| {
+                ui.horizontal(|ui| {
+                    called(ui.add(DragValue::new(&mut self.how.tail).range(0.0..=30.0).speed(0.05).fixed_decimals(1).suffix(" s")), "Seconds after the end");
+                    look::hint(ui, "more after the end. With 0, a loop has no gap");
                 });
-                ui.end_row();
-                ui.label("Echoes");
-                called(ui.add(DragValue::new(&mut self.how.tail).range(0.0..=30.0).speed(0.05).fixed_decimals(1).suffix(" s")), "Seconds after the end").on_hover_text("Seconds more after the end. Without them a loop goes around without a gap");
-                ui.end_row();
             });
             // some of the recorded instruments are free, but ask for it
             let credits = prodigee_core::library::credits(project);
-            if self.open && !credits.is_empty() {
-                ui.add(Label::new(RichText::new(format!("If you publish it, say: with samples of {}", credits.join(" and "))).color(DIM).size(11.0)).wrap());
+            if !credits.is_empty() {
+                Frame::new().fill(look::GLOW.gamma_multiply(0.5)).corner_radius(6).inner_margin(10).show(ui, |ui| {
+                    ui.set_width(450.0);
+                    look::hint(ui, format!("If you publish it, say: with samples of {}", credits.join(" and ")));
+                });
             }
-            let part = project.looping;
-            let empty = project.end() <= 0.0;
-            if ui.add_enabled(!busy && !empty, Button::new(if busy { "Exporting…" } else if self.stems { "Choose the folder…" } else { "Choose the file…" })).clicked() {
-                asked = Some((Choices { part: self.looped.then_some((part.start, part.end)), ..self.how }, self.stems));
-            }
+            ui.separator();
+            ui.horizontal(|ui| {
+                let (from, to) = if self.looped { (part.start, part.end) } else { (0.0, end) };
+                let files = if self.stems { project.modules.iter().filter(|m| m.kind == "channel").count() } else { 1 };
+                let name = if busy { "Exporting…" } else if self.stems { "Choose the folder…" } else { "Choose the file…" };
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if look::primary(ui, name, !busy && to > from && files > 0).clicked() {
+                        asked = Some((Choices { part: self.looped.then_some((part.start, part.end)), ..self.how }, self.stems));
+                    }
+                    let says = if to <= from { "The song is empty".into() } else { format!("{}, {}", if files == 1 { "1 file".into() } else { format!("{files} files") }, self.how.size(long(from, to) * files as f64, files)) };
+                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| ui.label(RichText::new(says).color(DIM)));
+                });
+            });
         });
         self.open = open && asked.is_none();
         asked

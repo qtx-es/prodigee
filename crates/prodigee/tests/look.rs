@@ -95,4 +95,17 @@ fn others() {
     h.run_steps(3);
     h.get_by_label("Keys of the commands…").click();
     shot(&mut h, "look_keys");
+    let mut h = open(demo::project(), 1440.0, 900.0);
+    for (menu, item, name) in [("File", "Export…", "look_export"), ("Audio", "Your own voice…", "look_voice")] {
+        h.get_by_label(menu).click();
+        h.run_steps(3);
+        h.get_by_label(item).click();
+        shot(&mut h, name);
+        h.key_press(Key::Escape);
+    }
+    let mut h = open(velvet(), 1366.0, 768.0);
+    h.key_press(Key::F5);
+    h.run_steps(3);
+    h.get_by_label("bass_ch tone").click();
+    shot(&mut h, "look_desk_low");
 }
