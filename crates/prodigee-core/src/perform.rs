@@ -73,7 +73,7 @@ impl Project {
         let bars = self.bars();
         for p in played {
             let Some(module) = project.module(id) else { break };
-            let note = |step| Note { step, pitch: p.pitch, len: p.len, vel: p.vel };
+            let note = |step| Note { step, pitch: p.pitch, len: p.len, vel: p.vel, word: Default::default() };
             let write = |clip: &Clip, start, len, cycle| {
                 let Content::Notes(old) = &clip.content else { return None };
                 let step = ((p.start - clip.start) % clip.cycle.unwrap_or(f32::INFINITY)).max(0.0);
@@ -160,14 +160,14 @@ impl Project {
                 let time = start + e.at as f64 * per_sample;
                 while let Some(i) = down.iter().position(|d| d.0.pitch == e.pitch) {
                     let (on, since) = down.remove(i);
-                    notes.push(Note { step: since as f32, pitch: on.pitch, len: (time - since) as f32, vel: on.vel as f32 });
+                    notes.push(Note { step: since as f32, pitch: on.pitch, len: (time - since) as f32, vel: on.vel as f32, word: Default::default() });
                 }
                 if e.vel > 0.0 {
                     down.push((*e, time));
                 }
             }
         }
-        notes.extend(down.into_iter().map(|(on, since)| Note { step: since as f32, pitch: on.pitch, len: (end - since) as f32, vel: on.vel as f32 }));
+        notes.extend(down.into_iter().map(|(on, since)| Note { step: since as f32, pitch: on.pitch, len: (end - since) as f32, vel: on.vel as f32, word: Default::default() }));
         // the swing of the song will be added again
         for n in &mut notes {
             let late = module.groove.swing.unwrap_or(self.swing) * 0.5;

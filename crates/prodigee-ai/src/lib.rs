@@ -463,6 +463,10 @@ fn track(out: &mut String, clips: &[Clip], lanes: &BTreeMap<String, Vec<Point>>)
                 for n in notes {
                     let _ = write!(out, " {}:{}:{}:{}", n.step, n.pitch, n.len, n.vel);
                 }
+                let said = prodigee_core::project::said(notes);
+                if !said.is_empty() {
+                    let _ = write!(out, ", sings {said:?}");
+                }
             }
             Content::Audio(s) => {
                 let _ = write!(out, ", recorded sound {}", s.take);

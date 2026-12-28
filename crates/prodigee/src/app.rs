@@ -341,6 +341,9 @@ impl App {
         self.path = path;
         let lacks = library::lacks(self.document.project(), self.document.takes());
         self.notice = (lacks > 0).then(|| format!("{lacks} recordings of this song are of the library of instruments, which is not in this computer: they are silent"));
+        if self.document.project().modules.iter().any(|m| m.kind == "singer" && prodigee_core::voice::voice(m.params.get("voice").copied().unwrap_or(0.0) as f64).is_none()) {
+            self.notice = Some("The voices of the Singer are in the folder library/voices, which is not in this computer: it is silent".into());
+        }
     }
 
     /// To choose a file. In the tests there is nobody to answer.
@@ -1527,46 +1530,68 @@ impl App {
             let stay = containers::menu::MenuConfig::new().close_behavior(PopupCloseBehavior::CloseOnClickOutside);
             containers::menu::MenuButton::new("Add").config(stay).ui(ui, |ui| {
                 let effect = |s: &&Spec| s.track == Track::None && s.inputs.iter().any(|p| p.key == "in") && s.outputs.iter().any(|p| p.key == "out");
+                let plays = |s: &Spec| s.track != Track::None && !effect(&s) && !s.player();
                 let button = |ui: &mut Ui, spec: &Spec| ui.button(spec.title).on_hover_text(spec.about).clicked();
-                ui.menu_button("Recorded instruments", |ui| {
-                    if let Some(sound) = crate::rack::library_menu(ui, None, |_| true) {
-                        self.library(ui.ctx(), None, sound);
-                        ui.close();
-                    }
-                }).response.on_hover_text("Pianos, guitars, basses, drums and all of an orchestra, recorded from the real ones");
-                ui.menu_button("Plugins", |ui| self.plugins_menu(ui)).response.on_hover_text("Those of this computer: CLAP, VST3, VST2, LV2 and LADSPA");
-                ui.separator();
-                for spec in CATALOG.iter().copied().filter(|s| s.kind != "output" && !effect(s) && !s.player()) {
-                    if button(ui, spec) {
-                        self.add(spec.kind);
-                        ui.close();
-                    }
-                }
-                ui.separator();
-                let before = self.sequencer.track(self.document.project()).map_or("an instrument", |m| &m.id);
-                ui.label(RichText::new(format!("Before {before}")).color(DIM).size(11.0));
-                for spec in CATALOG.iter().copied().filter(|s| s.player()) {
-                    if button(ui, spec) {
-                        self.add(spec.kind);
-                        ui.close();
-                    }
-                }
-                ui.separator();
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("Effects to").color(DIM).size(11.0));
-                    let track = self.sequencer.chosen.as_deref().unwrap_or("no track");
-                    for (name, master) in [(track, false), ("the master", true)] {
-                        if ui.selectable_label(self.to_master == master, name).on_hover_text("Choose a track by its name in the sequencer").clicked() {
-                            self.to_master = master;
+                // side by side: in one list they were taller than most screens
+                let high = ui.ctx().content_rect().height() - 60.0;
+                ScrollArea::vertical().max_height(high).min_scrolled_height(high).show(ui, |ui| {
+                    ui.horizontal_top(|ui| {
+                        ui.vertical(|ui| {
+                            ui.set_width(180.0);
+                        ui.menu_button("Recorded instruments", |ui| {
+                            if let Some(sound) = crate::rack::library_menu(ui, None, |_| true) {
+                                self.library(ui.ctx(), None, sound);
+                                ui.close();
+                            }
+                        }).response.on_hover_text("Pianos, guitars, basses, drums and all of an orchestra, recorded from the real ones");
+                        ui.menu_button("Plugins", |ui| self.plugins_menu(ui)).response.on_hover_text("Those of this computer: CLAP, VST3, VST2, LV2 and LADSPA");
+                        ui.separator();
+                        for spec in CATALOG.iter().copied().filter(|s| plays(s)) {
+                            if button(ui, spec) {
+                                self.add(spec.kind);
+                                ui.close();
+                            }
                         }
-                    }
+                        });
+                        ui.vertical(|ui| {
+                            ui.set_width(130.0);
+                        let before = self.sequencer.track(self.document.project()).map_or("an instrument", |m| &m.id);
+                        ui.label(RichText::new(format!("Before {before}")).color(DIM).size(11.0));
+                        for spec in CATALOG.iter().copied().filter(|s| s.player()) {
+                            if button(ui, spec) {
+                                self.add(spec.kind);
+                                ui.close();
+                            }
+                        }
+                            ui.separator();
+                            ui.label(RichText::new("Others").color(DIM).size(11.0));
+                            for spec in CATALOG.iter().copied().filter(|s| s.kind != "output" && !effect(s) && !s.player() && !plays(s)) {
+                                if button(ui, spec) {
+                                    self.add(spec.kind);
+                                    ui.close();
+                                }
+                            }
+                        });
+                        ui.vertical(|ui| {
+                            ui.set_width(190.0);
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("Effects to").color(DIM).size(11.0));
+                            let track = self.sequencer.chosen.as_deref().unwrap_or("no track");
+                            for (name, master) in [(track, false), ("the master", true)] {
+                                if ui.selectable_label(self.to_master == master, name).on_hover_text("Choose a track by its name in the sequencer").clicked() {
+                                    self.to_master = master;
+                                }
+                            }
+                        });
+                        for spec in CATALOG.iter().copied().filter(effect) {
+                            if button(ui, spec) {
+                                self.add(spec.kind);
+                                ui.close();
+                            }
+                        }
+                        });
+                    });
                 });
-                for spec in CATALOG.iter().copied().filter(effect) {
-                    if button(ui, spec) {
-                        self.add(spec.kind);
-                        ui.close();
-                    }
-                }
             });
             let menu = ui.menu_button("Audio", |ui| self.audio_menu(ui));
             if menu.response.clicked() {

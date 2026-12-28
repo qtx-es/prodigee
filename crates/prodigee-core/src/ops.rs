@@ -1,6 +1,7 @@
 //! The only way to change a project. The person, through the panel, and the AI,
 //! through its tool, use the same operations.
 
+use crate::lyrics::{Tongue, Word};
 use crate::catalog::{self, Scale, Track};
 use crate::project::*;
 use serde::{Deserialize, Serialize};
@@ -32,6 +33,10 @@ pub enum Op {
     Zones { id: String, zones: Vec<Zone> },
     /// A sound of the library of recorded instruments, with its knobs.
     Library { id: String, sound: String },
+    /// The words of a clip, a syllable for each note in the order in which they
+    /// start. What is left over is not sung, and the notes that are left over
+    /// say nothing.
+    Sing { id: String, clip: u32, text: String },
     Connect { from: PortRef, to: PortRef },
     Disconnect { to: PortRef },
     /// Creates the clip, or changes what is given of one that exists.
@@ -328,6 +333,28 @@ impl Project {
             Op::Library { id, sound } => {
                 let at = self.position(id)?;
                 crate::library::put(&mut self.modules[at], sound)
+            }
+            Op::Sing { id, clip, text } => {
+                let at = self.position(id)?;
+                let module = &mut self.modules[at];
+                let voice = module.params.get("voice").copied().unwrap_or(0.0);
+                let tongue = if module.kind == "singer" && voice > 1.5 { Tongue::English } else { Tongue::Spanish };
+                let have: Vec<_> = module.clips.iter().map(|c| c.clip.to_string()).collect();
+                let Some(Content::Notes(notes)) = module.clips.iter_mut().find(|c| c.clip == *clip).map(|c| &mut c.content) else {
+                    return Err(format!("`{id}` has no clip {clip} with notes (it has: {})", have.join(", ")));
+                };
+                let mut words = crate::lyrics::syllables(text, tongue).into_iter();
+                let mut order: Vec<usize> = (0..notes.len()).collect();
+                order.sort_by(|a, b| notes[*a].step.total_cmp(&notes[*b].step));
+                let (mut last, mut word) = (f32::NEG_INFINITY, Word::default());
+                for i in order {
+                    // those of a chord say the same
+                    if notes[i].step - last > 0.01 {
+                        (last, word) = (notes[i].step, words.next().unwrap_or_default());
+                    }
+                    notes[i].word = word;
+                }
+                Ok(())
             }
             Op::Connect { from, to } => self.connect(from.clone(), to.clone()),
             Op::Disconnect { to } => {

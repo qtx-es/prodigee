@@ -25,7 +25,7 @@ pub const SONGS: &[DemoSong] = &[
     DemoSong { name: "Neon weather", about: "Electronic, 126 bpm: big saws, a voice in pieces, a vocoder, and everything that breathes with the kick", make: neon::song },
     DemoSong { name: "Seven lanterns", about: "Acoustic and orchestral, in seven: felt piano, flute, strings of a network, choirs, an organ and big drums, in 7.1.4", make: lanterns::song },
     DemoSong { name: "A place at the table", about: "One tune from hand to hand with the recorded instruments: a piano, a café, a square, an orchestra, a band, and all of them at once", make: table::song },
-    DemoSong { name: "Velvet engine", about: "Low guitars that weigh and float, and the synthesizers of a night drive: from a whisper under water to a wall of everything", make: velvet::song },
+    DemoSong { name: "Velvet engine", about: "Low guitars that weigh and float, and the synthesizers of a night drive: from a whisper under water to a wall of everything, with somebody who sings it in Spanish", make: velvet::song },
 ];
 
 /// Step, key, length and velocity.
@@ -76,6 +76,11 @@ impl Song {
         let notes: Vec<_> = notes.iter().filter(|n| n.0 < if cycle > 0.0 { cycle } else { len }).map(|&(step, pitch, len, vel)| json!({"step": step, "pitch": pitch, "len": len, "vel": vel})).collect();
         self.ops.push(json!({"op": "clip", "id": id, "clip": *clip, "start": start, "len": len, "cycle": cycle, "notes": notes}));
         self.ops.push(json!({"op": "mark", "id": id, "clip": *clip, "name": name}));
+    }
+
+    /// The last clip of a singer says this.
+    fn says(&mut self, id: &str, text: &str) {
+        self.ops.push(json!({"op": "sing", "id": id, "clip": self.clips[id], "text": text}));
     }
 
     fn sound(&mut self, id: &str, name: &str, start: f32, len: f32, take: &str, gain: f32) {

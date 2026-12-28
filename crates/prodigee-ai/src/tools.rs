@@ -141,6 +141,7 @@ fn schema() -> Value {
                     "looping": {"enum": ["off", "forward", "ping_pong", "held"]}, "loop_start": {"type": "number"}, "loop_end": {"type": "number"},
                     "reverse": {"type": "boolean"}, "turn": {"type": "integer"}, "choke": {"type": "integer"}, "slices": {"type": "array", "items": {"type": "number"}}
                 }, "required": ["take"], "additionalProperties": false}}})),
+                op("sing", &["id", "clip", "text"], json!({"id": id, "clip": {"type": "integer"}, "text": {"type": "string", "description": "The words of a clip of a `singer`, as they are written: they are cut in syllables, one for each note in order. `-` alone holds the syllable before in one more note, `~` joins two words in one, as in `que~es`"}})),
                 op("library", &["id", "sound"], json!({"id": id, "sound": {"type": "string", "description": "One of the library of recorded instruments, by its name: all its samples and its knobs, for a `sampler`. Its kits go in `pads` and `beat_drum` too, and `prism`, `elastic` and others that play one sample take one of its notes. `set` goes after it"}})),
                 op("route", &["id"], json!({"id": id, "to": {"type": "string", "description": "The channel that this channel goes to, as a group; without it, the master"}})),
                 op("link", &["id", "param", "to", "key", "low", "high"], json!({

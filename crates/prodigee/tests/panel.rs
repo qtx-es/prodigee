@@ -1083,7 +1083,7 @@ fn a_kit_has_a_row_for_each_piece() {
         let mut p = Project::default();
         p.apply(&p.ops_to_add(kind)).unwrap();
         let id = p.modules.iter().find(|m| m.kind == kind).unwrap().id.clone();
-        let notes = prodigee_core::modules::kit(kind).unwrap().iter().enumerate().map(|(i, k)| prodigee_core::project::Note { step: i as f32, pitch: k.1, len: 1.0, vel: 0.8 }).collect();
+        let notes = prodigee_core::modules::kit(kind).unwrap().iter().enumerate().map(|(i, k)| prodigee_core::project::Note { step: i as f32, pitch: k.1, len: 1.0, vel: 0.8, word: Default::default() }).collect();
         p.apply(&[Op::Clip { id: id.clone(), clip: 1, start: Some(0.0), len: Some(16.0), cycle: None, notes: Some(notes), audio: None }]).unwrap();
         let mut h = open(p, MockHttpClient::new());
         let at = rect(&h, &format!("{id} clip 1")).left_center() + vec2(10.0, 0.0);
@@ -2316,8 +2316,8 @@ fn recorded_instruments_from_the_panel() {
         }
         h.get_by_label_contains("Recorded instruments").click();
         h.run_steps(3);
-        // a button of the bar has the same name
-        h.query_all_by_label_contains(group).filter(|n| n.rect().top() > 35.0).last().unwrap().click();
+        // a button of the bar has the same name, and so do some instruments
+        h.query_all_by_label_contains(group).filter(|n| n.rect().top() > 35.0 && n.rect().left() > 200.0).last().unwrap().click();
         h.run_steps(3);
         shot(&mut h, &format!("library_{sound}"));
         h.get_by_label(title).click();
@@ -2329,4 +2329,41 @@ fn recorded_instruments_from_the_panel() {
     assert!(prodigee_core::library::of(p.module("x").unwrap()).unwrap().kit);
     h.run_steps(3);
     shot(&mut h, "library");
+}
+
+/// The words of a singer are written in a line over its notes.
+#[test]
+fn words_are_written_over_the_notes() {
+    let mut project = Project::default();
+    let notes: Vec<_> = [62, 64, 65, 67, 65, 64].iter().enumerate().map(|(i, p)| json!({"step": i * 4, "pitch": p, "len": 4, "vel": 0.8})).collect();
+    project.apply(&serde_json::from_value::<Vec<Op>>(json!([{"op": "add", "kind": "singer", "id": "s"}, {"op": "clip", "id": "s", "clip": 1, "start": 0, "len": 32, "notes": notes}])).unwrap()).unwrap();
+    let mut h = open(project, MockHttpClient::new());
+    h.run_steps(3);
+    let at = h.get_by_label("s clip 1").rect().center();
+    double_click(&mut h, at);
+    h.run_steps(3);
+    h.get_by_label("s words").focus();
+    h.run_steps(2);
+    h.get_by_label("s words").type_text("corazón de miel -");
+    h.run_steps(2);
+    h.key_press(Key::Enter);
+    h.run_steps(4);
+    let said = |h: &Harness<App>| match &h.state().project().module("s").unwrap().clips[0].content { Content::Notes(n) => prodigee_core::project::said(n), _ => unreachable!() };
+    assert_eq!(said(&h), "co- ra- zón de miel -");
+    shot(&mut h, "words");
+}
+
+/// All that can be added is in view in a screen of a common size.
+#[test]
+fn the_menu_to_add_fits() {
+    let mut h = open(Project::default(), MockHttpClient::new());
+    h.set_size(vec2(1440.0, 900.0));
+    h.run_steps(3);
+    h.get_by_label("Add").click();
+    h.run_steps(4);
+    shot(&mut h, "addmenu");
+    for name in ["Analog Synth", "Singer", "MIDI Out", "Arpeggiator", "Step Sequencer", "Mix Channel", "Stereo"] {
+        let r = h.query_all_by_label(name).last().unwrap().rect();
+        assert!(r.top() > 0.0 && r.bottom() < 900.0 && r.right() < 1440.0, "{name}: {r:?}");
+    }
 }

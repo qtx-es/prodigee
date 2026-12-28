@@ -245,7 +245,7 @@ pub(crate) const GIVEN: usize = 1024;
 /// Keeps one, if there is room. 0 as `vel` is its end.
 pub(crate) fn give(given: &mut Vec<NoteEvent>, at: i64, pitch: i64, vel: f64) {
     if given.len() < GIVEN.min(given.capacity()) && (0..128).contains(&pitch) {
-        given.push(NoteEvent { at: at.clamp(0, prodigee_core::engine::BLOCK as i64 - 1) as usize, pitch: pitch as u8, vel: if vel.is_finite() { vel.clamp(0.0, 1.0) } else { 0.0 } });
+        given.push(NoteEvent { at: at.clamp(0, prodigee_core::engine::BLOCK as i64 - 1) as usize, pitch: pitch as u8, vel: if vel.is_finite() { vel.clamp(0.0, 1.0) } else { 0.0 }, ..Default::default() });
     }
 }
 

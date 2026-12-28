@@ -4,6 +4,7 @@
 //! thread; when it arrives, the modules that were already sounding move into it
 //! with their voices and echoes. Nothing here allocates while it plays.
 
+use crate::lyrics::Sung;
 use crate::catalog::{Param, SignalKind, Spec, Track};
 use crate::crew::{Crew, Needs};
 use crate::dsp::{Delay, pole};
@@ -24,13 +25,15 @@ pub const BLOCK: usize = 64;
 pub const MAX_EVENTS: usize = 256;
 const MAX_HELD: usize = 64;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct NoteEvent {
     /// Sample of the block at which it happens.
     pub at: usize,
     pub pitch: u8,
     /// 0 is the end of the note.
     pub vel: f64,
+    /// What it says, for what sings.
+    pub word: Sung,
 }
 
 /// What an output gives in a block. A CV goes in `l`.
@@ -54,7 +57,8 @@ pub struct Span {
 }
 
 pub enum Sound {
-    Notes(Vec<Note>),
+    /// And what each one says, if somebody wrote it.
+    Notes(Vec<Note>, Vec<Sung>),
     /// The fades, in seconds.
     Audio { take: Option<Arc<Take>>, offset: f64, gain: f64, fades: (f64, f64) },
 }
@@ -366,7 +370,7 @@ impl Rest {
             // its response can start with seconds of nothing
             "space" => 8.0,
             "amp" | "tape" | "heat" | "reverb" | "vocoder" | "unison" | "sweeper" | "quartet" | "limiter" | "saturator" | "drive" | "filter" | "modulation" | "multiband" | "deesser" | "comp" | "gate" | "transient" | "channel" | "equalizer" | "eq" | "stereo" => 3.0,
-            "synth" | "twin" | "modular" | "graintable" | "bassline" | "layers" | "operators" | "object" | "electric" | "organ" | "elastic" | "piano" | "mallets" | "world" | "choir" | "sampler" | "pads" | "prism" | "drums" | "drums_808" | "beat_drum" => 2.0,
+            "synth" | "twin" | "modular" | "graintable" | "bassline" | "layers" | "operators" | "object" | "electric" | "organ" | "elastic" | "piano" | "mallets" | "world" | "choir" | "sampler" | "pads" | "prism" | "drums" | "drums_808" | "beat_drum" | "singer" => 2.0,
             _ => 0.0,
         };
         let knob = match spec.kind {
@@ -474,8 +478,12 @@ struct Node {
 
 impl Node {
     fn note(&mut self, at: usize, pitch: u8, vel: f64) {
+        self.sing(at, pitch, vel, Sung::default());
+    }
+
+    fn sing(&mut self, at: usize, pitch: u8, vel: f64, word: Sung) {
         if self.notes.len() < if vel > 0.0 { MAX_EVENTS } else { 2 * MAX_EVENTS } {
-            self.notes.push(NoteEvent { at, pitch, vel });
+            self.notes.push(NoteEvent { at, pitch, vel, word });
         }
     }
 
@@ -525,7 +533,7 @@ impl Node {
             }
             let clips = std::mem::take(&mut self.clips);
             for clip in clips.iter().filter(|c| c.start - EARLY < span.to && c.start + c.len + EARLY > span.from) {
-                let Sound::Notes(notes) = &clip.sound else { continue };
+                let Sound::Notes(notes, words) = &clip.sound else { continue };
                 for (which, note) in notes.iter().enumerate() {
                     let first = clip.start + note.step as f64 + groove.late as f64;
                     let (turn, turns) = match clip.cycle {
@@ -565,7 +573,7 @@ impl Node {
                             self.note(at, note.pitch, 0.0);
                         }
                         if self.held.len() < MAX_HELD {
-                            self.note(at, note.pitch, vel);
+                            self.sing(at, note.pitch, vel, words.get(which).copied().unwrap_or_default());
                             self.held.push(Held { pitch: note.pitch, until: (time + note.len as f64).min(clip.start + clip.len + groove.late.max(0.0) as f64).max(time + 0.01) });
                         }
                     }
@@ -602,7 +610,7 @@ impl Node {
     /// is no longer there.
     fn hush(&mut self) {
         if std::mem::take(&mut self.hush) {
-            self.notes.extend((0..128u8).filter(|p| self.down[*p as usize]).map(|pitch| NoteEvent { at: 0, pitch, vel: 0.0 }));
+            self.notes.extend((0..128u8).filter(|p| self.down[*p as usize]).map(|pitch| NoteEvent { at: 0, pitch, ..Default::default() }));
         }
     }
 }
@@ -614,6 +622,21 @@ struct Tied {
     to: (usize, usize, &'static Param),
     low: f64,
     high: f64,
+}
+
+/// What is said in the notes of a clip, if anything is.
+fn words(notes: &[Note]) -> Vec<Sung> {
+    if notes.iter().all(|n| n.word.is_empty()) {
+        return Vec::new();
+    }
+    let mut order: Vec<usize> = (0..notes.len()).collect();
+    order.sort_by(|a, b| notes[*a].step.total_cmp(&notes[*b].step));
+    let said: Vec<_> = order.iter().enumerate().map(|(k, i)| (notes[*i].word, k == 0 || { let before = notes[order[k - 1]]; before.step + before.len < notes[*i].step - 0.3 })).collect();
+    let mut all = vec![Sung::default(); notes.len()];
+    for (i, sung) in order.into_iter().zip(crate::lyrics::read(&said)) {
+        all[i] = sung;
+    }
+    all
 }
 
 pub struct Plan {
@@ -671,7 +694,7 @@ impl Plan {
                     len: c.len as f64,
                     cycle: c.cycle.map(f64::from),
                     sound: match &c.content {
-                        Content::Notes(notes) => Sound::Notes(notes.clone()),
+                        Content::Notes(notes) => Sound::Notes(notes.clone(), words(notes)),
                         Content::Audio(s) => Sound::Audio { take: takes.get(&s.take).map(|t| Take::at_rate(t, sr as f32)), offset: s.offset as f64, gain: crate::dsp::db(s.gain as f64), fades: (s.fade_in as f64, s.fade_out as f64) },
                     },
                 };

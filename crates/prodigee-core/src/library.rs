@@ -64,6 +64,11 @@ fn folders() -> Vec<PathBuf> {
     all
 }
 
+/// One of its files, from the first folder that has it.
+pub fn file(name: &str) -> Option<Vec<u8>> {
+    folders().into_iter().find_map(|folder| std::fs::read(folder.join(name)).ok())
+}
+
 /// Empty if it is not in this computer.
 pub fn library() -> &'static Library {
     static LIBRARY: OnceLock<Library> = OnceLock::new();
@@ -296,6 +301,16 @@ pub fn credits(project: &Project) -> Vec<String> {
                     all.push(line);
                 }
             }
+        }
+    }
+    for m in project.modules.iter().filter(|m| m.kind == "singer") {
+        let line = if m.params.get("voice").copied().unwrap_or(0.0) < 1.5 {
+            "the Sharvard Corpus by V. Aubanel, M. L. García Lecumberri and M. Cooke (CC BY 4.0)"
+        } else {
+            "the VCTK Corpus by J. Yamagishi, C. Veaux and K. MacDonald (CC BY 4.0)"
+        };
+        if !all.iter().any(|a| a == line) {
+            all.push(line.into());
         }
     }
     all

@@ -7,7 +7,7 @@ use eframe::egui::*;
 use prodigee_core::modules::kit_of;
 use prodigee_core::ops::Op;
 use prodigee_core::arrange::Touch;
-use prodigee_core::project::{Clip, Module, Note, Project};
+use prodigee_core::project::{Clip, Module, Note, Project, said};
 use std::collections::HashMap;
 
 const ROWS: u8 = 24;
@@ -18,6 +18,12 @@ const NAMES: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A",
 const GRIDS: [(&str, f32); 7] = [("1/4", 4.0), ("1/8", 2.0), ("1/8T", 4.0 / 3.0), ("1/16", 1.0), ("1/16T", 2.0 / 3.0), ("1/32", 0.5), ("Free", 0.0)];
 /// Where the velocities are.
 const VELOCITIES: f32 = 40.0;
+/// And the words, for what sings.
+const LYRICS: f32 = 26.0;
+
+fn sings(module: &Module) -> bool {
+    module.kind == "singer"
+}
 
 /// A note being drawn.
 struct Pencil {
@@ -42,6 +48,8 @@ pub struct Grids {
     /// What the mouse has: how the clip was and those that were chosen.
     held: Option<Held>,
     copied: Vec<Note>,
+    /// The words that are being written: of which track and clip.
+    words: Option<(String, u32, String)>,
 }
 
 struct Held {
@@ -68,7 +76,7 @@ fn places(notes: &[Note], chosen: &[Note]) -> Vec<usize> {
 /// What it needs: the rest is scrolled.
 pub fn min_size(module: &Module, clip: &Clip) -> Vec2 {
     let rows = kit_of(module).map_or(ROWS as f32 * 5.5, |pads| pads.len() as f32 * if pads.len() > 8 { 12.0 } else { 16.0 });
-    vec2(56.0 + clip.inside() * 7.0, 22.0 + rows + VELOCITIES)
+    vec2(56.0 + clip.inside() * 7.0, 22.0 + rows + VELOCITIES + if sings(module) { LYRICS } else { 0.0 })
 }
 
 /// The operation that changes only what it says.
@@ -241,6 +249,10 @@ impl Grids {
         let drums = pads.is_some();
         let (bar, area) = area.split_top_bottom_at_y(area.top() + 22.0);
         let (area, below_all) = area.split_top_bottom_at_y(area.bottom() - VELOCITIES);
+        let (line, area) = area.split_top_bottom_at_y(area.top() + if sings(module) { LYRICS } else { 0.0 });
+        if sings(module) {
+            self.lyrics(ui, line, id, clip, notes, actions);
+        }
         self.keys(ui, id, clip, notes, step, actions);
         let edit = |notes: Vec<Note>| with_notes(id, clip.clip, notes);
 
@@ -347,6 +359,11 @@ impl Grids {
                 Some(i) => {
                     let rect = place(n, i);
                     ui.painter().rect_filled(rect, 2.0, shade(LIT, 0.35 + 0.65 * n.vel));
+                    if sings(module) && !n.word.is_empty() {
+                        // the rows can be too thin to write inside
+                        let (at, align, ink) = if high >= 13.0 { (rect.left_center() + vec2(3.0, 0.0), Align2::LEFT_CENTER, if n.vel > 0.35 { PIT } else { INK }) } else { (rect.left_top() + vec2(2.0, 0.0), Align2::LEFT_BOTTOM, INK) };
+                        ui.painter().with_clip_rect(field).text(at, align, n.word.as_str(), FontId::proportional(11.0), ink);
+                    }
                     if self.chosen.contains(n) {
                         ui.painter().rect_stroke(rect, 2.0, Stroke::new(1.5, INK), StrokeKind::Inside);
                     }
@@ -445,7 +462,7 @@ impl Grids {
                 self.pencil = Some(Pencil { module: id.clone(), clip: clip.clip, index, old: true, moved: false });
             } else {
                 let mut new = notes.to_vec();
-                let note = Note { step: if grid > 0.0 { (time / grid).floor() * grid } else { time }, pitch: rows[i].0, len: if grid > 0.0 { grid } else { 1.0 }, vel: 0.8 };
+                let note = Note { step: if grid > 0.0 { (time / grid).floor() * grid } else { time }, pitch: rows[i].0, len: if grid > 0.0 { grid } else { 1.0 }, vel: 0.8, word: Default::default() };
                 // where it will be once they are in order
                 let index = new.iter().filter(|n| (n.step, n.pitch) < (note.step, note.pitch)).count();
                 new.insert(index, note);
@@ -481,6 +498,26 @@ impl Grids {
             actions.push(Action::Edit(format!("Velocity in {id}"), vec![edit(new)]));
         }
     }
+    /// The words of the clip in a line. They go to their notes when it is left.
+    fn lyrics(&mut self, ui: &mut Ui, area: Rect, id: &str, clip: &Clip, notes: &[Note], actions: &mut Vec<Action>) {
+        // it stays in view when the clip is longer than the window
+        let area = area.intersect(ui.clip_rect().with_min_y(area.top()).with_max_y(area.bottom()));
+        text(ui, area.left_center() + vec2(2.0, 0.0), Align2::LEFT_CENTER, "Words", 10.0, DIM);
+        let field = Rect::from_min_max(pos2(area.left() + 56.0, area.top() + 2.0), pos2(area.right() - 4.0, area.bottom() - 3.0));
+        let now = said(notes);
+        let mut writing = match self.words.take() {
+            Some((a, b, words)) if a == id && b == clip.clip => words,
+            _ => now.clone(),
+        };
+        let r = ui.put(field, TextEdit::singleline(&mut writing).id(Id::unique(("words", id, clip.clip))).hint_text("What it sings: a syllable for each note. - holds the last one, ~ joins two words").font(FontId::proportional(12.0)));
+        r.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, format!("{id} words")));
+        if r.has_focus() {
+            self.words = Some((id.into(), clip.clip, writing));
+        } else if r.lost_focus() && writing != now && !ui.input(|i| i.key_pressed(Key::Escape)) {
+            actions.push(Action::Edit(format!("Words of {id}"), vec![Op::Sing { id: id.into(), clip: clip.clip, text: writing }]));
+        }
+    }
+
     /// A bar for each note, to draw how hard they are played.
     #[allow(clippy::too_many_arguments)]
     fn velocities(&mut self, ui: &mut Ui, area: Rect, id: &str, clip: &Clip, notes: &[Note], wide: f32, actions: &mut Vec<Action>) {

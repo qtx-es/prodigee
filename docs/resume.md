@@ -12,6 +12,7 @@ All that was asked for is done, tested and in `main`. There is nothing half made
 
 | What | Where |
 |---|---|
+| A singer with words, in Spanish of Spain and in English of the United States: four voices, the line of words over the notes, and the operation `sing` | `modules/singer.rs`, `voice.rs`, `lyrics.rs`, `library/voices/`, `tools/voices/` |
 | A demo song of low guitars and night synthesizers. Making it showed that Saturator, Drive and Heat gave a blow when they were born: now they start at rest, and a test sends silence through every effect and preset | `songs/velvet.rs`, `silence_goes_through_as_silence` |
 | A library of 76 recorded instruments, the operation that puts them in a module, a better reader of samples, and a demo song with all of them | `library/`, `library.rs`, `tools/library/`, `songs/table.rs` |
 | Two drum machines modelled on real ones, an analog one made of circuits and a digital one made of 8-bit chips. The digital one also plays the recordings that are dropped on it | `modules/drums_*.rs`, `modules/beat_drum.rs` |
@@ -39,13 +40,21 @@ All that was asked for is done, tested and in `main`. There is nothing half made
 - In the analog one, the kick and the metal use published measurements. The frequencies of snare, toms, congas, rim, claves and clap are from memory: **they were not confirmed**. The metal is six square waves that never stop. Each tom shares its circuit with a conga.
 - In the digital one, the converter holds each byte until the next, and only the corners are rounded so that nothing folds back (`Voice::tick`). Tuning changes the clock, and so the length. Toms share a voice; so do congas and hats. A recording plays at its own rate, through the same 8 bits, and ignores `start`, `end`, `reverse` and `root` of its zone.
 
+### The singer
+
+- **The syllable is in its note** (`Note::word`), as a small text that is copied without memory. `lyrics::read` turns those of a clip into sounds when the plan is made: in Spanish with rules, in English with the list `en.words`, for which a word has to be whole. Both are always made, because the voice can change while it sounds.
+- **A voice is a table of pairs of sounds**, each one with its spectral envelope, its air and whether the cords move, every 5 ms. There is no audio in it, so the joints are made by moving one envelope to the other (`Singer::frame`). A pair that nobody said takes the nearest one.
+- **It declares 0.28 s of delay** and with that it knows what comes: the consonants are placed before the note, and shortened if they do not fit (`Singer::say`).
+- **To make a voice**: sentences read by one person at 48 kHz, and the moment of each sound in them, by the Montreal Forced Aligner (`align/<name>/s/*.wav` with its `.lab`, and `out/<name>/s/*.TextGrid`); then `tools/voices/build.py work out`. Some 400 sentences are enough. `words.py` makes the list of English. When the library of instruments is made again, `library/voices` has to stay.
+- It was checked with a speech recognizer: alone, it writes nearly all of what the four of them sing. Very high or very breathy it understands less.
+
 ## How to check it
 
 Build first, and then run the two halves at once; each one takes about a minute:
 
     cargo build --workspace --tests
     python3 tools/suites.py core memory rack arrange surround newer blocks sounds
-    python3 tools/suites.py library dsp notes samplers instruments effects more_effects melody
+    python3 tools/suites.py library singer dsp notes samplers instruments effects more_effects melody
 
 Then, also at once:
 
@@ -72,6 +81,7 @@ Good to know:
 
 Nothing of this is urgent.
 
+1. **A voice of one's own, and a neural one.** The first would record a list of sentences in the rack and do by itself what `tools/voices` does. The second would be another engine for the same notes, words and knobs.
 1. **Listen.** The sounds were checked by measuring them, not by ear. The drum machines are the ones that most need an opinion, and the digital one was only tried with test tones as recordings. In the library, the joints of the loops of strings and the balance of the demo song are what an ear should judge.
 2. **Try with real machines**: sound cards with more than two outputs, MIDI keyboards and clocks, and the immersive file in a renderer made by others.
 3. **Other programs in the open window** work only where there are Unix sockets; elsewhere, only the way without a window.

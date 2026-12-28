@@ -412,7 +412,7 @@ impl Processor for Handle {
             self.was = on;
             for (pitch, down) in self.down.iter_mut().enumerate() {
                 if std::mem::take(down) {
-                    out.push(NoteEvent { at: 0, pitch: pitch as u8, vel: 0.0 });
+                    out.push(NoteEvent { at: 0, pitch: pitch as u8, vel: 0.0, ..Default::default() });
                 }
             }
         }
@@ -428,7 +428,7 @@ impl Processor for Handle {
         if std::mem::replace(&mut self.playing, cx.playing) && !cx.playing {
             for (pitch, down) in self.down.iter_mut().enumerate() {
                 if out.len() < out.capacity() && std::mem::take(down) {
-                    out.push(NoteEvent { at: BLOCK - 1, pitch: pitch as u8, vel: 0.0 });
+                    out.push(NoteEvent { at: BLOCK - 1, pitch: pitch as u8, vel: 0.0, ..Default::default() });
                 }
             }
         }

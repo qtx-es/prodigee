@@ -34,8 +34,8 @@ impl Sounding {
             return;
         }
         if (0..128).contains(&pitch) && out.len() < MAX_EVENTS {
-            out.push(NoteEvent { at, pitch: pitch as u8, vel: 0.0 });
-            out.push(NoteEvent { at, pitch: pitch as u8, vel: vel.clamp(0.01, 1.0) });
+            out.push(NoteEvent { at, pitch: pitch as u8, vel: 0.0, ..Default::default() });
+            out.push(NoteEvent { at, pitch: pitch as u8, vel: vel.clamp(0.01, 1.0), ..Default::default() });
         }
     }
 
@@ -50,7 +50,7 @@ impl Sounding {
             return false;
         }
         if out.len() < MAX_EVENTS {
-            out.push(NoteEvent { at, pitch: pitch as u8, vel: vel.clamp(0.01, 1.0) });
+            out.push(NoteEvent { at, pitch: pitch as u8, vel: vel.clamp(0.01, 1.0), ..Default::default() });
         }
         true
     }
@@ -71,7 +71,7 @@ impl Sounding {
         {
             out.remove(i);
         } else if out.len() < out.capacity() {
-            out.push(NoteEvent { at, pitch: pitch as u8, vel: 0.0 });
+            out.push(NoteEvent { at, pitch: pitch as u8, vel: 0.0, ..Default::default() });
         }
     }
 

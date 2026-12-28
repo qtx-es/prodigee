@@ -1,5 +1,6 @@
 //! What is saved in a file: modules, cables and the clips of the song.
 
+use crate::lyrics::Word;
 use crate::blocks::{Aside, Block, Placed};
 use crate::catalog::{self, Param, SignalKind, Spec, Track};
 use crate::melody::Shape;
@@ -462,6 +463,20 @@ pub struct Note {
     pub len: f32,
     #[serde(default = "velocity")]
     pub vel: f32,
+    /// Its syllable, for what sings.
+    #[serde(default, skip_serializing_if = "Word::is_empty")]
+    pub word: Word,
+}
+
+/// What some notes say, as a text that can be written again in them.
+pub fn said(notes: &[Note]) -> String {
+    let mut order: Vec<&Note> = notes.iter().collect();
+    order.sort_by(|a, b| a.step.total_cmp(&b.step));
+    order.dedup_by(|b, a| b.step - a.step <= 0.01);
+    if order.iter().all(|n| n.word.is_empty()) {
+        return String::new();
+    }
+    crate::lyrics::text(order.iter().map(|n| n.word))
 }
 
 fn one() -> f32 {

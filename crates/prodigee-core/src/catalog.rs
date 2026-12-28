@@ -307,6 +307,7 @@ pub static CATALOG: &[&Spec] = &[
     &modules::acoustic::MALLETS,
     &modules::acoustic::WORLD,
     &modules::acoustic::CHOIR,
+    &modules::singer::SPEC,
     &modules::sampler::SPEC,
     &modules::elastic::SPEC,
     &modules::slicer::SPEC,

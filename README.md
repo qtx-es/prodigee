@@ -161,6 +161,14 @@ Those that distort work at four times the sample rate. What each one delays is c
 
 They are in the folder `library` (120 MB), which has to go beside the program, in `~/.local/share/prodigee`, in `/usr/share/prodigee`, or where `PRODIGEE_LIBRARY` says. Songs only keep their names, so they stay small. The recordings are of free collections, most of them in the public domain; `library/CREDITS.md` says whose they are. Two ask to be named when a song with them is published, the grand and the tine piano, and the export window reminds it. `tools/library/build.py` makes the folder again from the originals: it cuts, tunes, evens and loops them.
 
+### Singer
+
+It sings words, in Spanish of Spain (Alba and Bruno) or in English of the United States (Skye, from California, and Cole). Draw the melody, one note at a time, and write its text in the line **Words**, over the notes: it is cut in syllables, one for each note. `-` alone holds the one before in another note, `~` joins two words in one (`que~es`), and `co-ra-zón` cuts a word where you want. Notes that touch are sung in one breath.
+
+**Force** goes from a murmur to the stage, **Breath** to a whisper, **Throat** makes the singer larger or smaller, **Singers** makes up to six of them, and all of it can move with the song. The vowel comes on the beat and its consonants before, so the rest of the song waits 0.28 s for it; to play it with the keys, **Timing** live. The song *Velvet engine* has one.
+
+The voices are in `library/voices` (8 MB) and are measurements of people who read for research, not recordings: `library/voices/CREDITS.md` says whose they are, and asks to name them when a song is published. `tools/voices/build.py` makes them.
+
 ### Prism
 
 The big synthesizer. Its two oscillators choose between nine engines: wavetables, 48 separate partials, a cloud of grains, a struck or rubbed body, a string, noise, a sample, grains of that sample, and a neural network. Then come warps, two filters in series, in parallel or split, three envelopes, two LFOs per voice and a matrix of eight slots. The group Body (stretch, bright, decay, bow, spot) belongs to the engines that vibrate: for those, put the sustain of the first envelope at 1.

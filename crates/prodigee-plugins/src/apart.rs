@@ -508,7 +508,7 @@ impl Plugin for Apart {
             (to.l, to.r) = (*l, *r);
         }
         let room = block.given.capacity().min(GIVEN) - block.given.len().min(GIVEN);
-        block.given.extend(s.given.iter().take((s.counts[4] as usize).min(room)).map(|e| NoteEvent { at: (e.at as usize).min(BLOCK - 1), pitch: e.pitch & 127, vel: e.x }));
+        block.given.extend(s.given.iter().take((s.counts[4] as usize).min(room)).map(|e| NoteEvent { at: (e.at as usize).min(BLOCK - 1), pitch: e.pitch & 127, vel: e.x, ..Default::default() }));
         self.pump();
         true
     }

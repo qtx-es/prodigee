@@ -34,6 +34,7 @@ pub mod prism;
 pub mod reverb;
 pub mod sampler;
 pub mod saturator;
+pub mod singer;
 pub mod slicer;
 pub mod stereo;
 pub mod synth;

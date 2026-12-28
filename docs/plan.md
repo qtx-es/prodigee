@@ -20,6 +20,7 @@
 - [x] Tuned percussion, world instruments, voices (`mallets`, `world`, `choir`)
 - [x] Sampler with zones of keys and velocities (`sampler`), and a library of recorded instruments for it
 - [x] Loop slicer (`slicer`)
+- [x] Singer with words in Spanish and English (`singer`)
 - [x] Sampler whose time and pitch go apart: tape, grains, spectral and voice (`elastic`)
 - [x] FM with six operators and a free matrix (`operators`)
 - [x] Things that are hit, by calculation: strings, bars, skins, tubes (`object`)
