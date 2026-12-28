@@ -25,7 +25,7 @@ pub const SONGS: &[DemoSong] = &[
     DemoSong { name: "Neon weather", about: "Electronic, 126 bpm: big saws, a voice in pieces, a vocoder, and everything that breathes with the kick", make: neon::song },
     DemoSong { name: "Seven lanterns", about: "Acoustic and orchestral, in seven: felt piano, flute, strings of a network, choirs, an organ and big drums, in 7.1.4", make: lanterns::song },
     DemoSong { name: "A place at the table", about: "One tune from hand to hand with the recorded instruments: a piano, a café, a square, an orchestra, a band, and all of them at once", make: table::song },
-    DemoSong { name: "Velvet engine", about: "A low riff of keys through a fuzz, and the synthesizers of a night drive: from a whisper under water to a wall of everything, with somebody who sings it in Spanish", make: velvet::song },
+    DemoSong { name: "Velvet engine", about: "Low guitars that weigh and float, and the synthesizers of a night drive: from a whisper under water to a wall of everything, with somebody who sings it in Spanish", make: velvet::song },
 ];
 
 /// Step, key, length and velocity.

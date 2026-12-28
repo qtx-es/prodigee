@@ -14,7 +14,7 @@ pub const COPIES: usize = 6;
 
 /// Points around that `read_fine` looks at, and the places between two of them
 /// that are calculated: in between, a line.
-const WIDE: usize = 16;
+pub(crate) const WIDE: usize = 16;
 const PLACES: usize = 256;
 
 /// A sinc through a window of Kaiser.
@@ -39,6 +39,21 @@ static SINC: LazyLock<Vec<[f32; WIDE]>> = LazyLock::new(|| {
         row.map(|y| (y / sum) as f32)
     }).collect()
 });
+
+/// Between the two of the middle of `WIDE` whole samples.
+#[inline]
+pub(crate) fn fine(x: &[i16], t: f32) -> f32 {
+    let t = t * PLACES as f32;
+    let p = (t as usize).min(PLACES - 1);
+    let t = t - p as f32;
+    let mut sums = [0f32; 4];
+    for ((x, a), b) in x.chunks_exact(4).zip(SINC[p].chunks_exact(4)).zip(SINC[p + 1].chunks_exact(4)) {
+        for k in 0..4 {
+            sums[k] += x[k] as f32 * (a[k] + (b[k] - a[k]) * t);
+        }
+    }
+    sums.iter().sum()
+}
 
 #[derive(Debug)]
 pub struct Take {

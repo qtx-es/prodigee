@@ -165,7 +165,20 @@ Those that distort work at four times the sample rate. What each one delays is c
 
 They are in the folder `library` (125 MB), which has to go beside the program, in `~/.local/share/prodigee`, in `/usr/share/prodigee`, or where `PRODIGEE_LIBRARY` says. Songs only keep their names, so they stay small. The recordings are of free collections, most of them in the public domain; `library/CREDITS.md` says whose they are. Three ask to be named when a song with them is published, the grand, the tine piano and the metal kit, and the export window reminds it. `tools/library/build.py` makes the folder again from the originals: it cuts, tunes, evens and loops them.
 
+### Real Guitar
+
+An electric guitar of mahogany with two humbuckers, recorded string by string and fret by fret, and somebody who plays it. Put **Amps and Cabinets** after it.
+
+- **Soft notes are muted with the palm** and hard ones ring: **Palm under** says where one ends and the other begins. **Tightness** makes the muted ones shorter.
+- **Overlap two notes** and the second one comes without the pick: with a hammer, or with a slide if **Ties** says so.
+- No stroke comes twice in a row, fast ones go down and up, and long notes get a vibrato that takes its time.
+- **Lowest note** tunes it down: the low string to that note, and all of them if it is far.
+- For a wall, two tracks with the same notes, each with another **Take** and another amplifier, one at each side.
+- Notes 12 to 20 scrape the strings with the edge of the pick, and what is over **Harmonics over** squeals.
+
 ### Electric Guitar
+
+This one is calculated, not recorded.
 
 Six strings that keep moving from one note to the next, a pick that bends them until they escape, fingers, palm, frets and coils: all calculated. Write the notes, and a hand chooses the strings and the frets. It is what comes out of the jack: put **Amps and Cabinets** after it.
 

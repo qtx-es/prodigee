@@ -16,6 +16,7 @@ pub mod filter;
 pub mod gate;
 pub mod graintable;
 pub mod guitar;
+pub mod real_guitar;
 mod heads;
 pub mod heat;
 pub mod layers;

@@ -303,6 +303,9 @@ pub fn credits(project: &Project) -> Vec<String> {
             }
         }
     }
+    if project.modules.iter().any(|m| m.kind == "real_guitar") {
+        all.push("the EG-IPT Dataset by M. Fiorini, N. Brochec, J. Borg and R. Pasini (CC BY 4.0)".into());
+    }
     for m in project.modules.iter().filter(|m| m.kind == "singer") {
         let voice = m.params.get("voice").copied().unwrap_or(0.0) as f64;
         if crate::voice::which(voice) >= crate::voice::FILES.len() {

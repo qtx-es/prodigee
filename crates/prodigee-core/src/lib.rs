@@ -24,6 +24,7 @@ pub mod ops;
 pub mod own;
 pub mod perform;
 pub mod project;
+pub mod recorded;
 pub mod smf;
 pub mod songs;
 pub mod sounds;

@@ -37,19 +37,19 @@ fn lerp(a: f64, b: f64, t: f64) -> f64 {
 }
 
 #[derive(Clone)]
-struct Rng(Noise);
+pub(super) struct Rng(pub Noise);
 
 impl Rng {
-    fn bi(&mut self) -> f64 {
+    pub fn bi(&mut self) -> f64 {
         self.0.tick()
     }
-    fn uni(&mut self) -> f64 {
+    pub fn uni(&mut self) -> f64 {
         self.bi() * 0.5 + 0.5
     }
-    fn range(&mut self, a: f64, b: f64) -> f64 {
+    pub fn range(&mut self, a: f64, b: f64) -> f64 {
         lerp(a, b, self.uni())
     }
-    fn gauss(&mut self) -> f64 {
+    pub fn gauss(&mut self) -> f64 {
         self.bi() + self.bi() + self.bi()
     }
 }
@@ -845,13 +845,85 @@ struct Soon {
 }
 
 /// The strings go down as the music asks: first only the low one, then all of them.
-fn tuning(low: f64) -> [f64; 6] {
+pub(super) fn tuning(low: f64) -> [f64; 6] {
     let mut open = STANDARD;
     let under = 40.0 - low;
     let all = if under < 1.5 { under } else { under - 2.0 };
     open.iter_mut().for_each(|k| *k -= all);
     open[0] = low;
     open
+}
+
+/// The left hand: which strings are for some notes that come together. It looks
+/// for what can be reached, few jumps, and that what sounds goes on.
+pub(super) struct Fingers {
+    pub open: [f64; 6],
+    /// Lowest fret under the hand, and where it likes to be.
+    pub hand: f64,
+    pub home: f64,
+    /// The key that each string holds.
+    pub held: [Option<u8>; 6],
+}
+
+impl Fingers {
+    pub fn choose(&self, keys: &[u8]) -> [usize; 6] {
+        let mut best = (f64::MAX, [0; 6]);
+        self.look(keys, 0, &mut [0; 6], &mut best);
+        best.1
+    }
+
+    fn look(&self, keys: &[u8], i: usize, put: &mut [usize; 6], best: &mut (f64, [usize; 6])) {
+        if i < keys.len() {
+            for s in 0..6 {
+                if !put[..i].contains(&s) {
+                    put[i] = s;
+                    self.look(keys, i + 1, put, best);
+                }
+            }
+            return;
+        }
+        let home = self.home;
+        let (mut cost, mut lo, mut hi, mut a, mut b) = (0.0, 99.0f64, 0.0f64, 9, 0);
+        for (key, &s) in keys.iter().zip(put.iter()) {
+            let fret = *key as f64 - self.open[s];
+            cost += match fret {
+                f if f < 0.0 => 60.0 - f,
+                f if f > 24.0 => 30.0 + f,
+                f if f == 0.0 && home > 4.0 && keys.len() == 1 => 2.5,
+                _ => 0.0,
+            };
+            if fret > 0.0 {
+                (lo, hi) = (lo.min(fret), hi.max(fret));
+            }
+            (a, b) = (a.min(s), b.max(s));
+            if self.held[s].is_some_and(|k| k != *key) {
+                cost += 3.0;
+            }
+        }
+        if hi > 0.0 {
+            cost += (hi - lo - if lo > 7.0 { 4.0 } else { 3.0 }).max(0.0).powi(2) * 2.0 + hi * 0.03 + (hi - 15.0).max(0.0) * 0.3;
+            let hand = self.moved(lo, hi);
+            cost += (hand - self.hand).abs() * 0.4 + (hand - home).abs() * 0.15;
+        }
+        cost += (b - a + 1 - keys.len()) as f64 * 0.8;
+        if cost < best.0 {
+            *best = (cost, *put);
+        }
+    }
+
+    /// Where the hand is after pressing from one fret to another: it covers four.
+    fn moved(&self, lo: f64, hi: f64) -> f64 {
+        if lo < self.hand { lo } else if hi > self.hand + 3.0 { hi - 3.0 } else { self.hand }
+    }
+
+    /// The hand goes to where these are.
+    pub fn go(&mut self, keys: &[u8], put: &[usize; 6]) {
+        let frets = keys.iter().zip(put).map(|(k, s)| *k as f64 - self.open[*s]).filter(|f| *f > 0.0);
+        let (lo, hi) = frets.fold((99.0f64, 0.0f64), |(lo, hi), f| (lo.min(f), hi.max(f)));
+        if hi > 0.0 {
+            self.hand = self.moved(lo, hi);
+        }
+    }
 }
 
 /// One guitar with somebody who plays it.
@@ -900,58 +972,6 @@ impl Player {
         }
     }
 
-    /// Looks for the strings of some notes that come together: what a hand can
-    /// reach, few jumps, and that what sounds goes on.
-    fn choose(&self, keys: &[u8], home: f64) -> [usize; 6] {
-        let mut best = (f64::MAX, [0; 6]);
-        let mut put = [0; 6];
-        self.look(keys, home, 0, &mut put, &mut best);
-        best.1
-    }
-
-    fn look(&self, keys: &[u8], home: f64, i: usize, put: &mut [usize; 6], best: &mut (f64, [usize; 6])) {
-        if i < keys.len() {
-            for s in 0..6 {
-                if !put[..i].contains(&s) {
-                    put[i] = s;
-                    self.look(keys, home, i + 1, put, best);
-                }
-            }
-            return;
-        }
-        let (mut cost, mut lo, mut hi, mut a, mut b) = (0.0, 99.0f64, 0.0f64, 9, 0);
-        for (key, &s) in keys.iter().zip(put.iter()) {
-            let fret = *key as f64 - self.open[s];
-            cost += match fret {
-                f if f < 0.0 => 60.0 - f,
-                f if f > 24.0 => 30.0 + f,
-                f if f == 0.0 && home > 4.0 && keys.len() == 1 => 2.5,
-                _ => 0.0,
-            };
-            if fret > 0.0 {
-                (lo, hi) = (lo.min(fret), hi.max(fret));
-            }
-            (a, b) = (a.min(s), b.max(s));
-            if self.s[s].held && self.s[s].key != *key {
-                cost += 3.0;
-            }
-        }
-        if hi > 0.0 {
-            cost += (hi - lo - if lo > 7.0 { 4.0 } else { 3.0 }).max(0.0).powi(2) * 2.0 + hi * 0.03 + (hi - 15.0).max(0.0) * 0.3;
-            let hand = self.moved(lo, hi);
-            cost += (hand - self.hand).abs() * 0.4 + (hand - home).abs() * 0.15;
-        }
-        cost += (b - a + 1 - keys.len()) as f64 * 0.8;
-        if cost < best.0 {
-            *best = (cost, *put);
-        }
-    }
-
-    /// Where the hand is after pressing from one fret to another: it covers four.
-    fn moved(&self, lo: f64, hi: f64) -> f64 {
-        if lo < self.hand { lo } else if hi > self.hand + 3.0 { hi - 3.0 } else { self.hand }
-    }
-
     /// Some notes that start together, from low to high.
     fn chord(&mut self, notes: &[(u8, f64)], at: usize, h: &Hands) {
         let n = notes.len().min(6);
@@ -963,20 +983,13 @@ impl Player {
         let alone = n == 1 && self.soon.is_empty();
         // a finger that comes while another one is still down: the same string
         let tie = one.filter(|&(i, key)| h.ties && alone && key != keys[0] && key.abs_diff(keys[0]) <= 7 && keys[0] as f64 >= self.open[i]);
+        let mut fingers = Fingers { open: self.open, hand: self.hand, home: h.home, held: std::array::from_fn(|i| Some(self.s[i].key).filter(|_| self.s[i].held)) };
         let put = match tie {
             Some((i, _)) => [i; 6],
-            None => self.choose(keys, h.home),
+            None => fingers.choose(keys),
         };
-        let (mut lo, mut hi) = (99.0f64, 0.0f64);
-        for (key, s) in keys.iter().zip(put) {
-            let fret = *key as f64 - self.open[s];
-            if fret > 0.0 {
-                (lo, hi) = (lo.min(fret), hi.max(fret));
-            }
-        }
-        if hi > 0.0 {
-            self.hand = self.moved(lo, hi);
-        }
+        fingers.go(keys, &put);
+        self.hand = fingers.hand;
         // what is fast goes down and up
         if self.gap > 0.045 {
             self.up = self.gap < 0.19 && !self.up;
