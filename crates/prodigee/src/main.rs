@@ -11,6 +11,8 @@ prodigee --render song.prodigee out.wav [bars]
                                       writes the song in a WAV or a FLAC, without a window or a sound card
 prodigee --demo name                 opens one of the demo songs: neon or lanterns
 prodigee --render-demo out.wav [bars] [name]
+prodigee --mcp                       lets other programs work in the window that is open, by the Model Context Protocol
+prodigee --mcp song.prodigee         the same with a song, without a window
 prodigee --look format file           tells what is in a plugin: clap, vst3, vst2, lv2 or ladspa";
 
 fn render(project: &Project, takes: &Takes, out: &str, bars: Option<&String>) -> Result<(), String> {
@@ -48,6 +50,8 @@ fn main() -> Result<(), String> {
             println!("{HELP}");
             return Ok(());
         }
+        ["--mcp"] => return prodigee::mcp::window(),
+        ["--mcp", song] => return prodigee::mcp::alone(song.into()),
         ["--render", song, out, ..] => {
             let (project, takes) = load(song.as_ref())?;
             return render(&project, &takes, out, args.get(3));

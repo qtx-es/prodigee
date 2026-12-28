@@ -285,6 +285,19 @@ impl Safe {
         Ok(())
     }
 
+    /// The program ends without a person to ask: what is not saved stays there.
+    pub fn rest(&mut self, document: &Document, path: Option<&Path>) -> Result<(), String> {
+        if !document.dirty {
+            self.forget();
+            return Ok(());
+        }
+        if let Some(Ok(Ok(takes))) = self.writing.take().map(|w| w.recv()) {
+            self.takes = takes;
+        }
+        self.put(document, path)?;
+        self.writing.take().map_or(Ok(()), |w| w.recv().map_err(|e| e.to_string())?.map(|takes| self.takes = takes))
+    }
+
     /// It is saved, or it is not wanted.
     pub fn forget(&mut self) {
         if let Some(writing) = self.writing.take() {

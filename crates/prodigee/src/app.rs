@@ -5,6 +5,7 @@ use crate::export::{self, Choices, Exporter, Kind};
 use crate::hand::Hand;
 use crate::keys::{self, Chooser, Do, Keys};
 use crate::midi::Midi;
+use crate::outside::{self, Answer, Call, What};
 use prodigee_core::songs::SONGS;
 use crate::safe::{self, Left, Live, Safe};
 use crate::piano::{self, Piano};
@@ -13,7 +14,7 @@ use crate::screen;
 use crate::sequencer::{Ask, Sequencer};
 use crate::widgets::*;
 use eframe::egui::*;
-use prodigee_ai::Assistant;
+use prodigee_ai::{Assistant, Event};
 use prodigee_core::catalog::{CATALOG, Spec, Track};
 use prodigee_core::document::Document;
 use prodigee_core::ops::{Op, Value};
@@ -37,6 +38,11 @@ type Matched = (String, Result<Vec<Op>, String>);
 pub(crate) fn config_folder() -> Option<PathBuf> {
     let config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".config")))?;
     Some(config.join("prodigee"))
+}
+
+/// It is there while other programs are let in.
+fn outside_file() -> Option<PathBuf> {
+    Some(config_folder()?.join("outside"))
 }
 
 fn template_folder() -> Option<PathBuf> {
@@ -122,6 +128,10 @@ pub struct App {
     plugins_moved: Option<Instant>,
     plugins_kept: Instant,
     chat: Chat,
+    /// What other programs ask for, if they are let in.
+    calls: Option<Receiver<Call>>,
+    #[cfg(unix)]
+    door: Option<outside::Door>,
     /// The last thing worth telling, at the bottom.
     notice: Option<String>,
     export: Option<Receiver<Result<String, String>>>,
@@ -187,6 +197,9 @@ impl App {
         let mut app = Self::with(ctx, project, takes, path, Chat::new(ctx));
         (app.keys, app.keep) = (Keys::kept(), true);
         app.keys.share(ctx);
+        if outside_file().is_some_and(|f| f.exists()) {
+            app.let_in(ctx, true);
+        }
         if let Some(root) = safe::root() {
             app.keep_aside(root);
         }
@@ -211,7 +224,20 @@ impl App {
             style.visuals.selection.bg_fill = shade(LIT, 0.55);
         });
         let project = disarmed(project);
-        let mut audio = audio::start(&project, &takes, &Choice::default());
+        let audio = audio::start(&project, &takes, &Choice::default());
+        Self::on(ctx, audio, project, takes, path, chat)
+    }
+
+    /// Without a window nor sound: `attend` does what others ask for.
+    pub fn alone(project: Project, takes: Takes, path: PathBuf, aside: Option<PathBuf>) -> Self {
+        let ctx = Context::default();
+        let mut app = Self::on(&ctx, audio::nothing(), disarmed(project), takes, Some(path), Chat::new(&ctx));
+        // what others left there is for a person
+        app.safe = aside.map(Safe::new);
+        app
+    }
+
+    fn on(ctx: &Context, mut audio: Audio, project: Project, takes: Takes, path: Option<PathBuf>, chat: Chat) -> Self {
         let mut midi = Midi::new(ctx);
         midi.attach(&mut audio.controller);
         App {
@@ -251,6 +277,9 @@ impl App {
             plugins_moved: None,
             plugins_kept: Instant::now(),
             chat,
+            calls: None,
+            #[cfg(unix)]
+            door: None,
             export: None,
             exporter: Exporter::default(),
         }
@@ -350,6 +379,11 @@ impl App {
     fn save(&mut self, ask: bool) {
         let known = self.path.clone().filter(|_| !ask);
         let Some(path) = known.or_else(|| self.dialog().and_then(|d| d.add_filter("prodigee", &["prodigee"]).set_file_name("song.prodigee").save_file())) else { return };
+        let _ = self.save_in(path);
+    }
+
+    /// Tells it at the bottom too.
+    fn save_in(&mut self, path: PathBuf) -> Answer {
         self.gather(true);
         // to one side first, so that a failure does not leave half a file
         let aside = path.with_extension("prodigee.tmp");
@@ -358,14 +392,167 @@ impl App {
         let write = |data: Vec<u8>| std::fs::File::create(&aside).and_then(|mut f| std::io::Write::write_all(&mut f, &data).and_then(|()| f.sync_all())).and_then(|()| std::fs::rename(&aside, &path));
         match data.and_then(|data| write(data).map_err(|e| e.to_string())) {
             Ok(()) => {
-                self.notice = Some(format!("Saved in {}", path.display()));
+                let said = format!("Saved in {}", path.display());
+                self.notice = Some(said.clone());
                 if self.keep {
                     remember(&path);
                 }
                 self.path = Some(path);
                 self.document.dirty = false;
+                Ok(said)
             }
-            Err(e) => self.notice = Some(format!("Not saved: {}: {e}", path.display())),
+            Err(e) => {
+                let said = format!("Not saved: {}: {e}", path.display());
+                self.notice = Some(said.clone());
+                Err(said)
+            }
+        }
+    }
+
+    /// Opens or closes the door to other programs, and it stays so for other days.
+    #[cfg(unix)]
+    fn let_in(&mut self, ctx: &Context, on: bool) {
+        (self.door, self.calls) = (None, None);
+        if let Some(file) = outside_file().filter(|_| self.keep) {
+            let _ = if on { file.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&file, "")) } else { std::fs::remove_file(&file) };
+        }
+        if !on {
+            return;
+        }
+        if let Some(path) = outside::door() {
+            self.let_in_by(ctx, &path);
+        }
+    }
+
+    #[cfg(not(unix))]
+    fn let_in(&mut self, _: &Context, _: bool) {}
+
+    #[cfg(unix)]
+    pub fn let_in_by(&mut self, ctx: &Context, path: &Path) {
+        let ctx = ctx.clone();
+        let (line, calls) = outside::Line::new(move || ctx.request_repaint());
+        match outside::Door::open(path, line) {
+            Ok(door) => (self.door, self.calls) = (Some(door), Some(calls)),
+            Err(e) => self.notice = Some(e),
+        }
+    }
+
+    /// Does what they ask for until there is nobody to ask.
+    pub fn attend(&mut self, calls: Receiver<Call>) -> Result<(), String> {
+        while let Ok(call) = calls.recv() {
+            self.called(call);
+            if let Some(safe) = &mut self.safe {
+                safe.look(&self.document, self.path.as_deref(), None)?;
+            }
+        }
+        self.safe.as_mut().map_or(Ok(()), |s| s.rest(&self.document, self.path.as_deref()))
+    }
+
+    fn called(&mut self, call: Call) {
+        match call {
+            Call::Tool(Event::Edit { ops, reply, .. }) if self.opens_microphone(&ops) => {
+                let _ = reply.send(Err("only the person opens the microphone: `rec` and `monitor` are theirs. Nothing was changed".into()));
+            }
+            Call::Tool(event) => self.chat.from_outside(event, &mut self.document),
+            Call::Song(reply) => {
+                self.gather(true);
+                let _ = reply.send((self.project().whole().into_owned(), self.document.takes().clone()));
+            }
+            Call::Do(what, reply) => {
+                let _ = reply.send(self.does(what));
+            }
+            Call::Rest(reply) => {
+                if let Some(Err(e)) = self.safe.as_mut().map(|s| s.rest(&self.document, self.path.as_deref())) {
+                    eprintln!("{e}");
+                }
+                let _ = reply.send(());
+            }
+        }
+    }
+
+    fn opens_microphone(&self, ops: &[Op]) -> bool {
+        let open = |p: &Project| p.modules.iter().filter(|m| m.kind == "audio").flat_map(|m| ["rec", "monitor"].map(|k| (m.id.clone(), k))).filter(|(id, k)| on(p, id, k)).collect::<Vec<_>>();
+        let mut then = self.project().clone();
+        // if it cannot be, that is told by who does it
+        then.apply(ops).is_ok() && {
+            let before = open(self.project());
+            open(&then).iter().any(|o| !before.contains(o))
+        }
+    }
+
+    fn does(&mut self, what: What) -> Answer {
+        if self.audio.controller.recording() {
+            return Err("the person is recording now: wait until they end".into());
+        }
+        let step = |project: &Project, bar: f32| {
+            let (bar, bars) = (bar.clamp(1.0, 5000.0) - 1.0, project.bars());
+            let (from, to) = (bars.step(bar as i64), bars.step(bar as i64 + 1));
+            (from + (to - from) * bar.fract() as f64) as f32
+        };
+        match what {
+            What::Play(_) if self.audio.controller.following() => Err("the song follows the clock of another machine, which is the one that starts it".into()),
+            What::Play(from) => {
+                if let Some(bar) = from {
+                    self.audio.controller.seek(step(self.project(), bar));
+                }
+                self.audio.controller.play();
+                Ok("It plays.".into())
+            }
+            What::Stop => {
+                if self.playing() {
+                    self.audio.controller.stop();
+                }
+                Ok("It is stopped.".into())
+            }
+            What::Undo | What::Redo => {
+                let back = matches!(what, What::Undo);
+                let label = if back { self.document.undo_label() } else { self.document.redo_label() }.map(str::to_string);
+                let label = label.ok_or(if back { "there is nothing to undo" } else { "there is nothing to do again" })?;
+                if back { self.document.undo() } else { self.document.redo() }
+                Ok(format!("{}: {label}", if back { "Undone" } else { "Done again" }))
+            }
+            What::Open(_) if self.document.dirty => Err("the song that is open has changes that are not saved: save it first, or ask the person".into()),
+            What::Open(None) => {
+                self.replace(Project::default(), Takes::new(), None);
+                Ok("A new song, without a file yet.".into())
+            }
+            What::Open(Some(path)) => {
+                let (project, takes) = load(&path)?;
+                if self.keep {
+                    remember(&path);
+                }
+                let said = format!("Open: {}", path.display());
+                self.replace(project, takes, Some(path));
+                Ok(said)
+            }
+            What::Save(path, over) => {
+                let path = path.or_else(|| self.path.clone()).ok_or("it has no file yet: give a path")?;
+                if path.extension().is_none_or(|e| !e.eq_ignore_ascii_case("prodigee")) {
+                    return Err("the path has to end in .prodigee".into());
+                }
+                if !over && path.exists() && self.path.as_ref() != Some(&path) {
+                    return Err(format!("{} already exists. Choose another, or say `overwrite` if the person wants that", path.display()));
+                }
+                self.save_in(path)
+            }
+            What::Import(paths, track, bar) => {
+                if !track.is_empty() && self.project().module(&track).is_none_or(|m| m.spec().track != Track::Audio) {
+                    return Err(format!("`{track}` is not an audio track"));
+                }
+                let before: Vec<String> = self.project().modules.iter().map(|m| m.id.clone()).collect();
+                let from = step(self.project(), bar.unwrap_or(1.0));
+                self.notice = None;
+                let known: Vec<_> = paths.iter().filter(|p| p.extension().is_none_or(|e| !e.eq_ignore_ascii_case("prodigee"))).cloned().collect();
+                if known.len() < paths.len() {
+                    return Err("a song is opened, and not imported".into());
+                }
+                self.bring_in(known, Some(&track), Some(from));
+                let new: Vec<_> = self.project().modules.iter().map(|m| m.id.as_str()).filter(|id| !before.iter().any(|b| b == id)).collect();
+                match &self.notice {
+                    Some(e) => Err(format!("{e}. New modules: {}", new.join(", "))),
+                    None => Ok(format!("Done. New modules: {}", if new.is_empty() { "none".into() } else { new.join(", ") })),
+                }
+            }
         }
     }
 
@@ -1241,6 +1428,14 @@ impl App {
                     self.export_midi();
                 }
                 ui.separator();
+                #[cfg(unix)]
+                {
+                    let mut on = self.door.is_some();
+                    if ui.checkbox(&mut on, "Let other programs work here").on_hover_text("Claude Code and others that know the Model Context Protocol, of this computer and this user, with `prodigee --mcp`. What they do is told in the chat, and can be undone").changed() {
+                        self.let_in(ui.ctx(), on);
+                        ui.close();
+                    }
+                }
                 if ui.button("Keys of the commands…").clicked() {
                     self.chooser.open = true;
                 }
@@ -1380,6 +1575,13 @@ impl eframe::App for App {
     fn on_exit(&mut self) {
         if let Some(safe) = &mut self.safe {
             safe.forget();
+        }
+    }
+
+    /// Other programs do not wait for the window to be seen.
+    fn logic(&mut self, _: &Context, _: &mut eframe::Frame) {
+        while let Some(Ok(call)) = self.calls.as_ref().map(|c| c.try_recv()) {
+            self.called(call);
         }
     }
 

@@ -12,7 +12,7 @@ use prodigee_core::demo;
 use prodigee_core::ops::Op;
 use prodigee_core::project::{Clip, Content, PortRef, Project, Zone};
 use prodigee_core::take::Take;
-use serde_json::json;
+use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
 fn open(project: Project, api: MockHttpClient) -> Harness<'static, App> {
@@ -1949,6 +1949,66 @@ fn cuts_that_almost_touch_are_dragged() {
     drag(&mut h, at, at + vec2(-60.0, 0.0));
     let cuts = cuts(&h);
     assert!(cuts.len() == 4 && cuts.is_sorted(), "{cuts:?}");
+}
+
+/// Another program, by its standard input and output, in the window that is open.
+#[cfg(unix)]
+#[test]
+fn other_programs_work_in_the_window() {
+    use std::io::{BufRead, BufReader, Write};
+    let folder = std::env::temp_dir().join(format!("prodigee-door-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_prodigee")).arg("--mcp").env("XDG_RUNTIME_DIR", &folder).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();
+    let mut input = child.stdin.take().unwrap();
+    let output = BufReader::new(child.stdout.take().unwrap());
+    let (sender, answers) = std::sync::mpsc::channel();
+    std::thread::spawn(move || output.lines().map_while(Result::ok).for_each(|l| drop(sender.send(serde_json::from_str::<Value>(&l).unwrap()))));
+    let mut h = open(demo::project(), MockHttpClient::new());
+    let mut ask = |h: &mut Harness<App>, name: &str, arguments: Value| {
+        writeln!(input, "{}", json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments}})).unwrap();
+        let from = Instant::now();
+        loop {
+            if let Ok(a) = answers.try_recv() {
+                return (a["result"]["content"][0]["text"].as_str().unwrap().to_string(), a["result"]["isError"] == false);
+            }
+            assert!(from.elapsed() < Duration::from_secs(20), "{name} is not answered");
+            std::thread::sleep(Duration::from_millis(2));
+            h.step();
+        }
+    };
+    // nobody is let in until the person wants
+    let (said, good) = ask(&mut h, "get_rack", json!({}));
+    assert!(!good && said.contains("Let other programs work here"), "{said}");
+    let door = folder.join("prodigee/window");
+    let ctx = h.ctx.clone();
+    h.state_mut().let_in_by(&ctx, &door);
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(folder.join("prodigee")).unwrap().permissions().mode() & 0o777, 0o700);
+    }
+    assert!(ask(&mut h, "get_rack", json!({})).0.contains("bass"));
+    let before = h.state().project().clone();
+    let (said, good) = ask(&mut h, "edit_rack", json!({"summary": "Quick and dirty", "ops": [{"op": "tempo", "bpm": 171}]}));
+    assert!(good && h.state().project().tempo == 171.0, "{said}");
+    h.run_steps(2);
+    assert!(h.query_by_label_contains("Quick and dirty").is_some(), "it is told in the chat");
+    assert!(ask(&mut h, "play", json!({"from_bar": 3})).1 && h.state().playing());
+    assert!(ask(&mut h, "stop", json!({})).1 && !h.state().playing());
+    assert!(ask(&mut h, "open", json!({})).0.contains("not saved"));
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run_steps(2);
+    assert!(*h.state().project() == before);
+    // another window does not take its place, and it is closed with the first
+    let mut other = open(demo::project(), MockHttpClient::new());
+    other.state_mut().let_in_by(&ctx, &door);
+    drop(other);
+    assert!(ask(&mut h, "get_rack", json!({})).1);
+    drop(h);
+    assert!(!door.exists());
+    drop(ask);
+    drop(input);
+    assert!(child.wait().unwrap().success());
+    std::fs::remove_dir_all(folder).unwrap();
 }
 
 /// A voice that sings these: when it starts and ends, and which key.

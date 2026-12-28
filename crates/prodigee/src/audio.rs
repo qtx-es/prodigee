@@ -86,6 +86,12 @@ impl Audio {
     }
 }
 
+/// Nothing plays: for a song that has no window.
+pub fn nothing() -> Audio {
+    let (controller, _) = live::pair(&Project::default(), &Takes::new(), 48000.0);
+    held(controller, None, Arc::default())
+}
+
 fn silent(project: &Project, takes: &Takes, problem: String) -> Audio {
     let (controller, mut player) = live::pair(project, takes, 48000.0);
     player.share(Crew::of_this_computer());
@@ -101,10 +107,14 @@ fn silent(project: &Project, takes: &Takes, problem: String) -> Audio {
             std::thread::sleep(next.saturating_duration_since(std::time::Instant::now()));
         }
     });
+    held(controller, Some(problem), alive)
+}
+
+fn held(controller: Controller, problem: Option<String>, alive: Arc<AtomicBool>) -> Audio {
     Audio {
         choice: Choice::default(),
         controller,
-        problem: Some(problem),
+        problem,
         lost: Arc::default(),
         #[cfg(feature = "audio")]
         _stream: None,

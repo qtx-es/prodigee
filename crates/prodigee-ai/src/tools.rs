@@ -170,9 +170,19 @@ fn schema() -> Value {
     })
 }
 
-pub fn all() -> [BetaTool; 6] {
-    let tool = |name: &str, about: &str, schema| BetaTool::new(name, BetaToolInputSchema::from_raw(schema)).description(about.to_string()).eager_input_streaming(true);
-    [
+/// What can be asked for, by whoever does it.
+pub struct Tool {
+    pub name: &'static str,
+    pub about: &'static str,
+    /// Of what it is given.
+    pub schema: Value,
+    /// It changes nothing.
+    pub reads: bool,
+}
+
+pub fn listed() -> Vec<Tool> {
+    let tool = |name, about, schema| Tool { name, about, schema, reads: matches!(name, "listen" | "plugins" | "get_rack") };
+    vec![
         tool("edit_rack", "Changes the project. All the operations are applied, in order, or none if one is wrong; then the error says which and why.", schema()),
         tool(
             "listen",
@@ -213,4 +223,8 @@ pub fn all() -> [BetaTool; 6] {
         ),
         tool("get_rack", "The state of the project now, in case the person changed something while you worked.", json!({"type": "object", "properties": {}})),
     ]
+}
+
+pub fn all() -> impl Iterator<Item = BetaTool> {
+    listed().into_iter().map(|t| BetaTool::new(t.name, BetaToolInputSchema::from_raw(t.schema)).description(t.about.to_string()).eager_input_streaming(true))
 }

@@ -33,28 +33,39 @@ impl Chat {
     /// Does what the assistant asks for. To be called on every frame.
     pub fn attend(&mut self, document: &mut Document) {
         while let Ok(event) = self.assistant.events.try_recv() {
-            match event {
-                Event::Text(text) => match self.lines.last_mut() {
-                    Some(Line::Claude(last)) => last.push_str(&text),
-                    _ => self.lines.push(Line::Claude(text)),
-                },
-                Event::Working(what) => self.working = Some(what.into()),
-                Event::Edit { summary, ops, reply } => {
-                    let result = document.edit(&summary, &ops);
-                    if result.is_ok() {
-                        self.lines.push(Line::Edit(summary));
-                    }
-                    let _ = reply.send(result);
+            self.one(event, document);
+        }
+    }
+
+    /// What another program asks for, which is seen here too.
+    pub fn from_outside(&mut self, event: Event, document: &mut Document) {
+        if !matches!(event, Event::Working(_)) {
+            self.one(event, document);
+        }
+    }
+
+    fn one(&mut self, event: Event, document: &mut Document) {
+        match event {
+            Event::Text(text) => match self.lines.last_mut() {
+                Some(Line::Claude(last)) => last.push_str(&text),
+                _ => self.lines.push(Line::Claude(text)),
+            },
+            Event::Working(what) => self.working = Some(what.into()),
+            Event::Edit { summary, ops, reply } => {
+                let result = document.edit(&summary, &ops);
+                if result.is_ok() {
+                    self.lines.push(Line::Edit(summary));
                 }
-                Event::Take { take, reply } => {
-                    let _ = reply.send(document.add_take(take));
-                }
-                Event::Snapshot(reply) => {
-                    let _ = reply.send((document.project().clone(), document.takes().clone()));
-                }
-                Event::Error(text) => self.lines.push(Line::Error(text)),
-                Event::Done => self.working = None,
+                let _ = reply.send(result);
             }
+            Event::Take { take, reply } => {
+                let _ = reply.send(document.add_take(take));
+            }
+            Event::Snapshot(reply) => {
+                let _ = reply.send((document.project().clone(), document.takes().clone()));
+            }
+            Event::Error(text) => self.lines.push(Line::Error(text)),
+            Event::Done => self.working = None,
         }
     }
 

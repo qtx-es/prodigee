@@ -262,7 +262,8 @@ impl Apart {
         socket.set_write_timeout(Some(ANSWER)).map_err(wrong)?;
         let fd = file.as_raw_fd();
         let mut command = Command::new(program);
-        command.arg("--plugin").arg(fd.to_string()).stdin(Stdio::from(OwnedFd::from(theirs)));
+        // what a plugin prints is not ours to say
+        command.arg("--plugin").arg(fd.to_string()).stdin(Stdio::from(OwnedFd::from(theirs))).stdout(Stdio::from(std::io::stderr()));
         // SAFETY: between the two processes it only calls the system
         unsafe {
             command.pre_exec(move || {

@@ -4,6 +4,8 @@
 
 mod tools;
 
+pub use tools::{Tool, listed};
+
 use anthropic::error::{ApiErrorKind, CallError};
 use anthropic::types::beta::messages::{
     BetaCacheControl, BetaCompact20260112Edit, BetaContentBlock, BetaContextManagementConfig, BetaEffortLevel, BetaFallbacksParam, BetaMessage, BetaMessageParam, BetaOutputConfig, BetaStopReason, BetaTextBlockParam,
@@ -18,7 +20,7 @@ use prodigee_core::ops::Op;
 use prodigee_core::project::{Clip, Content, Point, Project};
 use prodigee_core::take::{Take, Takes};
 use std::collections::BTreeMap;
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, channel};
 use tokio::sync::{mpsc, oneshot};
 
 const MODEL: &str = "claude-opus-5-6";
@@ -63,7 +65,10 @@ impl Assistant {
             .name("assistant".into())
             .spawn(move || {
                 let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
-                let out = Out { sender, wake: Box::new(wake) };
+                let out = Out(Box::new(move |event| {
+                    let _ = sender.send(event);
+                    wake();
+                }));
                 match runtime {
                     Ok(runtime) => runtime.block_on(run(inbox, out, client)),
                     Err(e) => out.send(Event::Error(e.to_string())),
@@ -82,15 +87,12 @@ impl Assistant {
     }
 }
 
-struct Out {
-    sender: Sender<Event>,
-    wake: Box<dyn Fn() + Send>,
-}
+/// Who does what is asked for.
+struct Out(Box<dyn Fn(Event) + Send>);
 
 impl Out {
     fn send(&self, event: Event) {
-        let _ = self.sender.send(event);
-        (self.wake)();
+        self.0(event);
     }
 
     async fn snapshot(&self) -> Result<(Project, Takes), String> {
@@ -216,7 +218,58 @@ fn clean(mut reply: BetaMessage) -> BetaMessage {
 }
 
 async fn run_tool(call: &BetaToolUseBlock, out: &Out) -> BetaToolResultBlockParam {
-    let result = match call.name.as_str() {
+    match do_tool(&call.name, Given::Block(call), out).await {
+        Ok(text) => call.result(text),
+        Err(text) => call.error_result(text),
+    }
+}
+
+/// What a tool is given: by the assistant, or by another program.
+enum Given<'a> {
+    Block(&'a BetaToolUseBlock),
+    Json(serde_json::Value),
+}
+
+impl Given<'_> {
+    fn parse_input<T: serde::de::DeserializeOwned>(self) -> Result<T, String> {
+        match self {
+            Given::Block(call) => call.parse_input().map_err(|e| e.to_string()),
+            Given::Json(value) => serde_json::from_value(value).map_err(|e| e.to_string()),
+        }
+    }
+}
+
+/// One of the tools for another program: it waits until it is done, and `send`
+/// gets what has to be done meanwhile.
+pub fn call(name: &str, input: serde_json::Value, send: impl Fn(Event) + Send + 'static) -> Result<String, String> {
+    let runtime = tokio::runtime::Builder::new_current_thread().build().map_err(|e| e.to_string())?;
+    runtime.block_on(do_tool(name, Given::Json(input), &Out(Box::new(send))))
+}
+
+/// How to work here, for one that does not know it. The catalog is long, so the
+/// ports and the parameters are only those of the kinds that are asked for.
+pub fn guide(kinds: &[String]) -> Result<String, String> {
+    if !kinds.is_empty() {
+        let specs = kinds.iter().map(|k| catalog::spec(k).ok_or_else(|| format!("there is no kind `{k}`"))).collect::<Result<Vec<_>, _>>()?;
+        return Ok(catalog::describe_these(specs.into_iter()));
+    }
+    let prompt = include_str!("prompt.md");
+    let between = |a: &str, b: &str| prompt.split_once(a).and_then(|(_, rest)| rest.split_once(b)).map_or("", |(text, _)| text);
+    // what is only so inside of the program
+    let work = between("How to work:\n", "\nAnswer in").lines().filter(|l| !l.starts_with("- You cannot load files")).collect::<Vec<_>>().join("\n");
+    let mut out = format!(
+        "prodigee is a rack of instruments, effects and players with a desk and a sequencer. `get_rack` tells its state: the person can change it at any moment, so ask again before editing after a while.\n\nHow to work:\n{work}\n- `import` puts files of sound in audio tracks; the takes that it makes can go to `prism`, `sampler`, `slicer`, `pads` and `space`, with `sample` or `zones`.\n\nFacts of the format:\n{}\nThese are the kinds of module. Ask `guide` with `kinds` for the ports, parameters and presets of those that you are going to add, connect or set:\n",
+        between("Facts of the format:\n", "These are the kinds")
+    );
+    for s in catalog::CATALOG.iter() {
+        let first = s.about.split_once(". ").map_or(s.about, |(first, _)| first);
+        out += &format!("- {}: {first}\n", s.kind);
+    }
+    Ok(out)
+}
+
+async fn do_tool(name: &str, call: Given<'_>, out: &Out) -> Result<String, String> {
+    match name {
         "edit_rack" => edit(call, out).await,
         "listen" => match call.parse_input::<tools::ListenInput>() {
             Ok(input) => hear(input.from_bar, input.bars, out).await,
@@ -236,14 +289,10 @@ async fn run_tool(call: &BetaToolUseBlock, out: &Out) -> BetaToolResultBlockPara
         },
         "get_rack" => out.snapshot().await.map(|(p, _)| rack(&p)),
         name => Err(format!("there is no tool `{name}`")),
-    };
-    match result {
-        Ok(text) => call.result(text),
-        Err(text) => call.error_result(text),
     }
 }
 
-async fn edit(call: &BetaToolUseBlock, out: &Out) -> Result<String, String> {
+async fn edit(call: Given<'_>, out: &Out) -> Result<String, String> {
     let input = call.parse_input::<tools::EditInput>().map_err(|e| format!("{e}. Nothing was changed"))?;
     let (reply, answer) = oneshot::channel();
     out.send(Event::Edit { summary: input.summary, ops: input.ops, reply });

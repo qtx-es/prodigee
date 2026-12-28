@@ -80,6 +80,28 @@ With a right click on the name of an instrument, **Turn it into audio** writes w
 
 **File, Keep as a template…** keeps the song to start others from it, in **New from**.
 
+### From other programs
+
+prodigee speaks the [Model Context Protocol](https://modelcontextprotocol.io/), so that Claude Code, or any other program that knows it, can work with a song. It needs no key of its own: the model is that of the other program.
+
+With the song that is open in the window: turn on **File, Let other programs work here**, which stays so for other days, and add it to the other program once.
+
+```
+claude mcp add prodigee -- /path/to/prodigee --mcp
+```
+
+It plays, stops, changes the rack, listens to it, imports, exports and saves. Each change is seen and heard as it is made, is told in the chat and is a step of undo.
+
+With a song that has no window, for scripts or for a computer without a screen; if the file is not there, it is a new song:
+
+```
+claude mcp add song -- /path/to/prodigee --mcp /path/to/song.prodigee
+```
+
+Nothing is written in its file until `save`; what was not saved when it ends is offered the next time that the window opens. Do not have the same song open in both.
+
+It works only inside of this computer and for this user, by a socket in a private folder (Linux and macOS), without the network. Whoever is let in can read and write songs and sounds wherever the user can. They cannot open the microphone, nor open another song over changes that are not saved, and they write over a file only if they say so.
+
 ### Plugins
 
 **Add, Plugins** has those of the computer: CLAP, VST3, VST2, LV2 and LADSPA, instruments and effects. They are looked for when the program starts, in the usual folders (`~/.clap`, `~/.vst3`, `~/.vst`, `~/.lv2`, `~/.ladspa`, the same in `/usr/lib` and `/usr/local/lib`, and in `CLAP_PATH`, `VST3_PATH`, `VST_PATH`, `LV2_PATH` and `LADSPA_PATH`). Each file is opened in a process of its own, so one that breaks does not take the program with it.
