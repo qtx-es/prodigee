@@ -209,6 +209,8 @@ It has its panel, its cables, its place in the files and Claude knows how to use
 
 ## Tests
 
+To take up the work again: `docs/resume.md`.
+
     cargo test --workspace --no-default-features
     PRODIGEE_PLUGINS=folder cargo test -p prodigee-plugins --test real   # with real ones: folder/clap, vst3, vst, lv2, ladspa
 

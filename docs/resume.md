@@ -1,0 +1,74 @@
+# To go on with the work
+
+Where the project is and how to work on it, for whoever takes it up again: a person or an assistant. State of 28 December 2026.
+
+- `README.md`: how the program is used, how it is made and how a module is added.
+- `docs/plan.md`: the list of what a complete studio has, with what is done and what was never tried.
+- This file: what is not in either of them.
+
+## Where it is
+
+All that was asked for is done, tested and in `main`. There is nothing half made. The last things, from the newest:
+
+| What | Where |
+|---|---|
+| Two drum machines modelled on real ones, an analog one made of circuits and a digital one made of 8-bit chips. The digital one also plays the recordings that are dropped on it | `modules/drums_*.rs`, `modules/beat_drum.rs` |
+| **Reset** (Ctrl+Shift+R): the sound engine stops and starts again where the song was | `App::restart`, `App::reset` in `app.rs` |
+| Other programs work with a song by the Model Context Protocol, in the open window or without one | `mcp.rs`, `outside.rs` |
+| The notes of a recording: heard, moved in pitch and time, put in tune, given to an instrument | `melody.rs`, `tune.rs` |
+| Several files at once, each to its track, also from the command line | `app.rs`, `main.rs` |
+
+## What was decided, and why
+
+- **Only `Op`s change a project**, in lists that are applied whole or not at all. Nothing else may write in it: undo, checks and files depend on that.
+- **The audio thread does not allocate or wait.** What is slow to make is made when the module is built.
+- **Everything inside is 64 bits.**
+- **No recordings of others in the repository.** The drums of the digital machine are calculated and kept in chips of 8 bits. Whoever has recordings loads them: `pieces()` in `beat_drum.rs` finds the piece by the name of the file, and what says nothing takes the first free one. They are kept with the song and not with the program.
+- **No brands or their artwork in the interface**: things are named by what they do.
+- **Names that change keep opening old songs**: `Project::from_json` changes the first name of the digital drum machine. Any other `kind` that is renamed needs the same.
+- **A kit says its pieces once**, in the `PADS` of its module. `modules::kit(kind)` gives them to the note editor, to the MIDI files (channel of drums) and to the tests: a new kit goes there.
+- **Code and interface are in short, plain English**, with comments that say why.
+
+### The two drum machines
+
+- In the analog one, the kick and the metal use published measurements. The frequencies of snare, toms, congas, rim, claves and clap are from memory: **they were not confirmed**. The metal is six square waves that never stop. Each tom shares its circuit with a conga.
+- In the digital one, the converter holds each byte until the next, and only the corners are rounded so that nothing folds back (`Voice::tick`). Tuning changes the clock, and so the length. Toms share a voice; so do congas and hats. A recording plays at its own rate, through the same 8 bits, and ignores `start`, `end`, `reverse` and `root` of its zone.
+
+## How to check it
+
+Build first, and then run the two halves at once; each one takes about a minute:
+
+    cargo build --workspace --tests
+    python3 tools/suites.py core memory rack arrange surround newer blocks sounds
+    python3 tools/suites.py dsp notes samplers instruments effects more_effects melody
+
+Then, also at once:
+
+    cargo test -p prodigee -p prodigee-ai -p prodigee-plugins
+    cargo test --release -p prodigee-core --lib --test songs
+    cargo check -p prodigee --no-default-features --all-targets
+    cargo build --release -p prodigee
+
+And after large changes, at random:
+
+    PRODIGEE_CHANCE=5 cargo test --release -p prodigee-core --test chance
+    tools/monkey.sh 1 12 3        # the panel, seeds 1 to 12, three times longer
+
+Good to know:
+
+- `PRODIGEE_SHOTS=folder cargo test -p prodigee --test panel` leaves pictures of the panel. Look at them after touching the interface: `faces*.png` has all the modules.
+- `instruments.rs` tries every instrument and preset by itself: level, that it ends, that it costs little. A new one needs nothing there, but its tuning is worth a test.
+- A new command has to be counted by hand in `ALL`, in `keys.rs`.
+- The guide for other programs has only the first sentence of each `about`: it has to say what the module is.
+- An instrument whose kind can be silent for a while and go on has to be in `Rest::new`, in `engine.rs`.
+- With separate `CARGO_TARGET_DIR`s, two builds do not wait for each other.
+
+## What is left
+
+Nothing of this is urgent.
+
+1. **Listen.** The sounds were checked by measuring them, not by ear. The drum machines are the ones that most need an opinion, and the digital one was only tried with test tones as recordings.
+2. **Try with real machines**: sound cards with more than two outputs, MIDI keyboards and clocks, and the immersive file in a renderer made by others.
+3. **Other programs in the open window** work only where there are Unix sockets; elsewhere, only the way without a window.
+4. **Plugins** in other operating systems, and in Wayland by itself for the formats that draw with X11.
+5. **Style warnings** of `cargo clippy`: some thirty, none of them an error.
