@@ -42,7 +42,7 @@ pub static SPEC: Spec = Spec {
     zones: 0,
     latency: |_| Quad::LATE,
     plugin: None,
-    build: |_| Box::new(Heat { split: Split::default(), up: Default::default(), down: Quad::default(), smooth: Default::default(), still: Default::default(), gains: Default::default(), makes: Default::default(), out: Ramp::default(), added: [0.0; 3], listening: 0 }),
+    build: |_| Box::new(Heat { split: Split::default(), up: Default::default(), down: Quad::default(), smooth: Default::default(), still: Default::default(), gains: Default::default(), makes: Default::default(), settled: false, out: Ramp::default(), added: [0.0; 3], listening: 0 }),
 };
 
 const PRESETS: &[Preset] = &[
@@ -88,6 +88,8 @@ struct Heat {
     still: [[Still; 2]; 3],
     gains: [Ramp; 3],
     makes: [Ramp; 3],
+    /// It did not sound yet: it starts at rest, without the jump of its bias.
+    settled: bool,
     out: Ramp,
     /// How far each band is bent, in dB, for its screen.
     added: [f64; 3],
@@ -115,6 +117,14 @@ impl Processor for Heat {
             const USUAL: f64 = 0.14;
             let heard = (curve(style, bias + USUAL * drive) - curve(style, bias - USUAL * drive)).abs() / 2.0;
             let make = USUAL / if style == 4 { heard.max(0.5 * (USUAL * drive).min(1.0)) } else { heard };
+            if !self.settled {
+                self.gains[k].jump(drive);
+                self.makes[k].jump(make);
+                for (smooth, still) in self.smooth[k].iter_mut().zip(&mut self.still[k]) {
+                    smooth.tick(bias, |z| curve(style, z), |z| integral(style, z));
+                    still.rest(curve(style, bias));
+                }
+            }
             let mut gains = [0.0f64; BLOCK];
             gains.iter_mut().zip(self.gains[k].to(drive, BLOCK)).for_each(|(g, x)| *g = x);
             let mut makes = [0.0f64; BLOCK];
@@ -135,6 +145,7 @@ impl Processor for Heat {
             }
             self.added[k] = if before < 1e-5 { 0.0 } else { to_db((before / bent).sqrt()).max(0.0) * mix };
         }
+        self.settled = true;
         let y = self.down.down(&sum);
         let out = &mut out[0];
         for (i, level) in self.out.to(db(g(P::level)), BLOCK).enumerate() {

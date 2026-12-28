@@ -228,3 +228,33 @@ fn dirt_does_not_get_out_of_hand() {
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
+
+/// An effect that nothing goes through says nothing, also in its first moment and
+/// with any of its presets: a bias that is not at rest would be a blow.
+#[test]
+fn silence_goes_through_as_silence() {
+    use prodigee_core::catalog::{CATALOG, Track};
+    use prodigee_core::engine::{Engine, Plan};
+    let mut bad = Vec::new();
+    for spec in CATALOG.iter().filter(|s| s.track == Track::None && s.inputs.iter().any(|p| p.key == "in") && s.outputs.iter().any(|p| p.key == "out") && s.kind != "channel") {
+        for preset in std::iter::once("").chain(spec.presets.iter().map(|p| p.name)) {
+            let mut ops = vec![json!({"op": "add", "kind": spec.kind, "id": "x"})];
+            if !preset.is_empty() {
+                ops.push(json!({"op": "preset", "id": "x", "name": preset}));
+            }
+            ops.push(json!({"op": "connect", "from": "x.out", "to": "out.return1"}));
+            let mut p = Project::default();
+            p.apply(&serde_json::from_value::<Vec<Op>>(json!(ops)).unwrap()).unwrap();
+            let mut engine = Engine::new(Box::new(Plan::new(&p, &Default::default(), 48000.0, |_| Default::default())), 48000.0);
+            // the hiss of a worn tape is meant to be there
+            let mut peak = 0f64;
+            for _ in 0..200 {
+                engine.step_block(|id, s| if id == "x" { peak = s.l.iter().chain(&s.r).fold(peak, |a, x| a.max(x.abs())) });
+            }
+            if peak > 4e-3 {
+                bad.push(format!("{} {preset}: {peak:.4}", spec.kind));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
+}

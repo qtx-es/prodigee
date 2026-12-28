@@ -38,6 +38,7 @@ pub static SPEC: Spec = Spec {
             dry: Dry::new(Quad::LATE),
             sides: Default::default(),
             gain: Ramp::default(),
+            settled: false,
         })
     },
 };
@@ -128,6 +129,8 @@ struct Saturator {
     dry: Dry,
     sides: [Side; 2],
     gain: Ramp,
+    /// It did not sound yet: it starts at rest, without the jump of its bias.
+    settled: bool,
 }
 
 impl Processor for Saturator {
@@ -154,35 +157,46 @@ impl Processor for Saturator {
         let rest = REST + bias * 0.9;
         // at another place of the curve the same signal is louder or softer
         let slope = (tube.at(rest + 0.05) - tube.at(rest - 0.05)) / 0.1;
+        if !self.settled {
+            self.gain.jump(10f64.powf(g(P::drive) / 20.0));
+        }
         let mut gains = [0.0; BLOCK];
         gains.iter_mut().zip(self.gain.to(10f64.powf(g(P::drive) / 20.0), BLOCK)).for_each(|(g, new)| *g = new);
+        let bend = |side: &mut Side, z: f64| {
+            match kind {
+                0 => {
+                    let v = rest + z * 1.6 - side.charge;
+                    // what conducts stays in the capacitor and moves the bias
+                    side.charge += (v.max(0.0) * sag * 2.0 - side.charge) * if v > 0.0 { fill } else { empty };
+                    side.smooth.tick(v, |v| tube.at(v), |v| tube.integral(v)) / (1.6 * slope)
+                }
+                1 => {
+                    side.flux += (z - side.flux) * core;
+                    let field = side.flux * 1.5 + bias * 0.2;
+                    let lost = side.iron.tick(field, 0.93, table) / 0.93 - field;
+                    let y = z + (lost + (lost - side.lost) / core) / 1.5 * 0.9;
+                    side.lost = lost;
+                    y
+                }
+                _ => {
+                    let v = z * 0.7 + bias * 0.25;
+                    side.smooth.tick(v, |v| v / (1.0 + v * v).sqrt() + 0.04 * v * v / (1.0 + v * v), |v| (1.0 + v * v).sqrt() + 0.04 * (v - v.atan())) / 0.7
+                }
+            }
+        };
         for (x, side) in fine.iter_mut().zip(&mut self.sides) {
+            if !self.settled {
+                (0..3).for_each(|_| _ = bend(side, 0.0));
+                let y = bend(side, 0.0);
+                side.still.rest(y);
+            }
             for (i, x) in x.iter_mut().enumerate() {
                 let gain = gains[i / 4];
-                let z = *x * gain;
-                let y = match kind {
-                    0 => {
-                        let v = rest + z * 1.6 - side.charge;
-                        // what conducts stays in the capacitor and moves the bias
-                        side.charge += (v.max(0.0) * sag * 2.0 - side.charge) * if v > 0.0 { fill } else { empty };
-                        side.smooth.tick(v, |v| tube.at(v), |v| tube.integral(v)) / (1.6 * slope)
-                    }
-                    1 => {
-                        side.flux += (z - side.flux) * core;
-                        let field = side.flux * 1.5 + bias * 0.2;
-                        let lost = side.iron.tick(field, 0.93, table) / 0.93 - field;
-                        let y = z + (lost + (lost - side.lost) / core) / 1.5 * 0.9;
-                        side.lost = lost;
-                        y
-                    }
-                    _ => {
-                        let v = z * 0.7 + bias * 0.25;
-                        side.smooth.tick(v, |v| v / (1.0 + v * v).sqrt() + 0.04 * v * v / (1.0 + v * v), |v| (1.0 + v * v).sqrt() + 0.04 * (v - v.atan())) / 0.7
-                    }
-                };
+                let y = bend(side, *x * gain);
                 *x = side.still.tick(y, 0.9999) / gain;
             }
         }
+        self.settled = true;
         let y = self.quad.down(&fine);
         let out = &mut out[0];
         for i in 0..BLOCK {

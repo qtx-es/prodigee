@@ -33,6 +33,11 @@ pub fn pole(seconds: f64, sr: f64) -> f64 {
 pub struct Ramp(f64);
 
 impl Ramp {
+    /// Without a way until there.
+    pub fn jump(&mut self, to: f64) {
+        self.0 = to;
+    }
+
     pub fn to(&mut self, target: f64, n: usize) -> impl Iterator<Item = f64> + use<> {
         let (from, step) = (self.0, (target - self.0) / n as f64);
         self.0 = target;
@@ -653,6 +658,11 @@ pub struct Still {
 }
 
 impl Still {
+    /// It was always at `x`: what is born with a constant does not jump.
+    pub fn rest(&mut self, x: f64) {
+        (self.x, self.y) = (x, 0.0);
+    }
+
     /// `k` is near 1: what stays of the last output.
     pub fn tick(&mut self, x: f64, k: f64) -> f64 {
         self.y = x - self.x + k * self.y;

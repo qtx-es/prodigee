@@ -12,6 +12,7 @@ use std::sync::Arc;
 mod lanterns;
 mod neon;
 mod table;
+mod velvet;
 
 pub struct DemoSong {
     pub name: &'static str,
@@ -24,6 +25,7 @@ pub const SONGS: &[DemoSong] = &[
     DemoSong { name: "Neon weather", about: "Electronic, 126 bpm: big saws, a voice in pieces, a vocoder, and everything that breathes with the kick", make: neon::song },
     DemoSong { name: "Seven lanterns", about: "Acoustic and orchestral, in seven: felt piano, flute, strings of a network, choirs, an organ and big drums, in 7.1.4", make: lanterns::song },
     DemoSong { name: "A place at the table", about: "One tune from hand to hand with the recorded instruments: a piano, a café, a square, an orchestra, a band, and all of them at once", make: table::song },
+    DemoSong { name: "Velvet engine", about: "Low guitars that weigh and float, and the synthesizers of a night drive: from a whisper under water to a wall of everything", make: velvet::song },
 ];
 
 /// Step, key, length and velocity.
@@ -66,11 +68,12 @@ impl Song {
         }
     }
 
-    /// With a `cycle` over 0 the notes repeat until the end of the clip.
+    /// With a `cycle` over 0 the notes repeat until the end of the clip. What starts
+    /// after the end is left out.
     fn clip(&mut self, id: &str, name: &str, start: f32, len: f32, cycle: f32, notes: &[N]) {
         let clip = self.clips.entry(id.into()).or_default();
         *clip += 1;
-        let notes: Vec<_> = notes.iter().map(|&(step, pitch, len, vel)| json!({"step": step, "pitch": pitch, "len": len, "vel": vel})).collect();
+        let notes: Vec<_> = notes.iter().filter(|n| n.0 < if cycle > 0.0 { cycle } else { len }).map(|&(step, pitch, len, vel)| json!({"step": step, "pitch": pitch, "len": len, "vel": vel})).collect();
         self.ops.push(json!({"op": "clip", "id": id, "clip": *clip, "start": start, "len": len, "cycle": cycle, "notes": notes}));
         self.ops.push(json!({"op": "mark", "id": id, "clip": *clip, "name": name}));
     }

@@ -65,20 +65,20 @@ pub fn song() -> (Project, Takes) {
 impl Song {
     /// A recorded instrument with its channel. `level` and `pan` of the channel,
     /// and how much of it goes to the room and to the hall.
-    fn real(&mut self, id: &str, sound: &str, params: Value, [level, pan, room, hall]: [f32; 4]) {
+    pub(super) fn real(&mut self, id: &str, sound: &str, params: Value, [level, pan, room, hall]: [f32; 4]) {
         self.lone(id, sound, params, [level, pan, room, hall]);
         self.wire(&format!("{id}.out>{id}_ch.in"));
     }
 
     /// The same without its cable, for what goes through something else.
-    fn lone(&mut self, id: &str, sound: &str, params: Value, [level, pan, room, hall]: [f32; 4]) {
+    pub(super) fn lone(&mut self, id: &str, sound: &str, params: Value, [level, pan, room, hall]: [f32; 4]) {
         self.ops.push(json!({"op": "add", "kind": "sampler", "id": id}));
         self.ops.push(json!({"op": "library", "id": id, "sound": sound}));
         self.set(id, params);
         self.add("channel", &format!("{id}_ch"), "", json!({"level": level, "pan": pan, "send1": room, "send2": hall}));
     }
 
-    fn loose(&mut self, ids: &str, how: f32) {
+    pub(super) fn loose(&mut self, ids: &str, how: f32) {
         for id in ids.split_whitespace() {
             self.ops.push(json!({"op": "track", "id": id, "groove": {"loose": how, "accent": 0.12}}));
         }
@@ -111,16 +111,16 @@ fn broken(all: &[&[u8]], each: f32, len: f32, vel: f32, up: i32) -> Vec<N> {
 }
 
 /// The same hits in each of the bars.
-fn bars(n: usize, one: &[N]) -> Vec<N> {
+pub(super) fn bars(n: usize, one: &[N]) -> Vec<N> {
     (0..n).flat_map(|b| moved(one, b as f32 * BAR, 0)).collect()
 }
 
 /// Its root and its octave, with their rhythm: step, semitones up, length and velocity.
-fn bass(roots: &[u8], one: &[(f32, i32, f32, f32)]) -> Vec<N> {
+pub(super) fn bass(roots: &[u8], one: &[(f32, i32, f32, f32)]) -> Vec<N> {
     roots.iter().enumerate().flat_map(|(b, r)| one.iter().map(move |&(s, up, l, v)| (b as f32 * BAR + s, (*r as i32 + up) as u8, l, v))).collect()
 }
 
-fn part(notes: &[N], from: f32, to: f32) -> Vec<N> {
+pub(super) fn part(notes: &[N], from: f32, to: f32) -> Vec<N> {
     notes.iter().filter(|n| (from..to).contains(&n.0)).map(|n| (n.0 - from, n.1, n.2, n.3)).collect()
 }
 

@@ -12,6 +12,7 @@ All that was asked for is done, tested and in `main`. There is nothing half made
 
 | What | Where |
 |---|---|
+| A demo song of low guitars and night synthesizers. Making it showed that Saturator, Drive and Heat gave a blow when they were born: now they start at rest, and a test sends silence through every effect and preset | `songs/velvet.rs`, `silence_goes_through_as_silence` |
 | A library of 76 recorded instruments, the operation that puts them in a module, a better reader of samples, and a demo song with all of them | `library/`, `library.rs`, `tools/library/`, `songs/table.rs` |
 | Two drum machines modelled on real ones, an analog one made of circuits and a digital one made of 8-bit chips. The digital one also plays the recordings that are dropped on it | `modules/drums_*.rs`, `modules/beat_drum.rs` |
 | **Reset** (Ctrl+Shift+R): the sound engine stops and starts again where the song was | `App::restart`, `App::reset` in `app.rs` |

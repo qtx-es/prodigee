@@ -30,7 +30,7 @@ pub static SPEC: Spec = Spec {
     zones: 0,
     latency: |_| Quad::LATE,
     plugin: None,
-    build: |_| Box::new(Drive { quad: Quad::default(), dry: Dry::new(Quad::LATE), smooth: Default::default(), still: Default::default(), before: Default::default(), after: Default::default(), gain: Ramp::default() }),
+    build: |_| Box::new(Drive { quad: Quad::default(), dry: Dry::new(Quad::LATE), smooth: Default::default(), still: Default::default(), before: Default::default(), after: Default::default(), gain: Ramp::default(), settled: false }),
 };
 
 const PRESETS: &[Preset] = &[
@@ -52,6 +52,8 @@ struct Drive {
     before: [[BiquadState; 2]; 2],
     after: [BiquadState; 2],
     gain: Ramp,
+    /// It did not sound yet: it starts at rest, without the jump of its bias.
+    settled: bool,
 }
 
 impl Processor for Drive {
@@ -71,6 +73,9 @@ impl Processor for Drive {
                 *x = before[1].tick(&mut states[1], y);
             }
         }
+        if !self.settled {
+            self.gain.jump(db(g(P::drive)));
+        }
         let gains: [f64; BLOCK] = {
             let mut ramp = self.gain.to(db(g(P::drive)), BLOCK);
             std::array::from_fn(|_| ramp.next().unwrap_or(1.0))
@@ -78,31 +83,38 @@ impl Processor for Drive {
         let mut fine = self.quad.up(&x[0], &x[1]);
         let ln_cosh = |x: f64| x.abs() + (-2.0 * x.abs()).exp().ln_1p() - std::f64::consts::LN_2;
         // what stands still at the output only depends on the bias
+        let bend = |smooth: &mut Smooth, x: f64, gain: f64| {
+            let z = x * gain + bias;
+            match shape {
+                0 => smooth.tick(z, f64::tanh, ln_cosh),
+                1 => smooth.tick(z, |z| z.clamp(-1.0, 1.0), |z| if z.abs() < 1.0 { 0.5 * z * z } else { z.abs() - 0.5 }),
+                2 => smooth.tick(z, f64::sin, |z| -z.cos()),
+                // two diodes face to face: they open little by little
+                3 => smooth.tick(z, |z| z / (1.0 + z * z).sqrt(), |z| (1.0 + z * z).sqrt()) * 0.9 + 0.1 * (0.3 * z).tanh(),
+                4 => {
+                    // each side has its own limit
+                    let z = z * 2.5;
+                    smooth.tick(z, |z| if z > 0.0 { z.tanh() } else { 0.6 * (z / 0.35).tanh() }, |z| if z > 0.0 { ln_cosh(z) } else { 0.21 * ln_cosh(z / 0.35) })
+                }
+                5 => smooth.tick(z, |z| z.abs().tanh() * 1.6, |z| ln_cosh(z) * z.signum() * 1.6),
+                _ => {
+                    // the steps of few bits, the fewer the more drive
+                    let steps = 2f64.powf(8.0 - gain.log2() as f64 * 0.75).max(2.0);
+                    (((x + bias / steps) * steps).round() / steps).clamp(-1.0, 1.0)
+                }
+            }
+        };
         for (c, x) in fine.iter_mut().enumerate() {
             let smooth = &mut self.smooth[c];
+            if !self.settled {
+                bend(smooth, 0.0, gains[0]);
+                self.still[c].rest(bend(smooth, 0.0, gains[0]));
+            }
             for (i, x) in x.iter_mut().enumerate() {
-                let z = (*x * gains[i / 4]) as f64 + bias;
-                let y = match shape {
-                    0 => smooth.tick(z, f64::tanh, ln_cosh),
-                    1 => smooth.tick(z, |z| z.clamp(-1.0, 1.0), |z| if z.abs() < 1.0 { 0.5 * z * z } else { z.abs() - 0.5 }),
-                    2 => smooth.tick(z, f64::sin, |z| -z.cos()),
-                    // two diodes face to face: they open little by little
-                    3 => smooth.tick(z, |z| z / (1.0 + z * z).sqrt(), |z| (1.0 + z * z).sqrt()) * 0.9 + 0.1 * (0.3 * z).tanh(),
-                    4 => {
-                        // each side has its own limit
-                        let z = z * 2.5;
-                        smooth.tick(z, |z| if z > 0.0 { z.tanh() } else { 0.6 * (z / 0.35).tanh() }, |z| if z > 0.0 { ln_cosh(z) } else { 0.21 * ln_cosh(z / 0.35) })
-                    }
-                    5 => smooth.tick(z, |z| z.abs().tanh() * 1.6, |z| ln_cosh(z) * z.signum() * 1.6),
-                    _ => {
-                        // the steps of few bits, the fewer the more drive
-                        let steps = 2f64.powf(8.0 - gains[i / 4].log2() as f64 * 0.75).max(2.0);
-                        (((*x + bias / steps) * steps).round() / steps).clamp(-1.0, 1.0)
-                    }
-                };
-                *x = self.still[c].tick(y, 0.99985) as f64;
+                *x = self.still[c].tick(bend(smooth, *x, gains[i / 4]), 0.99985);
             }
         }
+        self.settled = true;
         let y = self.quad.down(&fine);
         let out = &mut out[0];
         for i in 0..BLOCK {
