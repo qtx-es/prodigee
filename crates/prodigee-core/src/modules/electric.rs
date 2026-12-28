@@ -35,6 +35,7 @@ const PRESETS: &[Preset] = &[
     Preset { name: "Dyno", group: "Tines", params: "hard=0.8 bell=1 bark=0.35 place=0.6 high=7 low=-3 chorus=0.6" },
     Preset { name: "Neo soul", group: "Tines", params: "hard=0.25 bell=0.3 bark=0.6 high=-4 low=2 drive=0.35 t_depth=0.3 t_rate=3 age=0.35" },
     Preset { name: "Night club", group: "Tines", params: "hard=0.35 bell=0.4 bark=0.5 chorus=0.4 hall=0.3 release=0.3" },
+    Preset { name: "Under a fuzz", group: "Tines", params: "hard=0.9 bell=0.35 bark=1 high=8 low=-4 thump=0.4 release=0.03" },
     Preset { name: "Small and round", group: "Tines", params: "model=small_tines hard=0.4 bark=0.3 t_depth=0.4 t_way=both" },
     Preset { name: "Reed piano", group: "Reeds", params: "model=reeds hard=0.5 bark=0.55 t_depth=0.35 t_rate=5.6 t_way=both" },
     Preset { name: "Super reeds", group: "Reeds", params: "model=reeds hard=0.75 bark=0.9 drive=0.55 high=2 t_depth=0.5 t_way=both level=-9" },

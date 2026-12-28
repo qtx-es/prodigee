@@ -44,6 +44,8 @@ pub static SPEC: Spec = Spec {
         Preset { name: "Wall, right", group: "Valves", params: "amp=modern_circuit gain=0.45 cab=green_vintage gate=-62 room=0.05 level=-2" },
         Preset { name: "Lead that sings", group: "Valves", params: "amp=hot_valves gain=0.5 middle=0.6 cab=vintage_2 room=0.2" },
         Preset { name: "Dark record", group: "Valves", params: "amp=lead_circuit gain=0.45 cab=dark_record gate=-60 room=0.08 level=-2" },
+        Preset { name: "Keys, middle", group: "Keys", params: "amp=hot_valves gain=0.7 bass=0.35 middle=0.7 treble=0.7 presence=0.7 cab=vintage_1 gate=-60 room=0.1 level=-3" },
+        Preset { name: "Keys, sides", group: "Keys", params: "amp=tight_valves gain=0.55 bass=0.35 middle=0.7 treble=0.7 presence=0.7 cab=vintage_1 gate=-48 room=0.05 level=-5" },
         Preset { name: "Round bass", group: "Bass", params: "amp=bass_round gain=0.35 cab=1x15_bass level=-4" },
         Preset { name: "Bass with teeth", group: "Bass", params: "amp=bass_bite gain=0.6 cab=4x10_bass treble=0.6 level=-7" },
         Preset { name: "Box in the corner", group: "Colors", params: "amp=crunch gain=0.6 cab=1x8_small far=0.6 room=0.5 level=-5" },

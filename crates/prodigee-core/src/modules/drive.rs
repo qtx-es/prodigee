@@ -38,6 +38,8 @@ const PRESETS: &[Preset] = &[
     Preset { name: "Green pedal", group: "Drive", params: "shape=diode drive=24 tight=300 focus=720 push=9 tone=4200 level=-14" },
     Preset { name: "Wall", group: "Drive", params: "shape=hard drive=30 tight=110 focus=1200 push=6 tone=6000 level=-18" },
     Preset { name: "Old fuzz", group: "Drive", params: "shape=fuzz drive=34 bias=0.4 tight=60 tone=5000 level=-17" },
+    Preset { name: "Keys with weight", group: "Drive", params: "shape=hard drive=30 tight=180 focus=1500 push=12 tone=10000 level=-18" },
+    Preset { name: "Keys with teeth", group: "Drive", params: "shape=fuzz drive=34 bias=0.4 tight=300 focus=1300 push=12 tone=9000 level=-17" },
     Preset { name: "Octave up", group: "Drive", params: "shape=octave drive=20 tight=80 tone=7000 level=-11" },
     Preset { name: "Dirt below", group: "Parallel", params: "shape=diode drive=30 tight=200 tone=5000 level=-9 mix=0.35" },
     Preset { name: "Folded bass", group: "Parallel", params: "shape=fold drive=14 tight=20 tone=7000 level=-12 mix=0.6" },

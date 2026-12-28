@@ -48,6 +48,10 @@ All that was asked for is done, tested and in `main`. There is nothing half made
 - `LOUD` in `amp.rs` says how loud each amplifier comes out for each gain and master, so that the knobs only change the colour. After changing one: `cargo test --release -p prodigee-core --lib how_loud -- --ignored --nocapture` writes it again.
 - What is at rest gives zero (`Stage::warm`): otherwise turning a knob in silence was a blow.
 
+### Keys that seem guitars
+
+- The riff of the demo song has no guitar: it is the electric piano `Under a fuzz`, the distortions `Keys with weight` and `Keys with teeth`, and the amplifiers `Keys, middle` and `Keys, sides`. What makes it bite is to take the bass away **before** the fuzz (180 to 300 Hz) and push near 1.3 kHz: with the bass inside, all that comes out is below 250 Hz.
+
 ### The window
 
 - **`look.rs` has the letters, the colors and the icons**, and `widgets.rs` the knobs, faders and meters. What is on is amber and the rest is grey: the colors left are those of the modules. No icon is a file: they are lines in a square of 16.
