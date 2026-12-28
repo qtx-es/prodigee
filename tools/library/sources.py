@@ -3,7 +3,7 @@ each sound plays them. `build.py` does the work."""
 
 VSCO, VCSL = 'sgossner/VSCO-2-CE', 'sgossner/VCSL'
 KARO = 'sfzinstruments/karoryfer.'
-RUSTY, JAZZ = KARO + 'big-rusty-drums', 'sfzinstruments/virtuosity_drums'
+RUSTY, JAZZ, METAL = KARO + 'big-rusty-drums', 'sfzinstruments/virtuosity_drums', 'sfzinstruments/DrumGizmo.MuldjordKit'
 ZITHERS, STRUCK, SKINS = 'Chordophones/Zithers/', 'Idiophones/Struck Idiophones/', 'Membranophones/Struck Membranophones/'
 
 CREDITS = {
@@ -11,6 +11,7 @@ CREDITS = {
     VCSL: ('Versilian Community Sample Library', 'Versilian Studios and contributors', 'CC0 1.0'),
     RUSTY: ('Big Rusty Drums', 'Karoryfer Samples', 'CC0 1.0'),
     JAZZ: ('Virtuosity Drums', 'Versilian Studios and Karoryfer Samples', 'CC0 1.0'),
+    METAL: ('MuldjordKit', 'Lars Muldjord for DrumGizmo', 'CC BY 4.0'),
     KARO + 'shinyguitar': ('Shinyguitar', 'Karoryfer Samples (D. Smolken)', 'CC0 1.0'),
     KARO + 'black-and-green-guitars': ('Black And Green Guitars', 'Karoryfer Samples (Brian Wood)', 'CC0 1.0'),
     KARO + 'black-and-blue-basses': ('Black And Blue Basses', 'Karoryfer Samples', 'CC0 1.0'),
@@ -113,6 +114,29 @@ kit('brushes', 'Brush Kit', 'the same kit played with brushes, with a softer kic
     rust([48, 50], 'tom_14/brush', 't14_b', layers=3, turns=2, seconds=1.3, gain=-2.0, pan=0.35),
     rust([49, 57], 'crash_17/brush', 'cr_b', layers=2, turns=2, seconds=4.0, gain=-8.0, pan=0.45),
     rust([51, 53, 59], 'ride_22/brush', 'rd_b', layers=3, turns=2, seconds=3.0, gain=-9.0, pan=-0.4),
+])
+def metal(keys, what, close, wide=0.6, room=0.35, **k):
+    # sixteen microphones heard every hit: the near ones with their place, those over the kit and those of the room
+    mics = {**close, 'OHL': (wide, 0.0), 'OHR': (0.0, wide), 'AmbL': (room, 0.0), 'AmbR': (0.0, room)}
+    where = f'DrumGizmo/MuldjordKit/Samples/{what}'
+    return dict(piece(keys, METAL, [(where, g, rf'(?P<r>\d+)-{what}-{m}\.flac') for m, g in mics.items()], '', **k), sort=True)
+kit('metal', 'Metal Kit', 'a large kit hit hard, with two kicks, in a room: up to six layers and five takes of each piece, by their near, high and far microphones', [
+    metal([36], 'KdrumR', {'KdrumR': 1.0}, 0.35, 0.3, layers=4, turns=4, seconds=0.9, gain=2.0),
+    metal([35], 'KdrumL', {'KdrumL': 1.0}, 0.35, 0.3, layers=4, turns=4, seconds=0.9, gain=2.0),
+    metal([38], 'Snare', {'Snare_top': 1.0, 'Snare_bottom': 0.45}, layers=6, turns=5, seconds=1.1),
+    metal([40], 'SnareRest', {'Snare_top': 1.0, 'Snare_bottom': 0.45}, layers=2, turns=3, seconds=0.8, gain=-3.0),
+    metal([42, 44], 'HihatClosed', {'Hihat': (0.6, 1.0)}, layers=5, turns=4, seconds=0.6, gain=-9.0, choke=1),
+    metal([46, 26], 'HihatOpen', {'Hihat': (0.6, 1.0)}, layers=5, turns=3, seconds=2.6, gain=-9.0, choke=1),
+    metal([48, 50], 'Tom1', {'Tom1': (0.65, 1.0)}, layers=4, turns=2, seconds=1.6, gain=-1.0),
+    metal([45, 47], 'Tom2', {'Tom2': (0.9, 0.9)}, layers=4, turns=2, seconds=1.8, gain=-1.0),
+    metal([43], 'Tom3', {'Tom3': (1.0, 0.7)}, layers=4, turns=2, seconds=2.0, gain=-1.0),
+    metal([41], 'Tom4', {'Tom4': (1.0, 0.45)}, layers=4, turns=2, seconds=2.2, gain=-1.0),
+    metal([49], 'CrashL', {}, 1.0, 0.4, layers=3, turns=2, seconds=4.5, gain=-6.0),
+    metal([57], 'CrashR', {}, 1.0, 0.4, layers=3, turns=2, seconds=4.5, gain=-6.0),
+    metal([52], 'China', {}, 1.0, 0.4, layers=3, turns=2, seconds=4.0, gain=-6.0),
+    metal([51], 'RideR', {'RideR': (0.4, 0.7)}, 0.5, 0.2, layers=4, turns=2, seconds=3.5, gain=-10.0),
+    metal([59], 'RideL', {'RideL': (0.7, 0.4)}, 0.5, 0.2, layers=4, turns=2, seconds=3.5, gain=-10.0),
+    metal([53], 'RideRBell', {'RideR': (0.4, 0.7)}, 0.5, 0.2, layers=4, turns=2, seconds=3.5, gain=-10.0),
 ])
 def jazz(keys, what, code, mics=(('mid', 1.0), ('oh', 0.8)), rr=True, **k):
     name = r'(?:mid|oh|kickmic)_' + what + '_' + code + r'_vl(?P<l>\d+)' + (r'_rr(?P<r>\d)' if rr else '') + r'\.flac'

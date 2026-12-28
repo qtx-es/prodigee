@@ -8,6 +8,7 @@ They were cut, tuned, evened, looped and compressed by `tools/library/build.py`.
 | [Versilian Community Sample Library](https://github.com/sgossner/VCSL) | Versilian Studios and contributors | CC0 1.0 |
 | [Big Rusty Drums](https://github.com/sfzinstruments/karoryfer.big-rusty-drums) | Karoryfer Samples | CC0 1.0 |
 | [Virtuosity Drums](https://github.com/sfzinstruments/virtuosity_drums) | Versilian Studios and Karoryfer Samples | CC0 1.0 |
+| [MuldjordKit](https://github.com/sfzinstruments/DrumGizmo.MuldjordKit) | Lars Muldjord for DrumGizmo | CC BY 4.0 |
 | [Shinyguitar](https://github.com/sfzinstruments/karoryfer.shinyguitar) | Karoryfer Samples (D. Smolken) | CC0 1.0 |
 | [Black And Green Guitars](https://github.com/sfzinstruments/karoryfer.black-and-green-guitars) | Karoryfer Samples (Brian Wood) | CC0 1.0 |
 | [Black And Blue Basses](https://github.com/sfzinstruments/karoryfer.black-and-blue-basses) | Karoryfer Samples | CC0 1.0 |

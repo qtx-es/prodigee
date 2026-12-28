@@ -15,6 +15,8 @@ pub mod equalizer;
 pub mod filter;
 pub mod gate;
 pub mod graintable;
+pub mod guitar;
+mod heads;
 pub mod heat;
 pub mod layers;
 pub mod lfo;

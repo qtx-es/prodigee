@@ -303,6 +303,7 @@ pub static CATALOG: &[&Spec] = &[
     &modules::object::SPEC,
     &modules::piano::SPEC,
     &modules::electric::SPEC,
+    &modules::guitar::SPEC,
     &modules::organ::SPEC,
     &modules::acoustic::MALLETS,
     &modules::acoustic::WORLD,

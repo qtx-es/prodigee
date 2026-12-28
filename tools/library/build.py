@@ -223,7 +223,8 @@ def work(job):
     xs = [(read(p), g) for p, g in paths]
     sr = xs[0][0][1]
     n = max(len(x) for (x, _), _ in xs)
-    x = sum(np.pad(x, ((0, n - len(x)), (0, 0))) * g for (x, _), g in xs)
+    # a gain, or one for each side
+    x = sum(np.pad(x, ((0, n - len(x)), (0, 0))) * np.array(g) for (x, _), g in xs)
     x = trim(x, sr, j['loop'])
     r = dict(j, file=os.path.basename(out)[:-4])
     if j.get('note') is not None:
@@ -279,12 +280,36 @@ def plan(cache, s, trees):
                     add([(found[n, l, r], 1.0)], f"{n.lower().replace('#', 's')}_{i + 1}{'abcdefgh'[t]}", note=None if drum else k, drum=drum, place=k, layer=rank(l), turn=t, loop=s['loop'], seconds=s['seconds'], mono=s['mono'], piece=0)
     else:
         for q, p in enumerate(s['pieces']):
-            found = [(pick(trees[p['repo']][folder], p['name'], 0, 0, 0), g) for folder, g in p['mics']]
+            found = [(pick(trees[p['repo']][folder], name[0] if name else p['name'], 0, 0, 0), g) for folder, g, *name in p['mics']]
+            if p.get('sort'):
+                found = by_force(found, p, cache)
             assert found[0][0], (s['key'], p['name'], sorted(trees[p['repo']][p['mics'][0][0]])[:4])
             for i, l in enumerate(spread({l for _, l, _ in found[0][0]}, p['layers'], p['soft'])):
                 for t, r in enumerate(sorted(r for _, o, r in found[0][0] if o == l)[:p['turns']]):
                     add([(f['', l, r], g) for f, g in found if ('', l, r) in f], f"k{p['keys'][0]}_{i + 1}{'abcdefgh'[t]}", note=None, place=0, layer=rank(l), turn=t, loop=False, seconds=p['seconds'], mono=False, piece=q)
     return jobs
+
+
+def by_force(found, p, cache):
+    """Hits that only have a number: from the softest to the hardest, in layers."""
+    def bring(path):
+        owner, name, rest = os.path.relpath(path, cache).split(os.sep, 2)
+        return fetch(f'https://raw.githubusercontent.com/{owner}/{name}/HEAD/' + urllib.parse.quote(rest), path)
+    def force(hit):
+        # some takes are empty
+        e = level(read(bring(found[0][0][hit]))[0], 48000, 5)
+        return e.max() if len(e) else 0.0
+    with ThreadPoolExecutor(8) as pool:
+        hits = sorted(found[0][0], key=dict(zip(found[0][0], pool.map(force, found[0][0]))).get)
+        hits = [h for h in hits if force(h) > 1e-4]
+    groups = [list(g) for g in np.array_split(np.arange(len(hits)), min(p['layers'], len(hits)))]
+    # the ones in the middle of each group are the most alike
+    name = {}
+    for i, group in enumerate(groups):
+        cut = max(0, len(group) - p['turns'])
+        for t, h in enumerate(group[cut // 2:cut // 2 + p['turns']]):
+            name[hits[h]] = ('', str(i + 1), t + 1)
+    return [({name[h]: path for h, path in f.items() if h in name}, g) for f, g in found]
 
 
 def zones(s, rows):
