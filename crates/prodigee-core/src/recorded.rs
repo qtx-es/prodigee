@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 pub const FILE: &str = "guitars/mahogany.guitar";
 /// What each piece is, in the order of the table.
-pub const KINDS: [&str; 12] = ["body", "stroke", "down", "up", "mute", "hammer", "pull", "slide", "stop", "pinch", "squeak", "scrape"];
+pub const KINDS: [&str; 14] = ["body", "stroke", "down", "up", "mute", "hammer", "pull", "slide", "stop", "pinch", "squeak", "scrape", "bend", "unbend"];
 pub const BODY: usize = 0;
 pub const STROKE: usize = 1;
 pub const DOWN: usize = 2;
@@ -21,6 +21,8 @@ pub const STOP: usize = 8;
 pub const PINCH: usize = 9;
 pub const SQUEAK: usize = 10;
 pub const SCRAPE: usize = 11;
+pub const BEND: usize = 12;
+pub const UNBEND: usize = 13;
 pub const FRETS: usize = 24;
 /// Samples of each step of the envelopes.
 pub const STEP: usize = 320;
@@ -39,6 +41,8 @@ pub struct Clip {
     pub peak: f64,
     /// What brings it closer to the others of its string: no hand hits that unevenly.
     pub even: f64,
+    /// dB over the usual stroke of its string.
+    pub force: f64,
 }
 
 #[derive(Deserialize)]
@@ -113,7 +117,7 @@ impl Recorded {
             let at = starts[piece] + at;
             let peak = data[at..at + len].iter().map(|x| x.unsigned_abs()).max()? as f64 / 32767.0;
             keyed.push((place(kind, 6 - string, fret as usize), clips.len() as u16));
-            clips.push(Clip { string: 6 - string, fret, to, at, len, mark, cents: cents.clamp(-30.0, 30.0), peak, even: 1.0 });
+            clips.push(Clip { string: 6 - string, fret, to, at, len, mark, cents: cents.clamp(-30.0, 30.0), peak, even: 1.0, force: 0.0 });
         }
         keyed.sort_unstable();
         let mut table = vec![0u32; place(KINDS.len(), 0, 0) + 1];
@@ -125,7 +129,7 @@ impl Recorded {
         }
         let env = data.chunks(STEP).map(|x| (x.iter().map(|x| (*x as f64 / 32767.0).powi(2)).sum::<f64>() / x.len() as f64).sqrt() as f32).collect();
         let mut all = Recorded { rate: head.rate, data, clips, table, order: keyed.iter().map(|k| k.1).collect(), env };
-        for kind in [BODY, STROKE, DOWN, UP, MUTE, HAMMER, PULL, SLIDE, PINCH] {
+        for kind in [BODY, STROKE, DOWN, UP, MUTE, HAMMER, PULL, SLIDE, PINCH, BEND, UNBEND] {
             for s in 0..6 {
                 // muted ones are as strong as muted ones are; the rest, as the bodies
                 let like = if matches!(kind, MUTE | PINCH) { kind } else { BODY };
@@ -137,6 +141,7 @@ impl Recorded {
                 let middle = peaks[peaks.len() / 2];
                 for i in all.table[place(kind, s, 0)] as usize..all.table[place(kind, s, FRETS - 1) + 1] as usize {
                     let c = &mut all.clips[all.order[i] as usize];
+                    c.force = 20.0 * (c.peak.max(1e-4) / middle).log10();
                     c.even = (middle / c.peak.max(1e-4)).powf(0.7).clamp(0.3, 3.0);
                 }
             }

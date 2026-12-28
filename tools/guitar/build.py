@@ -59,6 +59,34 @@ def cents(x, key):
     return out / much if much else None
 
 
+def straight(x, key):
+    """A bend, that starts and arrives exactly in tune: only that is changed, not its way."""
+    grid = np.arange(key - 3, key + 3.5, 0.04)
+    t = np.arange(0, len(x) - 1600, 320)
+    p = np.array([grid[int(np.argmax(comb(x[i:i + 1600], grid, parts=5)))] for i in t])
+    if len(p) < 30:
+        return x, 0, 0, 0
+    p = np.array([np.median(p[max(0, i - 2):i + 3]) for i in range(len(p))])
+    a = np.median(p[2:8])
+    b = np.median(p[-14:-4])
+    far = int(round(b - a))
+    if abs(a - key) > 0.45 or abs(far) not in (1, 2) or abs(b - a - far) > 0.55:
+        return x, 0, 0, 0
+    way = np.clip((p - a) / (b - a), 0, 1)
+    first = int(np.argmax(way > 0.12))
+    if first < 4 or first > len(p) - 20:
+        return x, 0, 0, 0
+    way[:first - 3] = 0
+    way = np.convolve(np.pad(np.maximum.accumulate(way), 2, mode='edge'), np.ones(5) / 5, 'valid')
+    off = (key - a) * (1 - way) + (key + far - b) * way
+    # where each new sample was
+    speed = 2 ** (np.interp(np.arange(len(x)), t + 800, off) / 12)
+    y = soxr.resample(x, SR, SR * 4)
+    at = np.cumsum(speed)
+    at = at[at < len(x) - 4]
+    return np.interp(at * 4, np.arange(len(y)), y), int(np.argmax(at >= first * 320 + 480)), len(at) - 960, far
+
+
 def one(f):
     how, name = f.split('/')[-2], os.path.basename(f)
     m = re.search(r'-(\d+)_(\d)s_DI', name)
@@ -137,6 +165,11 @@ def one(f):
         a = key_of(x[sec(.04):sec(.2)], string)
         if how in ('vibrato', 'bend'):
             keep('stroke', a, 0, sec(.18), tune=cents(x[sec(.01):], OPEN[string] + a))
+            if how == 'bend':
+                y, mark, end, far = straight(x[:tail], OPEN[string] + a)
+                if far:
+                    x = y
+                    keep('bend' if far > 0 else 'unbend', a, max(0, mark - 480), end, mark=mark, to=a + far, tune=0)
             return out
         b = key_of(x[max(sec(.2), tail - sec(.2)):tail - sec(.02)], string)
         if a == b or abs(a - b) > 4 or (how == 'hammer-on' and b < a) or (how == 'pull-off' and b > a):
@@ -161,7 +194,7 @@ def one(f):
         kind = {'hammer-on': 'hammer', 'pull-off': 'pull', 'slide': 'slide'}[how]
         early = 480 if how != 'slide' else 1600
         keep('stroke', a, 0, mark - 480 - early // 3, tune=cents(x[sec(.02):], ka))
-        keep(kind, a, max(0, mark - early), min(tail, mark + sec(.4)), mark=mark, to=b, tune=cents(x[mark + 640:], kb))
+        keep(kind, a, max(0, mark - early), min(tail, mark + sec(.4)), mark=mark, to=b, tune=cents(x[max(mark + 640, min(tail, mark + sec(.4)) - 4800):], kb))
         return out
     if how == 'scratch' and 'fingers' in name:
         keep('squeak', 0, 0, min(len(x), sec(.5)), fade=0.05)
@@ -212,7 +245,7 @@ def main(folder, to):
     for k, n in sorted(count.items()):
         a = [c for c in keep if c['kind'] == k]
         places = {(c['string'], c['fret']) for c in a}
-        print(f'{k:8} {n:5}  places {len(places):4}  median {np.median([len(c["data"]) for c in a]) / SR:.2f} s  cents {np.percentile([c["cents"] for c in a], [5, 50, 95]).round()}  mark {np.median([c["mark"] for c in a]) / SR:.3f}', collections.Counter(c['to'] - c['fret'] for c in a) if k in ('hammer', 'pull', 'slide') else '')
+        print(f'{k:8} {n:5}  places {len(places):4}  median {np.median([len(c["data"]) for c in a]) / SR:.2f} s  cents {np.percentile([c["cents"] for c in a], [5, 50, 95]).round()}  mark {np.median([c["mark"] for c in a]) / SR:.3f}', collections.Counter(c['to'] - c['fret'] for c in a) if k in ('hammer', 'pull', 'slide', 'bend', 'unbend') else '')
     print('odd', [(c['name'], c['odd']) for c in keep if 'odd' in c][:12], sum('odd' in c for c in keep))
 
 

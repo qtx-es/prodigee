@@ -37,7 +37,8 @@ fn tone(x: &[f64], f: f64, sr: f64) -> f64 {
 /// Cents from where the string should be to where it is.
 fn cents(x: &[f64], key: f64, sr: f64) -> f64 {
     (-60..=60).map(|c| c as f64).max_by(|a, b| {
-        let at = |c: &f64| tone(x, 440.0 * ((key - 69.0 + c / 100.0) / 12.0).exp2(), sr);
+        // with several partials: the first one of a real string can be the weakest
+        let at = |c: &f64| (1..=4).map(|k| tone(x, 440.0 * ((key - 69.0 + c / 100.0) / 12.0).exp2() * k as f64, sr)).sum::<f64>();
         at(a).total_cmp(&at(b))
     }).unwrap()
 }
@@ -125,4 +126,54 @@ fn the_neck_is_rounder_and_new_strings_brighter() {
     let plain = of(json!({}));
     assert!(of(json!({"pickup": "neck"})) < plain);
     assert!(of(json!({"fresh": 1})) > plain && of(json!({"fresh": -1})) < plain && of(json!({"tone": 0.2})) < plain);
+}
+#[test]
+fn bends_arrive_and_come_back() {
+    // two that were recorded, and one that nobody did
+    for (from, to) in [(62, 64), (52, 53), (69, 72)] {
+        let line = [(0.0, from, 4.2, 0.9), (4.0, to, 6.2, 0.9), (10.0, from, 6.0, 0.9)];
+        let x = dry(json!({"ties": "bends"}), &line, 18.0);
+        for (start, key, _, _) in line {
+            let off = cents(at(&x, start + 2.0, start + 4.0), key as f64, SR);
+            assert!(off.abs() <= 15.0, "{from} to {to}: {key} is {off} cents away");
+        }
+        // it goes through what is in between: for a moment, that is what sounds
+        let fourth = |x: &[f64], key: f64| tone(x, 1760.0 * ((key - 69.0) / 12.0).exp2(), SR);
+        let through = (0..60).any(|i| {
+            let x = at(&x, 3.9 + i as f64 * 0.04, 4.3 + i as f64 * 0.04);
+            fourth(x, (from + to) as f64 / 2.0) > fourth(x, from as f64).max(fourth(x, to as f64))
+        });
+        assert!(through, "{from} to {to} jumps");
+    }
+}
+
+#[test]
+fn a_weak_stroke_is_darker_and_not_only_lower() {
+    let of = |vel: f64| dry(json!({}), &[(0.0, 52, 6.0, vel)], 8.0);
+    let [weak, middle, strong] = [0.3, 0.65, 1.0].map(of);
+    assert!(rms(&weak) < rms(&middle) * 0.7 && rms(&middle) < rms(&strong) * 0.8);
+    // what is over 2 kHz, against all of it
+    let slope = |x: &[f64]| {
+        let k = 1.0 - (-std::f64::consts::TAU * 2000.0 / SR).exp();
+        let high = (0..5).fold(x.to_vec(), |x, _| {
+            let mut low = 0.0;
+            x.iter().map(|x| {
+                low += k * (x - low);
+                x - low
+            }).collect()
+        });
+        20.0 * (rms(&high) / rms(x)).log10()
+    };
+    assert!(slope(&weak) + 3.5 < slope(&strong), "{} {}", slope(&weak), slope(&strong));
+}
+
+#[test]
+fn a_long_note_ends_up_singing_and_stops() {
+    let of = |feedback: f64| dry(json!({"feedback": feedback, "ties": "off"}), &[(0.0, 57, 32.0, 0.9)], 40.0);
+    let (plain, sings) = (of(0.0), of(0.8));
+    // 220 Hz: the third one is the nearest to where a room sings
+    let third = |x: &[f64]| tone(at(x, 24.0, 30.0), 660.0, SR);
+    assert!(third(&sings) > third(&plain) + 15.0, "{} {}", third(&sings), third(&plain));
+    assert!(rms(at(&sings, 0.0, 4.0)) / rms(at(&plain, 0.0, 4.0)) < 1.05);
+    assert!(rms(at(&sings, 36.0, 40.0)) < 1e-4, "it does not stop");
 }

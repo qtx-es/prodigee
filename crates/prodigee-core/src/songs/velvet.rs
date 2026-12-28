@@ -210,7 +210,7 @@ fn guitars(s: &mut Song) {
     // the wall: two that play the same and are never the same, each one with its amplifier
     for (id, pan, late, take, tone, amp, gain, cab) in [("left", -1.0, 0.0, 1, 1.0, "Wall, left", 0.42, "vintage 1"), ("right", 1.0, 0.06, 2, 0.92, "Wall, right", 0.45, "green vintage")] {
         // what is soft is what the hand stops
-        strung(s, id, "Riff", json!({"low": 37, "take": take, "tone": tone, "loose": 0.006, "tight": 0.6}), [2.2, pan, -20.0, -24.0]);
+        strung(s, id, "Riff", json!({"low": 37, "take": take, "tone": tone, "loose": 0.006, "tight": 0.6, "feedback": 0.55, "pinch": 0.99}), [2.2, pan, -20.0, -24.0]);
         s.add("amp", &format!("{id}_amp"), amp, json!({"gain": gain, "bass": 0.55, "middle": 0.5, "cab": cab}));
         s.wire(&format!("{id}.out>{id}_amp.in {id}_amp.out>{id}_ch.in"));
         s.set(&format!("{id}_ch"), json!({"hpf_on": "on", "hpf": 85, "hmf": -1.5, "hmf_freq": 2300, "hmf_q": 0.6}));
@@ -220,7 +220,14 @@ fn guitars(s: &mut Song) {
         let fifth = |x: f32, r: u8, l: f32| [0, 7, 12].map(|p| (x + late, over(r) + p, l, vel));
         let riff: Vec<N> = RIFF.iter().filter(|n| !n.3).flat_map(|&(x, r, l, _)| fifth(x, r, l)).collect();
         let stops: Vec<N> = RIFF.iter().filter(|n| n.3).flat_map(|&(x, r, l, _)| [(x + late * 0.5, over(r), l, if x % 2.0 == 0.0 { 0.56 } else { 0.47 }), (x + late * 0.5, over(r) + 7, l, 0.44)]).collect();
-        s.clip(id, "It falls", WALL, 256.0, 64.0, &[riff, stops].concat());
+        // the last time around, one of them squeals where the other one falls
+        let four: Vec<N> = (0..4).flat_map(|turn| [&riff[..], &stops[..]].concat().into_iter().map(move |(x, p, l, v)| (x + turn as f32 * 64.0, p, l, v))).filter(|n| late > 0.0 || !(248.0..254.0).contains(&n.0)).collect();
+        let squeal: &[N] = if late > 0.0 { &[] } else { &[(120.0, 56, 5.0, 1.0), (248.0, 59, 6.5, 1.0)] };
+        s.clip(id, "It falls", WALL, 256.0, 0.0, &[&four[..], squeal].concat());
+        // the edge of the pick along the strings, before what is heavy
+        for (from, name) in [(WALL, "Scrape"), (ALL, "Scrape again")] {
+            s.clip(id, name, from - 10.0, 10.0, 0.0, &[(late, if late > 0.0 { 17 } else { 14 }, 9.0, 0.8)]);
+        }
         // in the open part they ring, and one of them has a ninth inside
         let ring: Vec<N> = OPEN_ROOTS.iter().enumerate().flat_map(|(i, &r)| {
             [(0.0, 5.8), (6.0, 5.8), (12.0, 3.8), (16.0, 5.8), (22.0, 5.8), (28.0, 3.8)].into_iter().flat_map(move |(x, l)| {
@@ -242,7 +249,7 @@ fn guitars(s: &mut Song) {
     }
 
     // the clean one, wet, that starts and ends it all
-    strung(s, "clean", "Clean arpeggio", json!({"low": 37}), [-2.4, -0.25, -24.0, -13.0]);
+    strung(s, "clean", "Clean arpeggio", json!({"low": 37}), [3.6, -0.25, -24.0, -13.0]);
     s.add("amp", "clean_amp", "Big and clean", json!({"presence": 0.6}));
     s.add("modulation", "clean_chorus", "Eighties chorus", json!({"depth": 0.6}));
     s.add("delay", "clean_echo", "Clean, dotted", json!({"mix": 0.34, "feedback": 0.5, "tone": 5000}));
@@ -253,13 +260,16 @@ fn guitars(s: &mut Song) {
     s.clip("clean", "Afterglow", AFTER + 32.0, 128.0, 0.0, &drops([2, 0, 3, 0]));
 
     // a high one that cries far away, behind the voice
-    strung(s, "cry", "Singing", json!({"vib": 38, "take": 3}), [-8.0, 0.35, -20.0, -9.0]);
+    strung(s, "cry", "Singing", json!({"vib": 38, "take": 3, "ties": "bends", "feedback": 0.45}), [-8.0, 0.35, -20.0, -9.0]);
     s.add("amp", "cry_amp", "Lead that sings", json!({}));
     s.add("delay", "cry_echo", "Tape echo", json!({"mix": 0.4}));
     s.chain("cry cry_amp cry_echo cry_ch");
-    let far = [(0.0, 80, 14.0, 0.8), (16.0, 76, 15.0, 0.75), (32.0, 83, 14.0, 0.85), (46.0, 80, 17.0, 0.75), (64.0, 80, 14.0, 0.8), (78.0, 87, 17.0, 0.9), (96.0, 85, 15.0, 0.85), (112.0, 83, 15.0, 0.8)];
+    // some are reached by bending the one below
+    let far = [(0.0, 78, 1.7, 0.8), (1.5, 80, 12.5, 0.8), (16.0, 76, 15.0, 0.75), (32.0, 81, 1.7, 0.85), (33.5, 83, 12.0, 0.85), (46.0, 80, 17.0, 0.75), (64.0, 78, 1.7, 0.8), (65.5, 80, 12.0, 0.8), (78.0, 85, 2.2, 0.9), (80.0, 87, 15.0, 0.9), (96.0, 85, 15.0, 0.85), (112.0, 83, 15.0, 0.8)];
     s.clip("cry", "Far away", HONEY + 128.0, 128.0, 0.0, &far);
     s.clip("cry", "Everything", ALL, 256.0, 128.0, &far);
+    // it says goodbye alone: it bends, lets go, and the last one stays singing
+    s.clip("cry", "Goodbye", AFTER + 4.0, 124.0, 0.0, &[(0.0, 73, 6.0, 0.7), (6.0, 76, 5.0, 0.75), (12.0, 78, 2.7, 0.9), (14.5, 80, 9.7, 0.95), (24.0, 78, 5.0, 0.7), (32.0, 76, 3.2, 0.6), (35.0, 75, 3.2, 0.5), (38.0, 73, 16.0, 0.7), (64.0, 71, 2.7, 0.8), (66.5, 73, 40.0, 0.9)]);
 }
 
 fn machines(s: &mut Song) {

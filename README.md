@@ -170,8 +170,9 @@ They are in the folder `library` (125 MB), which has to go beside the program, i
 An electric guitar of mahogany with two humbuckers, recorded string by string and fret by fret, and somebody who plays it. Put **Amps and Cabinets** after it.
 
 - **Soft notes are muted with the palm** and hard ones ring: **Palm under** says where one ends and the other begins. **Tightness** makes the muted ones shorter.
-- **Overlap two notes** and the second one comes without the pick: with a hammer, or with a slide if **Ties** says so.
+- **Overlap two notes** and the second one comes without the pick: with a hammer, a slide or a bend, as **Ties** says; with **by strength**, soft ones are hammers, stronger ones slides, and the strongest bends.
 - No stroke comes twice in a row, fast ones go down and up, and long notes get a vibrato that takes its time.
+- **Feedback** makes a long note end up singing, as in front of a loud amplifier.
 - **Lowest note** tunes it down: the low string to that note, and all of them if it is far.
 - For a wall, two tracks with the same notes, each with another **Take** and another amplifier, one at each side.
 - Notes 12 to 20 scrape the strings with the edge of the pick, and what is over **Harmonics over** squeals.

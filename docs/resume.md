@@ -50,11 +50,15 @@ All that was asked for is done, tested and in `main`. There is nothing half made
 
 ### The recorded guitar
 
-- `recorded.rs` reads `library/guitars/mahogany.guitar` (13 MB, 124 MB in memory, once, when the first module is made) and `modules/real_guitar.rs` plays it. It is made with `tools/guitar/build.py` from the direct signal of a collection with a free license: the credit goes in `library/guitars/CREDITS.md` and in `library::credits`.
+- `recorded.rs` reads `library/guitars/mahogany.guitar` (14 MB, 134 MB in memory, once, when the first module is made) and `modules/real_guitar.rs` plays it. It is made with `tools/guitar/build.py` from the direct signal of a collection with a free license: the credit goes in `library/guitars/CREDITS.md` and in `library::credits`.
 - Six strings, and each one goes from a recording to another (`Str::go`): it looks in one turn of the string for where the waves agree, and crosses there. Stroke, then body; hammer, pull or slide, then body; stop. All that needs variety is `Player::pick`, which also uses the frets beside, retuned.
 - `Clip::even` brings the strokes of a string closer: as they were recorded there were 4 dB between one and the next, and a riff limped.
 - The neck pickup is calculated: the comb of one place is undone and that of the other is put. The places (38 and 130 mm) were fitted with recordings of both pickups.
-- What is missing: strokes of several forces (there is one, and velocity takes away highs), bends that were recorded, and a judge that is not a measurement.
+- Force: in each fret the strokes differ by some 9 dB, so velocity looks first for one that was played like that (`Clip::force`), and only what is left is calculated. For each dB more of a stroke the lows grow 0.5 and what is over 4 kHz 1.6: it was measured in 784 of them.
+- Bends (`Str::bent`): one semitone in all of the strings and two in some were recorded; `straight` in the tool puts them in tune at both ends without changing their way. The others are calculated. The body that follows is that of the fret where the finger is, retuned.
+- Feedback (`Str::howl`): the highest string, if it lasts, gives its strength to the partial that is nearest to 720 Hz.
+- `LOUD` matters: it has to come out as strong as `guitar`, for which the amplifiers were adjusted. With 10 dB more nothing cleaned up when it was played softly.
+- What is missing: a judge that is not a measurement.
 
 ### Keys that seem guitars
 
