@@ -169,6 +169,9 @@ pub struct Sequencer {
     copied: Option<Copied>,
     editing: Option<(String, u32)>,
     grab: Option<Grab>,
+    /// The track that is dragged to another place, and the one that was in view.
+    moving: Option<String>,
+    seen: Option<String>,
     /// The lane whose point is in the hand, how it was, and which one.
     held: Option<(Id, Vec<Point>, usize)>,
     grids: Grids,
@@ -186,7 +189,7 @@ pub struct Sequencer {
 
 impl Default for Sequencer {
     fn default() -> Self {
-        Sequencer { zoom: 2.6, left: 0.0, tall: 1, snap: 1, follow: true, selected: None, also: Vec::new(), tool: Tool::Select, frame: None, chosen: None, copied: None, editing: None, grab: None, held: None, grids: Grids::default(), tuner: Tuner::default(), block: 1, place: None, lifted: None, view: None, came: 0.0 }
+        Sequencer { zoom: 2.6, left: 0.0, tall: 1, snap: 1, follow: true, selected: None, also: Vec::new(), tool: Tool::Select, frame: None, chosen: None, copied: None, editing: None, grab: None, moving: None, seen: None, held: None, grids: Grids::default(), tuner: Tuner::default(), block: 1, place: None, lifted: None, view: None, came: 0.0 }
     }
 }
 
@@ -613,10 +616,17 @@ impl Sequencer {
                     text(ui, space.center(), Align2::CENTER_CENTER, "Add an instrument or an audio track and it will have its track here", 13.0, DIM);
                 }
                 let mut top = space.top();
+                let mut tracks: Vec<(String, Rect)> = Vec::new();
+                let new = self.chosen.clone().filter(|_| self.chosen != self.seen);
+                self.seen = self.chosen.clone();
                 for this in rows {
                     let row = Rect::from_min_size(pos2(space.left(), top), vec2(all.width(), tall_of(&this) - 2.0));
                     top += tall_of(&this);
                     let head = row.with_max_x(row.left() + NAMES - 2.0);
+                    // the automation of a track goes under it
+                    if let (Row::Knob(..), Some(last)) = (&this, tracks.last_mut()) {
+                        last.1.max.y = row.bottom();
+                    }
                     let module = match this {
                         Row::Track(module) => module,
                         Row::Tempo | Row::Knob(..) => {
@@ -648,11 +658,18 @@ impl Sequencer {
                             continue;
                         }
                     };
-                    let r = ui.interact(head, Id::unique(("head", &module.id)), Sense::click());
+                    let r = ui.interact(head, Id::unique(("head", &module.id)), Sense::click_and_drag());
                     r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("track {}", module.id)));
                     if r.clicked() {
                         self.chosen = Some(module.id.clone());
                     }
+                    if r.drag_started_by(PointerButton::Primary) {
+                        self.moving = Some(module.id.clone());
+                    }
+                    if new.as_ref() == Some(&module.id) && !ui.clip_rect().contains_rect(head) {
+                        ui.scroll_to_rect(row, None);
+                    }
+                    tracks.push((module.id.clone(), row));
                     r.context_menu(|ui| track_menu(ui, project, module, actions));
                     let chosen = self.chosen.as_ref() == Some(&module.id);
                     name(ui, head, project, module, chosen, controller, actions);
@@ -683,6 +700,7 @@ impl Sequencer {
                         }
                     }
                 }
+                self.drag_track(ui, project, &tracks, actions);
                 // a box over the clips
                 if let Some(from) = self.frame.as_ref().map(|f| f.0) {
                     let to = ui.input(|i| i.pointer.latest_pos()).unwrap_or(from);
@@ -725,6 +743,34 @@ impl Sequencer {
             self.follow = false;
         }
         ask
+    }
+
+    /// A track in the hand goes with its chain where the line is.
+    fn drag_track(&mut self, ui: &mut Ui, project: &Project, tracks: &[(String, Rect)], actions: &mut Vec<Action>) {
+        let Some(id) = &self.moving else { return };
+        let (at, pointer) = (tracks.iter().position(|t| t.0 == *id), ui.input(|i| i.pointer.latest_pos()));
+        let (Some(at), Some(pointer), false) = (at, pointer, ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))) else { return self.moving = None };
+        let gap = tracks.iter().position(|t| pointer.y < t.1.center().y).unwrap_or(tracks.len());
+        let goes = gap != at && gap != at + 1;
+        if ui.input(|i| i.pointer.any_released() || !i.pointer.any_down()) {
+            let ops = if goes { project.ops_to_move_track(id, tracks.get(gap).map(|t| t.0.as_str())) } else { Vec::new() };
+            if !ops.is_empty() {
+                actions.push(Action::Edit(format!("Move {id}"), ops));
+            }
+            return self.moving = None;
+        }
+        ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
+        ui.painter().rect_filled(tracks[at].1, 4.0, look::DEEP.gamma_multiply(0.55));
+        if goes {
+            let y = tracks.get(gap).map_or(tracks[tracks.len() - 1].1.bottom() + 1.0, |t| t.1.top() - 1.0);
+            ui.painter().hline(tracks[at].1.x_range(), y, Stroke::new(3.0, LIT));
+        }
+        let view = ui.clip_rect();
+        let over = (view.top() + 24.0 - pointer.y).max(0.0) - (pointer.y - view.bottom() + 24.0).max(0.0);
+        if over != 0.0 {
+            ui.scroll_with_delta(vec2(0.0, over.clamp(-40.0, 40.0) * 0.3));
+            ui.ctx().request_repaint();
+        }
     }
 
     /// A block again, right after one of its places.
@@ -945,7 +991,7 @@ impl Sequencer {
         let cross = Rect::from_center_size(head.right_center() - vec2(13.0, 0.0), Vec2::splat(17.0));
         let r = ui.interact(cross, id.with("clear"), Sense::click());
         r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("clear automation {key}")));
-        text(ui, cross.center(), Align2::CENTER_CENTER, "x", 12.0, if r.hovered() { LIT } else { DIM });
+        look::icon(ui.painter(), cross.shrink(2.0), look::Icon::Close, if r.hovered() { LIT } else { DIM });
         if r.on_hover_text("Take the automation away").clicked() {
             actions.push(Action::Edit(format!("Clear the {what}"), put(&[])));
         }

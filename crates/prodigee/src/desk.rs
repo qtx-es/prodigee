@@ -39,6 +39,8 @@ pub struct Desk {
     /// The room is seen instead of the strips.
     pub placing: bool,
     room: Room,
+    /// The channel of the track that is chosen.
+    track: Option<String>,
     /// The knobs of a channel, to give them to another.
     copied: Option<BTreeMap<String, f32>>,
 }
@@ -229,12 +231,15 @@ fn curve(ui: &mut Ui, rect: Rect, module: &Module, now: Now) -> Response {
 }
 
 impl Desk {
-    pub fn show(&mut self, ui: &mut Ui, project: &Project, controller: &Controller) -> Vec<Action> {
+    pub fn show(&mut self, ui: &mut Ui, project: &Project, controller: &Controller, chosen: Option<&str>) -> Vec<Action> {
         if self.placing {
             return self.room.show(ui, project, controller);
         }
         let mut actions = Vec::new();
         let channels: Vec<&Module> = project.modules.iter().filter(|m| m.kind == "channel").collect();
+        let track = chosen.and_then(|id| project.channel_of(id)).map(|m| m.id.clone());
+        let fresh = track != self.track;
+        self.track = track;
         let Some(master) = project.module(OUT) else { return actions };
         Panel::top("pages").exact_size(32.0).resizable(false).frame(Frame::new().fill(look::PANEL).inner_margin(Margin::symmetric(8, 3))).show(ui, |ui| {
             ui.horizontal_centered(|ui| {
@@ -264,6 +269,14 @@ impl Desk {
             let (area, _) = ui.allocate_exact_size(vec2(channels.len() as f32 * WIDE, tall), Sense::hover());
             let foot = self.foot_of(tall, &channels, project);
             self.strips(ui, area, foot, &channels, WIDE, project, controller, &mut actions);
+            // the strip of the track that is chosen
+            if let Some(n) = channels.iter().position(|m| Some(&m.id) == self.track.as_ref()) {
+                let strip = Rect::from_min_size(area.min + vec2(n as f32 * WIDE, 0.0), vec2(WIDE - 1.0, tall));
+                ui.painter().rect_stroke(strip.with_min_y(strip.bottom() - foot + 1.0).shrink(1.0), 5.0, Stroke::new(1.5, LIT.gamma_multiply(0.8)), StrokeKind::Inside);
+                if fresh && !(ui.clip_rect().left() <= strip.left() && strip.right() <= ui.clip_rect().right()) {
+                    ui.scroll_to_rect(strip, None);
+                }
+            }
             // the wheel goes along the desk, unless there are sections to go through
             let whole = if self.page == TONE { TONE_TALL } else { self.tall(&self.sections(channels[0], project), WIDE) } <= tall - foot;
             let view = ui.clip_rect();

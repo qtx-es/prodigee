@@ -1124,6 +1124,7 @@ impl App {
             if let Some(Op::Add { id, .. }) = ops.first() {
                 self.notice = Some(if player { format!("{id} plays {track}") } else if track == OUT { format!("{id} is in the master, after its compressor") } else { format!("{id} is in {track}, before the desk") });
                 self.new_plugin = spec.and_then(|s| s.plugin).map(|_| id.clone());
+                self.rack.bring = Some(id.clone());
                 self.edit(&format!("Add {name} to {track}"), &ops);
                 return;
             }
@@ -1133,6 +1134,13 @@ impl App {
         ops.push(Op::Move { id: OUT.into(), index: usize::MAX });
         if let Some(Op::Add { id, .. }) = ops.first().filter(|_| spec.is_some_and(|s| s.plugin.is_some())) {
             self.new_plugin = Some(id.clone());
+        }
+        // what comes next is for it: its notes, its effects
+        if let Some(Op::Add { id, .. }) = ops.first() {
+            self.rack.bring = Some(id.clone());
+            if spec.is_some_and(|s| s.track != catalog::Track::None) {
+                self.sequencer.chosen = Some(id.clone());
+            }
         }
         self.edit(&format!("Add {name}"), &ops);
     }
@@ -1710,7 +1718,7 @@ impl eframe::App for App {
                 self.welcome(ui);
                 return Vec::new();
             }
-            if self.mixing { self.desk.show(ui, self.document.project(), &self.audio.controller) } else { self.rack.show(ui, self.document.project(), self.document.takes(), &self.audio.controller, self.sequencer.chosen.as_deref()) }
+            if self.mixing { self.desk.show(ui, self.document.project(), &self.audio.controller, self.sequencer.chosen.as_deref()) } else { self.rack.show(ui, self.document.project(), self.document.takes(), &self.audio.controller, self.sequencer.chosen.as_deref()) }
         });
         actions.extend(middle.inner);
         self.tone(ui.ctx(), &mut actions);

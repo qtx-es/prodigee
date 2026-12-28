@@ -541,6 +541,45 @@ impl Project {
         }
     }
 
+    /// A track and what goes with it in the rack: the players just before that
+    /// feed it, and what comes just after along its cables.
+    fn train(&self, at: usize) -> std::ops::Range<usize> {
+        let tied = |from: &str, to: &str| self.cables.iter().any(|c| c.from.module == from && c.to.module == to);
+        // all that its sound goes through, in whatever order they are in the rack
+        let mut after = vec![self.modules[at].id.as_str()];
+        let mut k = 0;
+        while k < after.len() {
+            let from = after[k];
+            for c in self.cables.iter().filter(|c| c.from.module == from && c.to.port != "sidechain") {
+                if !after.contains(&c.to.module.as_str()) {
+                    after.push(&c.to.module);
+                }
+            }
+            k += 1;
+        }
+        let goes = |m: &Module| m.id != OUT && m.spec().track == Track::None && after.contains(&m.id.as_str());
+        let (mut start, mut end) = (at, at + 1);
+        while self.modules.get(end).is_some_and(goes) {
+            end += 1;
+        }
+        while start > 0 && self.modules[start - 1].spec().player() && tied(&self.modules[start - 1].id, &self.modules[start].id) {
+            start -= 1;
+        }
+        start..end
+    }
+
+    /// Takes a track, with its chain, before another one, or after all of them.
+    pub fn ops_to_move_track(&self, id: &str, before: Option<&str>) -> Vec<Op> {
+        let place = |id: &str| self.modules.iter().position(|m| m.id == id);
+        let Some(from) = place(id).map(|at| self.train(at)) else { return Vec::new() };
+        let to = match before {
+            Some(other) => place(other).map(|at| self.train(at).start),
+            None => self.modules.iter().rposition(|m| m.spec().track != Track::None).map(|at| self.train(at).end),
+        };
+        let Some(to) = to.filter(|to| *to < from.start || *to > from.end) else { return Vec::new() };
+        self.modules[from.clone()].iter().enumerate().map(|(k, m)| Op::Move { id: m.id.clone(), index: if to < from.start { to + k } else { to - 1 } }).collect()
+    }
+
     /// The syllables of a text that have no note in a clip, or with less than 0
     /// the notes that are left without any.
     pub fn spare_syllables(&self, id: &str, clip: u32, text: &str) -> Option<i32> {

@@ -80,6 +80,8 @@ pub struct Rack {
     folded: std::collections::HashSet<String>,
     /// The end of a cable that is not in the hand, and whether it is an output.
     cable: Option<(PortRef, bool, SignalKind)>,
+    /// One that is new: it is brought to view.
+    pub bring: Option<String>,
     /// The module that is dragged to another place.
     moving: Option<String>,
     /// The track that was chosen the last time: another one is brought to view.
@@ -243,7 +245,8 @@ fn cable_color(from: &PortRef, signal: SignalKind) -> Color32 {
 impl Rack {
     pub fn show(&mut self, ui: &mut Ui, project: &Project, takes: &Takes, controller: &Controller, chosen: Option<&str>) -> Vec<Action> {
         let mut actions = Vec::new();
-        let new = chosen.filter(|c| self.seen.as_deref() != Some(c));
+        let bring = self.bring.take();
+        let new = bring.as_deref().or(chosen.filter(|c| self.seen.as_deref() != Some(c)));
         self.seen = chosen.map(str::to_string);
         ScrollArea::both().auto_shrink(false).show(ui, |ui| {
             let shown: Vec<usize> = (0..project.modules.len()).filter(|i| !self.equalizers || project.modules[*i].kind == "equalizer").collect();

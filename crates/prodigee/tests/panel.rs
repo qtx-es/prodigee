@@ -2574,3 +2574,45 @@ fn modules_are_dragged_to_their_place() {
     h.run_steps(3);
     assert_eq!(order(&h), before);
 }
+
+/// A track goes with all that is plugged after it, and the desk and the rack show it.
+#[test]
+fn tracks_are_dragged_with_their_chain() {
+    let mut h = sized((prodigee_core::songs::SONGS[3].make)().0, MockHttpClient::new(), 900.0);
+    let order = |h: &Harness<App>| h.state().project().modules.iter().map(|m| m.id.clone()).collect::<Vec<_>>();
+    let before = order(&h);
+    let at = |ids: &[String], id: &str| ids.iter().position(|m| m == id).unwrap();
+    let (from, to) = (rect(&h, "track drums"), rect(&h, "track bass"));
+    drag(&mut h, from.left_center() + vec2(60.0, 0.0), to.left_center() + vec2(60.0, 12.0));
+    h.run_steps(3);
+    let after = order(&h);
+    assert!(at(&after, "drums") > at(&after, "bass_ch") && at(&after, "drums_ch") == at(&after, "drums") + at(&before, "drums_ch") - at(&before, "drums"), "{after:?}");
+    assert!(after.len() == before.len() && after != before);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run_steps(3);
+    assert_eq!(order(&h), before, "in one step");
+    // the desk goes to the strip of the track that is chosen
+    h.key_press(Key::F5);
+    h.run_steps(3);
+    let last = rect(&h, "out strip").left();
+    wheel(&mut h, pos2(400.0, 420.0), vec2(-9000.0, 0.0));
+    assert!(rect(&h, "drums_ch strip").right() < 0.0);
+    h.get_by_label("track drums").click();
+    h.run_steps(60);
+    let strip = rect(&h, "drums_ch strip");
+    assert!(strip.left() >= 0.0 && strip.right() <= last);
+}
+
+#[test]
+fn what_is_new_is_chosen_and_seen() {
+    let mut h = sized((prodigee_core::songs::SONGS[3].make)().0, MockHttpClient::new(), 900.0);
+    h.key_press(Key::A);
+    h.run_steps(4);
+    h.get_by_label("Look for something to add").type_text("electric gui");
+    h.run_steps(3);
+    h.key_press(Key::Enter);
+    h.run_steps(60);
+    let name = rect(&h, "guitar1 name");
+    assert!(name.top() > 40.0 && name.bottom() < 560.0, "{name}");
+    assert!(h.query_by_label("track guitar1").is_some());
+}
