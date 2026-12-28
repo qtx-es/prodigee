@@ -598,7 +598,7 @@ fn controls(s: &mut Screen, panel: Rect, view: &mut View, now: Now) {
     let cell = |rect: Rect, x: f32, wide: f32| Rect::from_min_size(rect.min + vec2(x, 16.0), vec2(wide, 54.0));
     let plate = |s: &Screen, rect: Rect, name: &str| {
         s.ui.painter().rect_filled(rect, 3.0, Color32::from_black_alpha(50));
-        text(s.ui, rect.center_top() + vec2(0.0, 2.0), Align2::CENTER_TOP, name, 9.0, DIM);
+        text(s.ui, rect.center_top() + vec2(0.0, 2.0), Align2::CENTER_TOP, name, 9.5, DIM);
     };
     let outputs = &params[OUTPUT..];
     let out = lower.with_max_x(lower.left() + outputs.len() as f32 * 62.0 + 8.0);
@@ -610,7 +610,11 @@ fn controls(s: &mut Screen, panel: Rect, view: &mut View, now: Now) {
     let (still, dynamic) = (upper.with_max_x(split - 6.0), upper.with_min_x(split));
     plate(s, still, &name);
     plate(s, dynamic, "DYNAMICS");
-    let Some(band) = chosen else { return };
+    let Some(band) = chosen else {
+        text(s.ui, still.center() + vec2(0.0, 6.0), Align2::CENTER_CENTER, "Double click over the sound makes a band. Click on one to change it here", 11.0, DIM);
+        text(s.ui, dynamic.center() + vec2(0.0, 6.0), Align2::CENTER_CENTER, "How a band moves with what sounds", 11.0, DIM);
+        return;
+    };
     s.ui.painter().rect_filled(still.with_max_x(still.left() + 3.0), 1.0, color(band));
     let kind = s.values[band * EACH + 1];
     let (gains, slopes) = (has_gain(kind), has_slope(kind));

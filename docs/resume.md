@@ -48,6 +48,13 @@ All that was asked for is done, tested and in `main`. There is nothing half made
 - `LOUD` in `amp.rs` says how loud each amplifier comes out for each gain and master, so that the knobs only change the colour. After changing one: `cargo test --release -p prodigee-core --lib how_loud -- --ignored --nocapture` writes it again.
 - What is at rest gives zero (`Stage::warm`): otherwise turning a knob in silence was a blow.
 
+### The window
+
+- **`look.rs` has the letters, the colors and the icons**, and `widgets.rs` the knobs, faders and meters. What is on is amber and the rest is grey: the colors left are those of the modules. No icon is a file: they are lines in a square of 16.
+- **`app/bar.rs`** has the bar, the browser of what can be added (`SHELVES`), the line of news and what is seen in an empty song. The bar drops things by their importance as the window gets narrower; the test `the_bar_fits` looks at it.
+- **The rack is as wide as there is room**, from 860 to 1200 points, and each row of knobs fills it: never write places in points from the left without asking for the width. The back has only its connectors.
+- After touching it, look at the pictures of the test `look`, at 1000, 1440 and 1920 points of width.
+
 ### The singer
 
 - **What makes it alive was measured.** Against long notes of 20 real singers, the first voice had the pitch five times too still, harmonics that changed three times less, and pulses that were too sharp, which is what buzzes. Now each pulse is spread in time (`spread`), the pitch and seven parts of the spectrum have their own small movements, and the air comes in puffs with the cords. If any of it is touched, measure it again the same way: drift, vibrato, how much each harmonic moves, and how pointed each band is inside of a period.

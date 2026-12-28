@@ -17,7 +17,9 @@ For Claude: `ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platf
 |---|---|
 | Space | play, stop |
 | F4 | a keyboard for the chosen track: with the mouse, or with the rows of Z and Q. The arrows change the octave. While it is open, the letters are notes and not shortcuts |
+| A | what can be added: write a part of its name, or of what it does, and Enter takes the first one |
 | F5, F6, F7, F8 | the desk, the rack, show or hide the sequencer, all the equalizers |
+| F10 | show or hide the chat with Claude |
 | Tab | turn the rack around, to the cables |
 | Knobs and faders | drag; with Shift, fine; double click, back to its default |
 | Clips | drag to move, also to another track, or with Ctrl/Cmd to leave a copy; from their ends to change their length; double click opens the notes, or creates a clip where there is none; right click for the rest. Ctrl/Cmd C, X and V copy, cut and paste where the song is, in the chosen track; with a clip open, V adds the notes to it. Ctrl/Cmd D duplicates, Delete removes |
@@ -27,6 +29,8 @@ For Claude: `ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platf
 | Cables | drag from one connector to another; pull from an input to unplug |
 | Ctrl/Cmd Z, Shift Z | undo, redo, also what Claude does |
 | Ctrl/Cmd S, O | save, open |
+
+A click on the name of a track brings its module to view in the rack, and a click on the name of a module chooses its track. The menu **View** has everything that can be seen and the size of all of it, from 80 to 200 %, also with Ctrl and + or −. In the desk, **Strips** leaves only a part of the channels above the faders, for the screens where all of it does not fit.
 
 All of these can be changed in **File > Keys of the commands**, and are kept in `~/.config/prodigee/keys.json`.
 
@@ -245,4 +249,6 @@ To take up the work again: `docs/resume.md`.
 
 `PRODIGEE_CHANCE=20 cargo test --release -p prodigee-core --test chance` does things at random to songs, to files and to the engine for twenty times longer than usual, and says which seed fails.
 
-They play the engine, use the panel as a person would and hold a whole conversation with a pretend API: they need neither sound, nor screen, nor credentials. `PRODIGEE_SHOTS=dir` leaves pictures of the panel in `dir`.
+They play the engine, use the panel as a person would and hold a whole conversation with a pretend API: they need neither sound, nor screen, nor credentials. `PRODIGEE_SHOTS=dir cargo test -p prodigee --test look -- --ignored` leaves pictures of each view in the sizes of real screens. `PRODIGEE_SHOTS=dir` leaves pictures of the panel in `dir`.
+
+The letters are [Inter](https://github.com/rsms/inter) and [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono), with the SIL Open Font License; their licenses are in `crates/prodigee/fonts`.

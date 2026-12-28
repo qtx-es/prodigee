@@ -154,7 +154,14 @@ fn wave(s: &Screen, rect: Rect, take: &Take, alpha: u8) {
     while x < rect.right() {
         let at = |x: f32| ((x - rect.left()) / rect.width() * n) as usize;
         let (from, to) = (at(x), (at(x + 1.0)).max(at(x) + 1));
-        let peak = take.peaks.get(from..to.min(take.peaks.len())).map_or(0.0, |p| p.iter().fold(0f32, |m, x| m.max(*x)));
+        // of a short one, its samples: the peaks would be steps
+        let one = |x: f32| ((x - rect.left()) / rect.width() * take.left.len() as f32) as usize;
+        let peak = if n > 2.0 * rect.width() {
+            take.peaks.get(from..to.min(take.peaks.len())).map_or(0.0, |p| p.iter().fold(0f32, |m, x| m.max(*x)))
+        } else {
+            let every = ((n * 256.0 / rect.width()) as usize / 64).max(1);
+            (one(x)..(one(x + 1.0)).max(one(x) + 1).min(take.left.len())).step_by(every).fold(0f32, |m, i| m.max(take.left[i].abs()).max(take.right[i].abs()))
+        };
         let tall = (peak.min(1.0).powf(0.7) * rect.height() * 0.46).max(0.5);
         painter.vline(x + 0.5, rect.center().y - tall..=rect.center().y + tall, Stroke::new(1.0, Color32::from_white_alpha(alpha)));
         x += 1.0;

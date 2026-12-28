@@ -1,6 +1,7 @@
 //! The notes of a clip: rows of pads for drums, piano roll for the rest.
 
 use crate::keys::{self, Do};
+use crate::look;
 use crate::rack::Action;
 use crate::widgets::*;
 use eframe::egui::*;
@@ -16,6 +17,8 @@ const NAMES: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A",
 
 /// In steps.
 const GRIDS: [(&str, f32); 7] = [("1/4", 4.0), ("1/8", 2.0), ("1/8T", 4.0 / 3.0), ("1/16", 1.0), ("1/16T", 2.0 / 3.0), ("1/32", 0.5), ("Free", 0.0)];
+/// The buttons above.
+const BAR: f32 = 28.0;
 /// Where the velocities are.
 const VELOCITIES: f32 = 40.0;
 /// And the words, for what sings.
@@ -76,7 +79,7 @@ fn places(notes: &[Note], chosen: &[Note]) -> Vec<usize> {
 /// What it needs: the rest is scrolled.
 pub fn min_size(module: &Module, clip: &Clip) -> Vec2 {
     let rows = kit_of(module).map_or(ROWS as f32 * 5.5, |pads| pads.len() as f32 * if pads.len() > 8 { 12.0 } else { 16.0 });
-    vec2(56.0 + clip.inside() * 7.0, 22.0 + rows + VELOCITIES + if sings(module) { LYRICS } else { 0.0 })
+    vec2(56.0 + clip.inside() * 7.0, BAR + rows + VELOCITIES + if sings(module) { LYRICS } else { 0.0 })
 }
 
 /// The operation that changes only what it says.
@@ -247,7 +250,7 @@ impl Grids {
         let steps = clip.inside().ceil().max(1.0) as u32;
         let pads = kit_of(module);
         let drums = pads.is_some();
-        let (bar, area) = area.split_top_bottom_at_y(area.top() + 22.0);
+        let (bar, area) = area.split_top_bottom_at_y(area.top() + BAR);
         let (area, below_all) = area.split_top_bottom_at_y(area.bottom() - VELOCITIES);
         let (line, area) = area.split_top_bottom_at_y(area.top() + if sings(module) { LYRICS } else { 0.0 });
         if sings(module) {
@@ -258,14 +261,14 @@ impl Grids {
 
         // length, and height of the view
         let button = |ui: &mut Ui, x: f32, w: f32, name: &str, label: &str, on: bool| {
-            let rect = Rect::from_min_size(pos2(bar.left() + x, bar.top() + 1.0), vec2(w, 17.0));
+            let rect = Rect::from_min_size(pos2(bar.left() + x, bar.top() + 1.0), vec2(w, 21.0));
             let r = ui.interact(rect, Id::unique(("grid", id, name)), Sense::click());
             r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{id} {name}")));
-            ui.painter().rect_filled(rect, 3.0, if on { LIT } else if r.hovered() { Color32::from_gray(70) } else { PIT });
-            text(ui, rect.center(), Align2::CENTER_CENTER, label, 10.0, if on { PIT } else { INK });
+            ui.painter().rect_filled(rect, 5.0, if on { look::GLOW } else if r.hovered() { look::HOT } else { look::RAISED });
+            text(ui, rect.center(), Align2::CENTER_CENTER, label, 11.0, if on { LIT } else { INK });
             r.clicked()
         };
-        text(ui, bar.left_center() + vec2(2.0, -2.0), Align2::LEFT_CENTER, "Steps", 10.0, DIM);
+        text(ui, bar.left_center() + vec2(2.0, -3.0), Align2::LEFT_CENTER, "Steps", 10.5, look::FAINT);
         for (i, n) in LENGTHS.into_iter().enumerate() {
             if button(ui, 38.0 + i as f32 * 30.0, 28.0, &format!("length {n}"), &n.to_string(), n == steps) && n != steps {
                 let mut op = change(id, clip.clip);
@@ -287,7 +290,7 @@ impl Grids {
             if button(ui, 284.0, 24.0, "octave up", "+", false) {
                 *base = (*base + 12).min(96);
             }
-            text(ui, bar.left_center() + vec2(316.0, -2.0), Align2::LEFT_CENTER, "Octave", 10.0, DIM);
+            text(ui, bar.left_center() + vec2(316.0, -3.0), Align2::LEFT_CENTER, "Octave", 10.5, look::FAINT);
         }
         let base = *base;
         let more = if drums { 256.0 } else { 366.0 };
@@ -302,11 +305,11 @@ impl Grids {
                 self.grid = Some(i);
             }
         }
-        let tools = Rect::from_min_size(pos2(bar.left() + more + 380.0, bar.top() + 1.0), vec2(60.0, 17.0));
+        let tools = Rect::from_min_size(pos2(bar.left() + more + 380.0, bar.top() + 1.0), vec2(64.0, 21.0));
         let r = ui.interact(tools, Id::unique(("grid", id, "change")), Sense::click());
         r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{id} change")));
-        ui.painter().rect_filled(tools, 3.0, if r.hovered() { Color32::from_gray(70) } else { PIT });
-        text(ui, tools.center(), Align2::CENTER_CENTER, "Change…", 10.0, INK);
+        ui.painter().rect_filled(tools, 5.0, if r.hovered() { look::HOT } else { look::RAISED });
+        text(ui, tools.center(), Align2::CENTER_CENTER, "Change…", 11.0, INK);
         Popup::menu(&r).show(|ui| self.tools(ui, project, id, clip, notes, actions));
 
         // the rows, from the lowest
@@ -328,14 +331,14 @@ impl Grids {
             if r.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_pressed()) {
                 actions.push(Action::Preview(id.clone(), *pitch));
             }
-            let color = if *black { Color32::from_gray(40) } else { Color32::from_gray(205) };
-            ui.painter().rect_filled(key, 1.0, if r.hovered() { LIT } else if drums { PIT } else { color });
+            let color = if *black { Color32::from_gray(40) } else { Color32::from_gray(200) };
+            ui.painter().rect_filled(key, 2.0, if r.hovered() { LIT } else if drums { PIT } else { color });
             if drums {
                 text(ui, key.left_center() + vec2(5.0, 0.0), Align2::LEFT_CENTER, name, 10.0, if r.hovered() { PIT } else { INK });
             } else if pitch % 12 == 0 {
                 text(ui, key.right_center() - vec2(3.0, 0.0), Align2::RIGHT_CENTER, name, 8.0, PIT);
             }
-            ui.painter().rect_filled(line(field, i), 0.0, if *black || (drums && i % 2 == 1) { Color32::from_gray(27) } else { Color32::from_gray(34) });
+            ui.painter().rect_filled(line(field, i), 0.0, if *black || (drums && i % 2 == 1) { Color32::from_rgb(24, 25, 28) } else { Color32::from_rgb(32, 33, 37) });
         }
         let meter = project.bars().meter(clip.start as f64);
         let (beat, bar_long) = (meter.beat() as f32, meter.bar() as f32);
@@ -358,7 +361,7 @@ impl Grids {
             match row(n.pitch) {
                 Some(i) => {
                     let rect = place(n, i);
-                    ui.painter().rect_filled(rect, 2.0, shade(LIT, 0.35 + 0.65 * n.vel));
+                    ui.painter().rect_filled(rect, 3.0, shade(LIT, 0.35 + 0.65 * n.vel));
                     if sings(module) && !n.word.is_empty() {
                         // the rows can be too thin to write inside
                         let (at, align, ink) = if high >= 13.0 { (rect.left_center() + vec2(3.0, 0.0), Align2::LEFT_CENTER, if n.vel > 0.35 { PIT } else { INK }) } else { (rect.left_top() + vec2(2.0, 0.0), Align2::LEFT_BOTTOM, INK) };

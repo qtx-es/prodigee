@@ -521,6 +521,8 @@ pub fn diagram(name: &str) -> Option<Diagram> {
 }
 /// Where the knobs, and the parts that change from one unit to another, were in the machines that were recorded: they are what made
 /// each circuit sound closest to its recording.
+// the volts of one are 3.14 by chance
+#[allow(clippy::approx_constant)]
 const FOUND: [(&str, &[(&str, f64)]); 5] = [
     ("round", &[("volts", 0.187), ("gain", 0.386), ("treble", 0.161), ("mid", 0.31), ("bass", 0.877), ("master", 0.0964), ("bias", 46.7), ("sag", 3.83), ("split", 5.95), ("bump", 0.838), ("rise", 7.04), ("cap1", 85.6), ("cap2", 127.0), ("bypass0", 194.0), ("bypass1", 16.0)]),
     ("chime", &[("volts", 3.14), ("gain", 0.459), ("treble", 0.402), ("mid", 0.487), ("bass", 0.0608), ("master", 0.958), ("bias", 25.5), ("sag", 120.0), ("split", 12.2), ("bump", 7.27), ("rise", 1.54), ("cap1", 3.92), ("bypass0", 14.0), ("bypass1", 3.5)]),

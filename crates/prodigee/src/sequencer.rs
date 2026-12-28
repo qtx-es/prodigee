@@ -4,6 +4,7 @@
 use crate::grid::{self, Grids, change};
 use crate::hand::MOVED;
 use crate::keys::{self, Do};
+use crate::look::{self, Icon};
 use crate::rack::Action;
 use crate::tune::Tuner;
 use crate::widgets::*;
@@ -18,11 +19,12 @@ use prodigee_core::time::Time;
 use prodigee_core::take::{PEAK, Take, Takes};
 use serde::{Deserialize, Serialize};
 
-const NAMES: f32 = 176.0;
-const ROW: f32 = 46.0;
+const NAMES: f32 = 204.0;
+/// How tall the tracks can be.
+const TALLS: [f32; 4] = [28.0, 40.0, 58.0, 92.0];
 /// Of a lane of automation.
 const LANE: f32 = 40.0;
-const RULER: f32 = 24.0;
+const RULER: f32 = 36.0;
 /// Of the row of the blocks.
 const BLOCKS: f32 = 24.0;
 const SNAPS: [(&str, f32); 5] = [("Bar", 16.0), ("1/4", 4.0), ("1/8", 2.0), ("1/16", 1.0), ("Free", 0.0)];
@@ -93,11 +95,11 @@ enum Tool {
     Erase,
 }
 
-const TOOLS: [(Tool, &str, &str); 4] = [
-    (Tool::Select, "Select", "Moves clips, also to another track; with Ctrl it leaves a copy. Dragging where there is nothing chooses several, and Ctrl adds one more"),
-    (Tool::Cut, "Cut", "A click cuts a clip there"),
-    (Tool::Mute, "Mute", "A click silences a clip, or lets it sound again"),
-    (Tool::Erase, "Erase", "A click removes a clip"),
+const TOOLS: [(Tool, Icon, &str, &str); 4] = [
+    (Tool::Select, Icon::Arrow, "Select", "Moves clips, also to another track; with Ctrl it leaves a copy. Dragging where there is nothing chooses several, and Ctrl adds one more"),
+    (Tool::Cut, Icon::Cut, "Cut", "A click cuts a clip there"),
+    (Tool::Mute, Icon::Mute, "Mute", "A click silences a clip, or lets it sound again"),
+    (Tool::Erase, Icon::Erase, "Erase", "A click removes a clip"),
 ];
 
 /// What can be done to the sound of a clip.
@@ -152,6 +154,8 @@ pub struct Sequencer {
     /// Points per step, and the step at the left.
     zoom: f32,
     left: f32,
+    /// Which of `TALLS`.
+    tall: usize,
     snap: usize,
     follow: bool,
     pub selected: Option<(String, u32)>,
@@ -182,7 +186,7 @@ pub struct Sequencer {
 
 impl Default for Sequencer {
     fn default() -> Self {
-        Sequencer { zoom: 2.6, left: 0.0, snap: 1, follow: true, selected: None, also: Vec::new(), tool: Tool::Select, frame: None, chosen: None, copied: None, editing: None, grab: None, held: None, grids: Grids::default(), tuner: Tuner::default(), block: 1, place: None, lifted: None, view: None, came: 0.0 }
+        Sequencer { zoom: 2.6, left: 0.0, tall: 1, snap: 1, follow: true, selected: None, also: Vec::new(), tool: Tool::Select, frame: None, chosen: None, copied: None, editing: None, grab: None, held: None, grids: Grids::default(), tuner: Tuner::default(), block: 1, place: None, lifted: None, view: None, came: 0.0 }
     }
 }
 
@@ -449,28 +453,38 @@ impl Sequencer {
                 let audio = matches!(clip.content, Content::Audio(_));
                 ui.label(RichText::new(if audio { "drag a note: up its pitch, to a side its time, Shift is fine · double click: in tune · Delete: as it was · right click: cut, join" } else { "draw: click adds or removes, drag gives length, right click velocity · select: arrows, Ctrl+A, Ctrl+D, copy and paste" }).color(DIM).size(11.0));
             } else {
-                for (tool, name, about) in TOOLS {
-                    if ui.selectable_label(self.tool == tool, name).on_hover_text(about).clicked() {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                for (tool, which, name, about) in TOOLS {
+                    if look::button(ui, which, name, false, (self.tool == tool).then_some(look::ON), true).on_hover_text(format!("{name}. {about}")).clicked() {
                         self.tool = tool;
                     }
                 }
                 ui.separator();
-                ui.label(RichText::new("Snap").color(DIM));
+                ui.label(RichText::new("Snap").color(look::FAINT).size(11.0));
+                ui.add_space(4.0);
                 for (i, (name, _)) in SNAPS.iter().enumerate() {
                     if ui.selectable_label(self.snap == i, *name).clicked() {
                         self.snap = i;
                     }
                 }
                 ui.separator();
+                ui.label(RichText::new("Zoom").color(look::FAINT).size(11.0));
+                ui.add_space(4.0);
                 if ui.button("−").on_hover_text("Zoom out (Ctrl and wheel)").clicked() {
                     self.zoom = (self.zoom / 1.4).max(0.3);
                 }
                 if ui.button("+").on_hover_text("Zoom in (Ctrl and wheel)").clicked() {
                     self.zoom = (self.zoom * 1.4).min(40.0);
                 }
-                ui.checkbox(&mut self.follow, "Follow");
+                if look::button(ui, Icon::Tall, "Height of the tracks", false, None, true).on_hover_text("Taller tracks, and then again the lowest").clicked() {
+                    self.tall = (self.tall + 1) % TALLS.len();
+                }
+                if look::button(ui, Icon::Follow, "Follow", true, self.follow.then_some(look::ON), true).on_hover_text("What is seen goes with the song while it plays").clicked() {
+                    self.follow = !self.follow;
+                }
+                ui.separator();
                 let mut swing = project.swing;
-                if ui.add(DragValue::new(&mut swing).range(0.0..=1.0).speed(0.005).max_decimals(2).prefix("Swing ")).changed() {
+                if ui.add(DragValue::new(&mut swing).range(0.0..=1.0).speed(0.005).fixed_decimals(2).prefix("Swing ")).on_hover_text("How late the sixteenths between go").changed() {
                     actions.push(Action::Drag("Swing".into(), vec![Op::Swing { amount: swing }]));
                 }
             }
@@ -533,7 +547,7 @@ impl Sequencer {
         let r = ui.interact(ruler, Id::unique("ruler"), Sense::click_and_drag());
         r.widget_info(|| WidgetInfo::labeled(Role::Canvas, true, "ruler"));
         let painter = ui.painter().with_clip_rect(ruler);
-        painter.rect_filled(ruler, 0.0, Color32::from_gray(38));
+        painter.rect_filled(ruler, 0.0, Color32::from_rgb(33, 34, 38));
         // the bars that are seen, without filling it with lines
         let bars = project.bars();
         let every = (0..12).map(|i| 1i64 << i).find(|n| *n as f32 * bars.meter(left as f64).bar() as f32 * zoom > 34.0).unwrap_or(4096);
@@ -544,16 +558,18 @@ impl Sequencer {
         let band = Rect::from_x_y_ranges(x_of(looping.start)..=x_of(looping.end), ruler.top()..=ruler.top() + 8.0);
         painter.rect_filled(band, 2.0, if looping.on { shade(LIT, 0.8) } else { Color32::from_gray(80) });
         for (s, bar) in &seen {
-            painter.vline(x_of(*s), ruler.y_range(), Stroke::new(1.0, Color32::from_gray(90)));
+            painter.vline(x_of(*s), ruler.bottom() - 12.0..=ruler.bottom(), Stroke::new(1.0, Color32::from_gray(72)));
             painter.text(pos2(x_of(*s) + 3.0, ruler.bottom() - 2.0), Align2::LEFT_BOTTOM, bar, FontId::proportional(10.0), DIM);
         }
         for m in &project.meters {
             painter.text(pos2(x_of(m.step) + 22.0, ruler.bottom() - 2.0), Align2::LEFT_BOTTOM, format!("{}/{}", m.beats, m.unit), FontId::proportional(10.0), LIT);
         }
         for m in &project.markers {
-            let at = painter.text(pos2(x_of(m.step) + 3.0, ruler.top() + 1.0), Align2::LEFT_TOP, &m.name, FontId::proportional(10.0), INK);
-            painter.vline(x_of(m.step), ruler.y_range(), Stroke::new(1.5, LIT));
-            painter.hline(at.x_range(), at.bottom(), Stroke::new(1.0, LIT));
+            let at = painter.layout_no_wrap(m.name.clone(), look::strong(10.0), PIT);
+            let flag = Rect::from_min_size(pos2(x_of(m.step), ruler.top() + 9.0), at.size() + vec2(9.0, 1.0));
+            painter.rect_filled(flag, CornerRadius { nw: 0, sw: 0, ne: 3, se: 3 }, shade(LIT, 0.92));
+            painter.galley(flag.min + vec2(4.0, 0.5), at, PIT);
+            painter.vline(x_of(m.step), ruler.top() + 9.0..=ruler.bottom(), Stroke::new(1.5, LIT));
         }
         self.ruler_menu(&r, project, &step_at, actions);
         let mut on_handle = false;
@@ -589,7 +605,8 @@ impl Sequencer {
             ui.set_clip_rect(body.intersect(ui.clip_rect()));
             ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
                 let rows = rows(project);
-                let tall_of = |r: &Row| if matches!(r, Row::Track(_)) { ROW } else { LANE };
+                let each = TALLS[self.tall];
+                let tall_of = |r: &Row| if matches!(r, Row::Track(_)) { each } else { LANE };
                 let tall = rows.iter().map(tall_of).sum::<f32>().max(ui.available_height());
                 let (space, _) = ui.allocate_exact_size(vec2(all.width(), tall), Sense::hover());
                 if rows.is_empty() {
@@ -605,7 +622,7 @@ impl Sequencer {
                         Row::Tempo | Row::Knob(..) => {
                             let lane = row.with_min_x(lanes.left());
                             let painter = ui.painter().with_clip_rect(lane.intersect(ui.clip_rect()));
-                            painter.rect_filled(lane, 0.0, Color32::from_gray(23));
+                            painter.rect_filled(lane, 0.0, Color32::from_rgb(20, 21, 23));
                             for s in marks() {
                                 painter.vline(x_of(s), lane.y_range(), Stroke::new(1.0, Color32::from_gray(42)));
                             }
@@ -641,9 +658,9 @@ impl Sequencer {
                     name(ui, head, project, module, chosen, controller, actions);
                     let lane = row.with_min_x(lanes.left());
                     let painter = ui.painter().with_clip_rect(lane.intersect(ui.clip_rect()));
-                    painter.rect_filled(lane, 0.0, Color32::from_gray(28));
+                    painter.rect_filled(lane, 0.0, if chosen { Color32::from_rgb(33, 34, 38) } else { Color32::from_rgb(24, 25, 28) });
                     for s in marks() {
-                        painter.vline(x_of(s), lane.y_range(), Stroke::new(1.0, Color32::from_gray(48)));
+                        painter.vline(x_of(s), lane.y_range(), Stroke::new(1.0, Color32::from_rgb(42, 43, 48)));
                     }
                     let mut inner = ui.new_child(UiBuilder::new().max_rect(lane).id_salt(("lane", &module.id)));
                     inner.set_clip_rect(lane.intersect(ui.clip_rect()));
@@ -724,7 +741,7 @@ impl Sequencer {
         let (head, lane) = (row.with_max_x(row.left() + NAMES - 2.0), row.with_min_x(row.left() + NAMES));
         let view = project.viewing();
         let free = !controller.recording();
-        ui.painter().rect_filled(head, 2.0, Color32::from_gray(38));
+        ui.painter().rect_filled(head, 4.0, look::PANEL);
         let mut inside = ui.new_child(UiBuilder::new().max_rect(head.shrink2(vec2(4.0, 1.0))).layout(Layout::left_to_right(Align::Center)).id_salt("blocks head"));
         inside.spacing_mut().item_spacing.x = 4.0;
         inside.spacing_mut().button_padding = vec2(6.0, 1.0);
@@ -920,7 +937,7 @@ impl Sequencer {
         let Curve { key, title, below, p, points, put } = curve;
         let id = Id::unique(("knob lane", &key));
         let what = format!("Automation of {key}");
-        ui.painter().rect_filled(head, 2.0, Color32::from_gray(38));
+        ui.painter().rect_filled(head, 4.0, look::PANEL);
         ui.painter().rect_filled(head.with_max_x(head.left() + 5.0), 2.0, shade(MOVED, 0.7));
         let write = ui.painter().with_clip_rect(head.with_max_x(head.right() - 24.0));
         write.text(head.min + vec2(12.0, 4.0), Align2::LEFT_TOP, title, FontId::proportional(11.0), INK);
@@ -1052,9 +1069,9 @@ impl Sequencer {
             if c.mute {
                 text(ui, rect.left_top() + vec2(5.0, 7.0), Align2::LEFT_CENTER, "muted", 10.0, DIM);
             } else if let Content::Notes(notes) = &c.content {
-                draw_notes(ui, rect, c, notes);
+                draw_notes(ui, rect, Color32::WHITE, c, notes);
             } else if let Content::Audio(s) = &c.content && let Some(take) = takes.get(&s.take) {
-                draw_take(ui, rect, lane, c, s, take, &time);
+                draw_take(ui, rect, lane, Color32::WHITE, c, s, take, &time);
             }
             if self.tool == Tool::Mute {
                 let r = ui.interact(rect.intersect(lane), Id::unique(("ghost", id, c.clip)), Sense::click());
@@ -1117,11 +1134,13 @@ impl Sequencer {
             let chosen = self.has(id, clip.clip);
             let color = clip.color.map_or(color_of(module), paint);
             let color = if clip.mute { Color32::from_gray(58) } else { color };
-            ui.painter().rect_filled(rect, 3.0, shade(color, if chosen { 1.25 } else { 0.95 }));
+            let color = shade(color, if chosen { 1.25 } else { 0.95 });
+            let ink = look::ink_on(color);
+            ui.painter().rect_filled(rect, 4.0, color);
             match &clip.content {
-                Content::Notes(notes) => draw_notes(ui, rect, clip, notes),
+                Content::Notes(notes) => draw_notes(ui, rect, ink, clip, notes),
                 Content::Audio(s) => match takes.get(&s.take) {
-                    Some(take) => draw_take(ui, rect, lane, clip, s, take, &time),
+                    Some(take) => draw_take(ui, rect, lane, ink, clip, s, take, &time),
                     None => text(ui, rect.left_center() + vec2(5.0, 0.0), Align2::LEFT_CENTER, "its sound is missing", 10.0, INK),
                 },
             }
@@ -1129,7 +1148,7 @@ impl Sequencer {
 
             if let Some(name) = clip.name.as_deref().or(clip.mute.then_some("muted")) {
                 let painter = ui.painter().with_clip_rect(rect.shrink(2.0).intersect(ui.clip_rect()));
-                painter.text(rect.min + vec2(5.0, 2.0), Align2::LEFT_TOP, name, FontId::proportional(10.0), if clip.mute { DIM } else { INK });
+                painter.text(rect.min + vec2(5.0, 2.0), Align2::LEFT_TOP, name, look::strong(10.5), if clip.mute { DIM } else { ink });
             }
 
             // which of the times that it was recorded; a click goes to the next
@@ -1317,7 +1336,7 @@ impl Sequencer {
                 let steps = project.steps_of(start, (peaks.len() * PEAK) as f32 / controller.sr);
                 let rect = Rect::from_x_y_ranges(x_of(start)..=x_of(start + steps), lane.y_range()).shrink2(vec2(0.0, 1.0));
                 ui.painter().rect_filled(rect, 2.0, Color32::from_rgb(130, 40, 36));
-                wave_shape(ui, rect, lane, |a, b| {
+                wave_shape(ui, rect, lane, Color32::WHITE, |a, b| {
                     let at = |k: f32| (k * peaks.len() as f32) as usize;
                     peaks.get(at(a)..at(b).max(at(a) + 1).min(peaks.len())).map_or(0.0, |p| p.iter().fold(0f32, |m, x| m.max(*x)))
                 });
@@ -1327,27 +1346,33 @@ impl Sequencer {
 }
 
 fn name(ui: &mut Ui, rect: Rect, project: &Project, module: &Module, chosen: bool, controller: &Controller, actions: &mut Vec<Action>) {
-    ui.painter().rect_filled(rect, 2.0, Color32::from_gray(if chosen { 66 } else { 44 }));
-    ui.painter().rect_filled(rect.with_max_x(rect.left() + 5.0), 2.0, color_of(module));
-    ui.painter().with_clip_rect(rect.with_max_x(rect.right() - 4.0)).text(rect.min + vec2(12.0, 4.0), Align2::LEFT_TOP, module.title(), FontId::proportional(13.0), INK);
+    ui.painter().rect_filled(rect, 4.0, if chosen { look::HOT } else { Color32::from_rgb(35, 36, 40) });
+    ui.painter().rect_filled(rect.with_max_x(rect.left() + 4.0), CornerRadius { nw: 4, sw: 4, ne: 0, se: 0 }, color_of(module));
     // while it waits to record, what matters is what comes in
     let armed = module.spec().param("rec").is_some_and(|p| module.get(p) > 0.5);
-    meter(ui, Rect::from_min_size(rect.min + vec2(12.0, rect.height() - 11.0), vec2(70.0, 5.0)), match project.cable_to(&module.id, "in") {
+    let level = match project.cable_to(&module.id, "in") {
         Some(from) if armed => controller.level(&from.from.module),
         None if armed => controller.heard(),
         _ => controller.level(&module.id),
-    });
+    };
+    // the buttons go beside the name, or under it if the track is tall
+    let two = rect.height() > 50.0;
+    let line = if two { rect.with_max_y(rect.top() + 30.0) } else { rect.with_max_y(rect.bottom() - if rect.height() > 32.0 { 6.0 } else { 3.0 }) };
+    let count = [project.channel_of(&module.id).is_some(), module.spec().param("rec").is_some()].into_iter().filter(|c| *c).count() as f32 * 2.0;
+    let words = rect.with_max_x(rect.right() - if two { 6.0 } else { 8.0 + 22.0 * count });
+    ui.painter().with_clip_rect(words.intersect(ui.clip_rect())).text(pos2(rect.left() + 12.0, line.center().y), Align2::LEFT_CENTER, module.title(), if chosen { look::strong(12.5) } else { FontId::proportional(12.5) }, if chosen { Color32::WHITE } else { INK });
+    meter(ui, Rect::from_min_max(pos2(rect.left() + 12.0, rect.bottom() - 5.0), pos2(rect.right() - 6.0, rect.bottom() - 2.0)), level);
     let mut x = rect.right() - 4.0;
     let mut switch = |ui: &mut Ui, of: &Module, key: &str, letter: &str, color: Color32| {
         let Some(p) = of.spec().param(key) else { return };
         debug_assert!(matches!(p.scale, Scale::Choice(_)));
         let on = of.get(p) > 0.5;
-        let spot = Rect::from_min_size(pos2(x - 20.0, rect.bottom() - 21.0), vec2(19.0, 17.0));
-        x -= 21.0;
+        let spot = Rect::from_center_size(pos2(x - 10.0, if two { rect.top() + 42.0 } else { line.center().y }), vec2(20.0, 18.0));
+        x -= 22.0;
         let r = ui.interact(spot, Id::unique(("track", &of.id, key)), Sense::click());
         r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("track {} {key}", module.id)));
-        ui.painter().rect_filled(spot, 3.0, if on { color } else { PIT });
-        text(ui, spot.center(), Align2::CENTER_CENTER, letter, 10.0, if on { PIT } else { INK });
+        ui.painter().rect_filled(spot, 4.0, if on { color } else if r.hovered() { Color32::from_gray(72) } else { PIT });
+        text(ui, spot.center(), Align2::CENTER_CENTER, letter, 10.5, if on { PIT } else { DIM });
         if r.on_hover_text(p.label).clicked() {
             actions.push(Action::Edit(format!("{} of {}", p.label, module.id), vec![Op::set(&of.id, key, if on { 0.0 } else { 1.0 })]));
         }
@@ -1370,10 +1395,11 @@ fn silence(project: &Project, place: u32, id: &str) -> Action {
     Action::Edit(format!("Silence {id} in a block"), vec![Op::Place { place, block: None, start: None, len: None, offset: None, mute: Some(mute) }])
 }
 
-fn draw_notes(ui: &Ui, rect: Rect, clip: &Clip, notes: &[prodigee_core::project::Note]) {
+fn draw_notes(ui: &Ui, rect: Rect, ink: Color32, clip: &Clip, notes: &[prodigee_core::project::Note]) {
     let low = notes.iter().map(|n| n.pitch).min().unwrap_or(0) as f32;
     let high = notes.iter().map(|n| n.pitch).max().unwrap_or(0) as f32;
-    let area = rect.shrink2(vec2(0.0, 6.0));
+    // under its name, if there is room for both
+    let area = Rect::from_min_max(rect.min + vec2(0.0, if clip.name.is_some() && rect.height() > 30.0 { 15.0 } else { 5.0 }), rect.max - vec2(0.0, 4.0));
     let zoom = rect.width() / clip.len;
     let tall = (area.height() / (high - low + 1.0)).clamp(1.5, 5.0);
     let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
@@ -1389,28 +1415,28 @@ fn draw_notes(ui: &Ui, rect: Rect, clip: &Clip, notes: &[prodigee_core::project:
         for n in notes.iter().filter(|n| n.step < clip.inside()) {
             let y = area.bottom() - if high > low { (n.pitch as f32 - low) / (high - low) * (area.height() - tall) } else { area.height() / 2.0 } - tall;
             let mark = Rect::from_min_size(pos2(left + n.step * zoom, y), vec2((n.len * zoom - 0.5).max(1.0), tall));
-            painter.rect_filled(mark, 0.0, Color32::from_white_alpha((90.0 + 150.0 * n.vel) as u8));
+            painter.rect_filled(mark, 0.0, ink.gamma_multiply(0.4 + 0.55 * n.vel));
         }
     }
 }
 
 /// `peak` gives the highest between two points of the width, from 0 to 1.
-fn wave_shape(ui: &Ui, rect: Rect, lane: Rect, peak: impl Fn(f32, f32) -> f32) {
+fn wave_shape(ui: &Ui, rect: Rect, lane: Rect, ink: Color32, peak: impl Fn(f32, f32) -> f32) {
     let seen = rect.intersect(lane).intersect(ui.clip_rect());
     let mut x = seen.left();
     while x < seen.right() && rect.width() > 1.0 {
         let k = |x: f32| ((x - rect.left()) / rect.width()).clamp(0.0, 1.0);
         let tall = (peak(k(x), k(x + 2.0)).min(1.0).powf(0.7) * rect.height() * 0.46).max(0.5);
-        ui.painter().vline(x + 0.5, rect.center().y - tall..=rect.center().y + tall, Stroke::new(1.5, Color32::from_white_alpha(190)));
+        ui.painter().vline(x + 0.5, rect.center().y - tall..=rect.center().y + tall, Stroke::new(1.5, ink.gamma_multiply(0.78)));
         x += 2.0;
     }
 }
 
-fn draw_take(ui: &Ui, rect: Rect, lane: Rect, clip: &Clip, sound: &Sound, take: &Take, time: &Time) {
+fn draw_take(ui: &Ui, rect: Rect, lane: Rect, ink: Color32, clip: &Clip, sound: &Sound, take: &Take, time: &Time) {
     let gain = 10f32.powf(sound.gain / 20.0);
     let start = time.seconds(clip.start as f64);
     let long = (time.seconds(clip.end() as f64) - start) as f32;
-    wave_shape(ui, rect, lane, |a, b| {
+    wave_shape(ui, rect, lane, ink, |a, b| {
         let at = |k: f32| {
             let turn = clip.cycle.map_or(0.0, |c| (k * clip.len / c).floor() * c);
             let now = time.seconds((clip.start + k * clip.len) as f64) - time.seconds((clip.start + turn) as f64);

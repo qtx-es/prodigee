@@ -2,12 +2,13 @@
 //! the catalog, so a new module needs nothing here.
 
 use crate::hand::{self, Now};
+use crate::look;
 use crate::room;
 use crate::screen;
 use crate::widgets::*;
 use eframe::egui::epaint::CubicBezierShape;
 use eframe::egui::*;
-use prodigee_core::catalog::{Param, Place, Port, Scale, SignalKind, Spec};
+use prodigee_core::catalog::{Param, Place, Port, Scale, SignalKind, Spec, Track};
 use prodigee_core::live::Controller;
 use prodigee_core::ops::Op;
 use prodigee_core::library;
@@ -15,11 +16,13 @@ use prodigee_core::take::Takes;
 use prodigee_core::project::{Module, OUT, PortRef, Project};
 use std::collections::HashMap;
 
-pub const WIDTH: f32 = 860.0;
-const EAR: f32 = 26.0;
-const HEAD: f32 = 26.0;
+/// It grows up to `WIDEST` if there is room, so that it is shorter.
+const WIDTH: f32 = 860.0;
+const WIDEST: f32 = 1200.0;
+const EAR: f32 = 16.0;
+const HEAD: f32 = 28.0;
 const CELL: Vec2 = vec2(52.0, 54.0);
-const GROUP_HEAD: f32 = 15.0;
+const GROUP_HEAD: f32 = 17.0;
 const GAP: f32 = 6.0;
 
 /// What the person did, to be applied once everything is drawn.
@@ -28,6 +31,8 @@ pub enum Action {
     /// Joins the previous one until the mouse is released.
     Drag(String, Vec<Op>),
     Preview(String, u8),
+    /// The track where things go is that of this module.
+    Choose(String),
     /// The tracks show a block, or the song.
     Look(Option<u32>),
     /// Give an equalizer the balance of another module or of a recording.
@@ -75,6 +80,8 @@ pub struct Rack {
     folded: std::collections::HashSet<String>,
     /// The end of a cable that is not in the hand, and whether it is an output.
     cable: Option<(PortRef, bool, SignalKind)>,
+    /// The track that was chosen the last time: another one is brought to view.
+    seen: Option<String>,
 }
 
 /// The recorded instruments, by families. Only those that `fits` says.
@@ -112,13 +119,13 @@ struct Group {
 
 /// Places the groups in rows. Those of many equal groups go as the strips of a
 /// mixer, one next to the other.
-fn layout(spec: &Spec, page: usize) -> (Vec<Group>, f32) {
+fn layout(spec: &Spec, page: usize, wide: f32) -> (Vec<Group>, f32) {
     let above = screen::height(spec);
     if screen::whole(spec) {
         return (Vec::new(), above);
     }
     if spec.plugin.is_some() {
-        return even(spec, page, above);
+        return even(spec, page, above, wide);
     }
     let mut ranges: Vec<std::ops::Range<usize>> = Vec::new();
     for (i, p) in spec.params.iter().enumerate() {
@@ -128,7 +135,7 @@ fn layout(spec: &Spec, page: usize) -> (Vec<Group>, f32) {
         }
     }
     ranges.retain(|r| !screen::drawn(spec, spec.params[r.start].group, page));
-    let room = WIDTH - 2.0 * EAR - 2.0 * GAP;
+    let room = wide - 2.0 * EAR - 2.0 * GAP;
     // in rows, each group in the first one where it fits
     let tall = CELL.y + GROUP_HEAD;
     let mut free: Vec<f32> = Vec::new();
@@ -164,6 +171,12 @@ fn layout(spec: &Spec, page: usize) -> (Vec<Group>, f32) {
         let groups = ranges.into_iter().enumerate().map(|(i, params)| Group { params, rect: Rect::from_min_size(pos2(i as f32 * wide, above), vec2(wide - 4.0, most)), strip: true, even: None });
         return (groups.collect(), most + above);
     }
+    // each row as wide as the module, or almost
+    for g in &mut groups {
+        let row = ((g.rect.top() - above) / (tall + GAP)).round() as usize;
+        let k = (room / (free[row] - GAP)).clamp(1.0, 1.45);
+        (g.rect.min.x, g.rect.max.x) = (g.rect.min.x * k, g.rect.max.x * k);
+    }
     (groups, above + rows.max(0.0))
 }
 
@@ -172,8 +185,8 @@ pub const PAGE: usize = 24;
 
 /// Two rows of knobs, all of them as wide: the names are of others and can be
 /// of any length.
-fn even(spec: &Spec, page: usize, above: f32) -> (Vec<Group>, f32) {
-    let wide = (WIDTH - 2.0 * EAR - 2.0 * GAP) / (PAGE / 2) as f32;
+fn even(spec: &Spec, page: usize, above: f32, whole: f32) -> (Vec<Group>, f32) {
+    let wide = (whole - 2.0 * EAR - 2.0 * GAP) / (PAGE / 2) as f32;
     let tall = CELL.y + GROUP_HEAD;
     let mut groups: Vec<Group> = Vec::new();
     for (n, i) in (page * PAGE..spec.params.len().min((page + 1) * PAGE)).enumerate() {
@@ -194,15 +207,20 @@ fn even(spec: &Spec, page: usize, above: f32) -> (Vec<Group>, f32) {
 /// A list needs room for its longest name.
 fn cell_wide(p: &Param) -> f32 {
     match p.scale {
-        Scale::Choice(names) => names.iter().map(|n| n.chars().count() as f32 * 5.6 + 14.0).fold(CELL.x, f32::max).min(108.0),
-        _ => CELL.x.max(p.label.chars().count() as f32 * 5.2 + 2.0),
+        Scale::Choice(names) => names.iter().map(|n| n.chars().count() as f32 * 6.2 + 14.0).fold(CELL.x, f32::max).min(116.0),
+        _ => CELL.x.max(p.label.chars().count() as f32 * 5.7 + 4.0),
     }
 }
 
-fn height(module: &Module, back: bool) -> f32 {
-    let front = if module.spec().place == Place::Desk { 0.0 } else { layout(module.spec(), 0).1 };
-    // the same on both sides, unless its connectors do not fit
-    HEAD + if back { front.max(58.0) } else { front } + 2.0 * GAP
+fn height(module: &Module, back: bool, wide: f32) -> f32 {
+    // the back has only its connectors, so that many are seen at once
+    if back {
+        return HEAD + 60.0 + 2.0 * GAP;
+    }
+    if module.spec().place == Place::Desk {
+        return HEAD;
+    }
+    HEAD + layout(module.spec(), 0, wide).1 + 2.0 * GAP
 }
 
 fn cable_color(from: &PortRef, signal: SignalKind) -> Color32 {
@@ -221,13 +239,15 @@ fn cable_color(from: &PortRef, signal: SignalKind) -> Color32 {
 }
 
 impl Rack {
-    pub fn show(&mut self, ui: &mut Ui, project: &Project, takes: &Takes, controller: &Controller) -> Vec<Action> {
+    pub fn show(&mut self, ui: &mut Ui, project: &Project, takes: &Takes, controller: &Controller, chosen: Option<&str>) -> Vec<Action> {
         let mut actions = Vec::new();
+        let new = chosen.filter(|c| self.seen.as_deref() != Some(c));
+        self.seen = chosen.map(str::to_string);
         ScrollArea::both().auto_shrink(false).show(ui, |ui| {
             let shown: Vec<usize> = (0..project.modules.len()).filter(|i| !self.equalizers || project.modules[*i].kind == "equalizer").collect();
-            let wide = if self.equalizers { (ui.available_width() - 16.0).clamp(WIDTH, 1500.0) } else { WIDTH };
+            let wide = if self.equalizers { (ui.available_width() - 16.0).clamp(WIDTH, 1500.0) } else { (ui.available_width() - 40.0).clamp(WIDTH, WIDEST).round() };
             let room = (ui.available_height() - 16.0) / shown.len().max(1) as f32 - 4.0;
-            let heights: Vec<f32> = shown.iter().map(|i| if self.folds(&project.modules[*i]) { HEAD + 4.0 } else { height(&project.modules[*i], self.back) }).map(|h| if self.equalizers { room.clamp(h, 1.8 * h) } else { h }).collect();
+            let heights: Vec<f32> = shown.iter().map(|i| if self.folds(&project.modules[*i]) { HEAD } else { height(&project.modules[*i], self.back, wide) }).map(|h| if self.equalizers { room.clamp(h, 1.8 * h) } else { h }).collect();
             if shown.is_empty() {
                 ui.centered_and_justified(|ui| ui.label(RichText::new("There is no equalizer in the rack: choose a track and add one").color(DIM)));
                 return;
@@ -240,11 +260,14 @@ impl Rack {
                 let module = &project.modules[at];
                 let rect = Rect::from_min_size(top, vec2(wide, tall));
                 top.y += tall + 4.0;
+                if new == Some(module.id.as_str()) && !ui.clip_rect().contains_rect(rect) {
+                    ui.scroll_to_rect(rect.expand(8.0), Some(Align::TOP));
+                }
                 // the back is needed whole, for the cables
                 if !self.back && !ui.is_rect_visible(rect) {
                     continue;
                 }
-                let face = self.case(ui, rect, at, project, controller, &mut actions);
+                let face = self.case(ui, rect, at, project, controller, chosen == Some(module.id.as_str()), &mut actions);
                 if !self.back {
                     menus(ui, rect, module, project, takes, &mut actions);
                 }
@@ -271,33 +294,55 @@ impl Rack {
 
     /// The box, its name and its buttons. Returns the space that is left.
     #[allow(clippy::too_many_arguments)]
-    fn case(&mut self, ui: &mut Ui, rect: Rect, at: usize, project: &Project, controller: &Controller, actions: &mut Vec<Action>) -> Rect {
+    fn case(&mut self, ui: &mut Ui, rect: Rect, at: usize, project: &Project, controller: &Controller, chosen: bool, actions: &mut Vec<Action>) -> Rect {
         let module = &project.modules[at];
         let count = project.modules.len();
         let spec = module.spec();
         let id = &module.id;
         let [r, g, b] = spec.color;
-        let color = if self.back { Color32::from_rgb(52, 53, 56) } else { Color32::from_rgb(r, g, b) };
-        ui.painter().rect_filled(rect, 4.0, Color32::from_gray(40));
+        let own = Color32::from_rgb(r, g, b);
+        // quiet, so that the eye goes to what is lit
+        let color = if self.back { Color32::from_rgb(44, 46, 50) } else { look::mix(own, Color32::from_rgb(40, 42, 47), 0.42) };
+        let folds = !self.back && !self.equalizers && spec.place != Place::Desk;
+        ui.painter().rect_filled(rect, 6.0, Color32::from_rgb(30, 31, 34));
         for x in [rect.left() + EAR / 2.0, rect.right() - EAR / 2.0] {
-            for y in [rect.top() + 12.0, rect.bottom() - 12.0] {
-                ui.painter().circle(pos2(x, y), 5.0, Color32::from_gray(120), Stroke::new(1.0, Color32::from_gray(20)));
-                ui.painter().line_segment([pos2(x - 3.0, y - 2.0), pos2(x + 3.0, y + 2.0)], Stroke::new(1.5, Color32::from_gray(50)));
+            for y in if rect.height() < 50.0 { vec![rect.center().y] } else { vec![rect.top() + 14.0, rect.bottom() - 14.0] } {
+                ui.painter().rect_filled(Rect::from_center_size(pos2(x, y), vec2(5.0, 9.0)), 2.5, look::DEEP);
             }
         }
         let plate = rect.shrink2(vec2(EAR, 0.0));
-        ui.painter().rect_filled(plate, 2.0, color);
-        ui.painter().hline(plate.x_range(), plate.top() + 0.5, Stroke::new(1.0, shade(color, 1.5)));
-        ui.painter().hline(plate.x_range(), plate.bottom() - 0.5, Stroke::new(1.0, shade(color, 0.5)));
+        ui.painter().rect_filled(plate, 4.0, color);
         let (head, face) = plate.split_top_bottom_at_y(plate.top() + HEAD);
-        ui.painter().rect_filled(head, 2.0, shade(color, 0.72));
-        text(ui, head.left_center() + vec2(8.0, 0.0), Align2::LEFT_CENTER, module.title(), 14.0, INK);
-        let x = 16.0 + ui.painter().layout_no_wrap(module.title().to_string(), FontId::proportional(14.0), INK).size().x;
-        text(ui, head.left_center() + vec2(x, 1.0), Align2::LEFT_CENTER, spec.title, 10.5, DIM);
+        let round = CornerRadius { nw: 4, ne: 4, sw: 0, se: 0 };
+        ui.painter().rect_filled(head, if face.height() < 4.0 { CornerRadius::same(4) } else { round }, shade(color, 0.7));
+        ui.painter().rect_filled(Rect::from_min_size(head.min, vec2(4.0, plate.height())), CornerRadius { nw: 4, sw: 4, ne: 0, se: 0 }, look::mix(own, Color32::WHITE, 0.2));
+        if chosen {
+            ui.painter().rect_stroke(rect, 6.0, Stroke::new(1.5, LIT.gamma_multiply(0.8)), StrokeKind::Outside);
+        }
+        if folds {
+            let spot = Rect::from_center_size(head.left_center() + vec2(16.0, 0.0), Vec2::splat(18.0));
+            let folded = self.folded.contains(id);
+            let r = ui.interact(spot, Id::unique(("case fold", id)), Sense::click());
+            r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{} {id}", if folded { "Unfold" } else { "Fold" })));
+            look::icon(ui.painter(), spot.shrink(2.0), if folded { look::Icon::Right } else { look::Icon::Down }, if r.hovered() { LIT } else { DIM });
+            if r.on_hover_text(if folded { "Unfold" } else { "Fold" }).clicked() && !self.folded.remove(id) {
+                self.folded.insert(id.clone());
+            }
+        }
+        let start = if folds { 28.0 } else { 14.0 };
+        let words = ui.painter().layout_no_wrap(module.title().to_string(), look::strong(13.0), Color32::WHITE);
+        let x = start + words.size().x.min(150.0) + 8.0;
+        let inside = ui.painter().with_clip_rect(head.with_max_x(head.left() + 246.0).intersect(ui.clip_rect()));
+        inside.with_clip_rect(head.with_max_x(head.left() + start + 150.0).intersect(ui.clip_rect())).galley(pos2(head.left() + start, head.center().y - words.size().y / 2.0), words, Color32::WHITE);
+        inside.text(head.left_center() + vec2(x, 0.5), Align2::LEFT_CENTER, spec.title, FontId::proportional(11.0), Color32::from_white_alpha(130));
 
-        let r = ui.interact(head.with_max_x(head.left() + x), Id::unique(("case name", id)), Sense::click());
+        let r = ui.interact(head.with_min_x(head.left() + start - 2.0).with_max_x(head.left() + x), Id::unique(("case name", id)), Sense::click());
         r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{id} name")));
-        if r.double_clicked() && !self.folded.remove(id) {
+        if r.clicked() && spec.track != Track::None {
+            self.seen = Some(id.clone());
+            actions.push(Action::Choose(id.clone()));
+        }
+        if folds && r.double_clicked() && !self.folded.remove(id) {
             self.folded.insert(id.clone());
         }
         let config = PopupCloseBehavior::CloseOnClickOutside;
@@ -335,32 +380,31 @@ impl Rack {
         r.on_hover_text("Right click: name, fold, duplicate, keep in a file");
 
         if spec.place == Place::Desk && !self.back {
-            text(ui, head.left_center() + vec2(230.0, 1.0), Align2::LEFT_CENTER, "its controls are in the desk", 10.0, shade(DIM, 0.75));
+            text(ui, head.left_center() + vec2(250.0, 0.5), Align2::LEFT_CENTER, "its controls are in the mixer", 10.5, look::FAINT);
         }
         if spec.outputs.first().is_none_or(|p| p.signal == SignalKind::Audio) {
-            meter(ui, Rect::from_center_size(head.right_center() - vec2(150.0, 0.0), vec2(120.0, 7.0)), controller.level(id));
+            meter(ui, Rect::from_center_size(head.right_center() - vec2(150.0, 0.0), vec2(110.0, 6.0)), controller.level(id));
             // what a compressor is taking away
             let down = controller.reduction(id);
             if down > 0.1 {
                 text(ui, head.right_center() - vec2(216.0, 0.0), Align2::RIGHT_CENTER, format!("−{down:.1} dB"), 10.0, LIT);
             }
         }
-        let button = |n: f32, icon: &[[f32; 2]], name: &str, enabled: bool| {
+        let button = |n: f32, which: look::Icon, name: &str, enabled: bool| {
             let rect = Rect::from_center_size(head.right_center() - vec2(14.0 + n * 22.0, 0.0), Vec2::splat(18.0));
             let r = ui.interact(rect, Id::unique(("case", id, name)), if enabled { Sense::click() } else { Sense::hover() });
             r.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, format!("{name} {id}")));
             let color = if !enabled { Color32::from_white_alpha(30) } else if r.hovered() { LIT } else { DIM };
-            let points = icon.iter().map(|&[x, y]| rect.center() + vec2(x, y) * 4.0).collect();
-            ui.painter().add(Shape::line(points, Stroke::new(1.8, color)));
+            look::icon(ui.painter(), rect.shrink(2.0), which, color);
             r.on_hover_text(name).clicked()
         };
-        if button(2.0, &[[-1.0, 0.5], [0.0, -0.5], [1.0, 0.5]], "Move up", at > 0) {
+        if button(2.0, look::Icon::Up, "Move up", at > 0) {
             actions.push(Action::Edit(format!("Move {id}"), vec![Op::Move { id: id.clone(), index: at - 1 }]));
         }
-        if button(1.0, &[[-1.0, -0.5], [0.0, 0.5], [1.0, -0.5]], "Move down", at + 1 < count) {
+        if button(1.0, look::Icon::Down, "Move down", at + 1 < count) {
             actions.push(Action::Edit(format!("Move {id}"), vec![Op::Move { id: id.clone(), index: at + 1 }]));
         }
-        if id != OUT && button(0.0, &[[-1.0, -1.0], [1.0, 1.0], [0.0, 0.0], [1.0, -1.0], [-1.0, 1.0]], "Remove", true) {
+        if id != OUT && button(0.0, look::Icon::Close, "Remove", true) {
             actions.push(Action::Edit(format!("Remove {id}"), project.ops_to_remove(id)));
         }
         face.shrink(GAP)
@@ -381,17 +425,18 @@ impl Rack {
             let area = if screen::whole(spec) { face } else { face.with_max_y(face.top() + above - GAP) };
             screen::show(ui, area, module, project, takes, controller, actions);
         }
-        let (groups, _) = layout(spec, screen::page(ui, &module.id));
+        let (groups, _) = layout(spec, screen::page(ui, &module.id), face.width() + 2.0 * EAR + 2.0 * GAP);
         for group in groups {
             let rect = group.rect.translate(face.min.to_vec2());
             let params: &[Param] = &spec.params[group.params];
-            ui.painter().rect_filled(rect, 3.0, Color32::from_black_alpha(50));
+            ui.painter().rect_filled(rect, 5.0, Color32::from_black_alpha(58));
             if group.even.is_none() {
-                text(ui, rect.center_top() + vec2(0.0, 2.0), Align2::CENTER_TOP, params[0].group.to_uppercase(), 9.0, DIM);
+                text(ui, rect.center_top() + vec2(0.0, 2.0), Align2::CENTER_TOP, params[0].group.to_uppercase(), 9.5, Color32::from_white_alpha(120));
             } else {
                 ui.painter().with_clip_rect(rect).text(rect.left_top() + vec2(5.0, 2.0), Align2::LEFT_TOP, params[0].group.to_uppercase(), FontId::proportional(9.0), DIM);
             }
             let mut x = rect.left() + 4.0;
+            let k = (rect.width() - 8.0) / params.iter().map(cell_wide).sum::<f32>();
             for (i, p) in params.iter().enumerate() {
                 let top = rect.top() + GROUP_HEAD;
                 let cell = if let Some(wide) = group.even {
@@ -399,7 +444,7 @@ impl Rack {
                 } else if group.strip {
                     Rect::from_min_size(pos2(rect.left(), top + i as f32 * CELL.y), vec2(rect.width(), CELL.y))
                 } else {
-                    let wide = cell_wide(p);
+                    let wide = cell_wide(p) * k;
                     x += wide;
                     Rect::from_min_size(pos2(x - wide, top), vec2(wide, CELL.y))
                 };
@@ -526,10 +571,10 @@ fn menus(ui: &mut Ui, rect: Rect, module: &Module, project: &Project, takes: &Ta
         let r = Rect::from_center_size(pos2(rect.left() + x + wide / 2.0, rect.top() + HEAD / 2.0), vec2(wide, 18.0));
         let response = ui.interact(r, Id::unique((key, id)), Sense::click());
         response.widget_info(|| WidgetInfo::labeled(Role::ComboBox, true, format!("{id} {key}")));
-        ui.painter().rect_filled(r, 3.0, PIT);
-        ui.painter().rect_stroke(r, 3.0, Stroke::new(1.0, if response.hovered() { LIT } else { Color32::from_gray(80) }), StrokeKind::Inside);
-        text(ui, r.left_center() + vec2(6.0, 0.0), Align2::LEFT_CENTER, label, 9.0, DIM);
-        ui.painter().with_clip_rect(r.shrink(2.0)).text(r.left_center() + vec2(46.0, 0.0), Align2::LEFT_CENTER, shown, FontId::proportional(11.0), LIT);
+        ui.painter().rect_filled(r, 4.0, PIT);
+        ui.painter().rect_stroke(r, 4.0, Stroke::new(1.0, if response.hovered() { LIT } else { Color32::from_white_alpha(28) }), StrokeKind::Inside);
+        text(ui, r.left_center() + vec2(7.0, 0.0), Align2::LEFT_CENTER, label, 9.5, look::FAINT);
+        ui.painter().with_clip_rect(r.shrink(2.0).with_max_x(r.right() - if key == "preset" { 19.0 } else { 2.0 }).intersect(ui.clip_rect())).text(r.left_center() + vec2(48.0, 0.0), Align2::LEFT_CENTER, shown, FontId::proportional(11.0), LIT);
         response
     };
     if module.kind == "audio" {
@@ -561,7 +606,20 @@ fn menus(ui: &mut Ui, rect: Rect, module: &Module, project: &Project, takes: &Ta
     }
     if !spec.presets.is_empty() {
         let now = module.preset();
-        let button = screen(ui, 270.0, 160.0, "preset", "Preset", now.unwrap_or("—"));
+        let button = screen(ui, 258.0, 178.0, "preset", "Preset", now.unwrap_or("—"));
+        // one after another, without opening the list
+        let at = spec.presets.iter().position(|p| Some(p.name) == now);
+        let all = spec.presets.len();
+        for (n, (which, name, to)) in [(look::Icon::Up, "previous preset", at.map_or(all - 1, |i| (i + all - 1) % all)), (look::Icon::Down, "next preset", at.map_or(0, |i| (i + 1) % all))].into_iter().enumerate() {
+            let spot = Rect::from_min_size(pos2(rect.left() + 417.0, rect.top() + HEAD / 2.0 - 9.0 + n as f32 * 9.0), vec2(17.0, 9.0));
+            let r = ui.interact(spot, Id::unique((name, id)), Sense::click());
+            r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{id} {name}")));
+            look::icon(ui.painter(), Rect::from_center_size(spot.center(), Vec2::splat(11.0)), which, if r.hovered() { LIT } else { DIM });
+            if r.clicked() {
+                let name = spec.presets[to].name;
+                actions.push(Action::Edit(format!("Preset {name} in {id}"), vec![Op::Preset { id: id.clone(), name: name.into() }]));
+            }
+        }
         Popup::menu(&button).show(|ui| {
             let mut groups: Vec<&str> = spec.presets.iter().map(|p| p.group).collect();
             groups.dedup();

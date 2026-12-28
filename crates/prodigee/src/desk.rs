@@ -2,6 +2,7 @@
 //! consoles, and the master at the right.
 
 use crate::hand::{self, Now};
+use crate::look;
 use crate::rack::Action;
 use crate::room::{self, Room};
 use crate::sequencer::{named, palette};
@@ -25,12 +26,24 @@ const FOOT: f32 = 262.0;
 pub struct Desk {
     /// Sections that are folded, in all the channels at once.
     folded: HashSet<&'static str>,
+    /// Which of `PAGES` is seen above the faders.
+    page: usize,
     /// The room is seen instead of the strips.
     pub placing: bool,
     room: Room,
     /// The knobs of a channel, to give them to another.
     copied: Option<BTreeMap<String, f32>>,
 }
+
+/// Parts of a strip that are seen alone, for the screens where all of it does
+/// not fit.
+const PAGES: [(&str, &[&str]); 5] = [
+    ("All", &[]),
+    ("Input", &["Input", "Filters", "Bus compressor"]),
+    ("Dynamics", &["Compressor", "Gate", "Bus compressor"]),
+    ("EQ", &["Filters", "EQ", "HF", "HMF", "LMF", "LF", "Bus compressor"]),
+    ("Sends", &["Sends", "Space", "Returns", "Speakers"]),
+];
 
 /// The colors of the caps, so that the eye finds each section.
 fn color(group: &str) -> Color32 {
@@ -103,12 +116,24 @@ impl Desk {
         let mut actions = Vec::new();
         let channels: Vec<&Module> = project.modules.iter().filter(|m| m.kind == "channel").collect();
         let Some(master) = project.module(OUT) else { return actions };
-        Panel::right("master").exact_size(MASTER + 12.0).resizable(false).frame(Frame::new().fill(Color32::from_rgb(26, 27, 30)).inner_margin(4)).show(ui, |ui| {
+        Panel::top("pages").exact_size(32.0).resizable(false).frame(Frame::new().fill(look::PANEL).inner_margin(Margin::symmetric(8, 3))).show(ui, |ui| {
+            ui.horizontal_centered(|ui| {
+                look::caption(ui, "Strips");
+                for (n, (name, _)) in PAGES.iter().enumerate() {
+                    let r = ui.selectable_label(self.page == n, *name).on_hover_text("What is seen over the faders");
+                    called(r.clone(), &format!("strips {}", name.to_lowercase()));
+                    if r.clicked() {
+                        self.page = n;
+                    }
+                }
+            });
+        });
+        Panel::right("master").exact_size(MASTER + 12.0).resizable(false).frame(Frame::new().fill(look::PANEL).inner_margin(4)).show(ui, |ui| {
             let area = ui.available_rect_before_wrap();
             self.strips(ui, area, &[master], MASTER, project, controller, &mut actions);
         });
         if channels.is_empty() {
-            ui.centered_and_justified(|ui| ui.label("The desk has no channels. An instrument brings its own: Add, at the top."));
+            ui.centered_and_justified(|ui| ui.label(RichText::new("The mixer has no channels yet. An instrument brings its own: Add, at the top").color(DIM)));
             return actions;
         }
         ScrollArea::horizontal().auto_shrink(false).show(ui, |ui| {
@@ -125,7 +150,9 @@ impl Desk {
         ui.scope_builder(UiBuilder::new().max_rect(above).id_salt(("strips", wide as u32)), |ui| {
             ui.set_clip_rect(above.intersect(ui.clip_rect()));
             ScrollArea::vertical().auto_shrink(false).scroll_bar_visibility(scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
-                let sections = groups(modules[0], room::format(project) > 0);
+                let page = PAGES[self.page].1;
+                let mut sections = groups(modules[0], room::format(project) > 0);
+                sections.retain(|g| page.is_empty() || page.contains(&g[0].group));
                 let tall: f32 = sections.iter().map(|g| HEAD + if self.folded.contains(g[0].group) { 0.0 } else { cells(g, wide).1 + 3.0 }).sum();
                 let (space, _) = ui.allocate_exact_size(vec2(area.width(), tall), Sense::hover());
                 for (n, module) in modules.iter().enumerate() {
@@ -137,8 +164,8 @@ impl Desk {
                         let head = Rect::from_min_size(pos2(left + 1.0, y), vec2(wide - 3.0, HEAD - 1.0));
                         let r = ui.interact(head, Id::unique(("fold", &module.id, group)), Sense::click());
                         r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{} section {group}", module.id)));
-                        ui.painter().rect_filled(head, 2.0, shade(color(group), if r.hovered() { 0.95 } else { 0.7 }));
-                        text(ui, head.center(), Align2::CENTER_CENTER, group.to_uppercase(), 9.0, INK);
+                        ui.painter().rect_filled(head, 3.0, shade(color(group), if r.hovered() { 0.95 } else { 0.62 }));
+                        text(ui, head.center(), Align2::CENTER_CENTER, group.to_uppercase(), 9.5, INK);
                         if r.clicked() {
                             if folded { self.folded.remove(group) } else { self.folded.insert(group) };
                         }
@@ -148,7 +175,7 @@ impl Desk {
                         }
                         let (places, tall) = cells(g, wide - 4.0);
                         let body = Rect::from_min_size(pos2(left + 1.0, y), vec2(wide - 3.0, tall));
-                        ui.painter().rect_filled(body, 0.0, Color32::from_rgb(48, 50, 55));
+                        ui.painter().rect_filled(body, 0.0, Color32::from_rgb(35, 36, 40));
                         for (p, cell) in g.iter().zip(places) {
                             control(ui, cell.translate(body.min.to_vec2()), module, p, Now::new(project, controller), color(group), actions);
                         }
@@ -156,7 +183,7 @@ impl Desk {
                         let switch = if group.ends_with('F') { module.spec().param("eq_on") } else { g.iter().find(|p| p.key == "comp_on" || p.key == "gate_on") };
                         if switch.is_some_and(|p| module.get(p) < 0.5) {
                             let top = if group.ends_with('F') { 0.0 } else { SWITCH };
-                            ui.painter().rect_filled(body.with_min_y(body.top() + top), 0.0, Color32::from_rgba_unmultiplied(40, 42, 46, 130));
+                            ui.painter().rect_filled(body.with_min_y(body.top() + top), 0.0, Color32::from_rgba_unmultiplied(35, 36, 40, 150));
                         }
                         y += tall + 3.0;
                     }
@@ -170,7 +197,7 @@ impl Desk {
     }
 
     fn foot(&mut self, ui: &mut Ui, rect: Rect, module: &Module, project: &Project, controller: &Controller, actions: &mut Vec<Action>) {
-        ui.painter().rect_filled(rect, 3.0, Color32::from_rgb(58, 60, 66));
+        ui.painter().rect_filled(rect, 5.0, Color32::from_rgb(42, 44, 48));
         let id = &module.id;
         let spec = module.spec();
         let master = id == OUT;
@@ -199,7 +226,7 @@ impl Desk {
         let new = fader(ui, slot, handle, &format!("{id} {}", p.key), p, value);
         actions.extend(new.map(|v| Action::Drag(format!("Level of {id}"), vec![Op::set(id, p.key, v)])));
         hand::menu(ui, handle, slot, module, p, now, new, actions);
-        text(ui, pos2(rect.center().x, line.top() - 3.0), Align2::CENTER_BOTTOM, shown, 10.0, LIT);
+        text(ui, pos2(rect.center().x, line.top() - 3.0), Align2::CENTER_BOTTOM, shown, 11.0, LIT);
         if master && room::format(project) > 0 {
             // the level of each loudspeaker, over the fader
             let (said, speakers) = (controller.said(OUT), prodigee_core::surround::speakers(room::format(project)));
@@ -210,10 +237,11 @@ impl Desk {
             }
         }
         // the strip where the engineer writes what each channel is
-        ui.painter().rect_filled(line, 2.0, if master { Color32::from_gray(90) } else { shade(room::color(project, module), 1.1) });
+        let paper = if master { Color32::from_gray(84) } else { room::color(project, module) };
+        ui.painter().rect_filled(line, 4.0, paper);
         let name = if master { "MASTER".into() } else { room::title(project, module) };
         let arrow = if module.route.is_some() { " >" } else { "" };
-        ui.painter().with_clip_rect(line).text(line.center(), Align2::CENTER_CENTER, format!("{name}{arrow}"), FontId::proportional(12.0), INK);
+        ui.painter().with_clip_rect(line).text(line.center(), Align2::CENTER_CENTER, format!("{name}{arrow}"), look::strong(12.0), look::ink_on(paper));
         if master {
             // what goes for all of the mix
             let r = ui.interact(line, Id::unique(("strip name", id)), Sense::click());

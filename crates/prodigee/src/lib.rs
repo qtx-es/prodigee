@@ -6,6 +6,7 @@ pub mod export;
 mod grid;
 mod hand;
 mod keys;
+mod look;
 pub mod mcp;
 mod midi;
 mod outside;

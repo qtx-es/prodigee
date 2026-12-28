@@ -1025,7 +1025,8 @@ fn samples_are_put_in_their_keys() {
     drag(&mut h, at, at + vec2(40.0, 0.0));
     assert!(zone(&h, "sampler1", 3).low > 66, "{:?}", zone(&h, "sampler1", 3));
     let at = rect(&h, "sampler1 sample start").center();
-    drag(&mut h, at, at + vec2(100.0, 0.0));
+    let wide = rect(&h, "sampler1 sample end").center().x - at.x;
+    drag(&mut h, at, at + vec2(wide * 0.14, 0.0));
     assert!((0.1..0.2).contains(&zone(&h, "sampler1", 3).start));
     let at = rect(&h, "sampler1 sample looping").center();
     click(&mut h, at);
@@ -1329,7 +1330,8 @@ fn macros_folds_and_patches() {
     assert!(p.value(m, m.spec().param("cutoff").unwrap(), 0.0) > m.get(m.spec().param("cutoff").unwrap()) + 100.0);
     // a lane is drawn, and it is made shorter
     let lane = rect(&h, "lanes1 lane Move");
-    drag(&mut h, lane.left_top() + vec2(10.0, 4.0), lane.left_top() + vec2(120.0, 30.0));
+    // over the first four steps, whatever the panel is wide
+    drag(&mut h, lane.left_top() + vec2(10.0, 4.0), lane.left_top() + vec2(lane.width() * 0.15, 30.0));
     let end = rect(&h, "lanes1 end of Move").center();
     drag(&mut h, end, end - vec2(lane.width() / 2.0, 0.0));
     let m = h.state().project().module("lanes1").unwrap();
@@ -1458,7 +1460,7 @@ fn patterns_are_drawn() {
     assert_eq!((get(&h, "beat1", "pattern"), get(&h, "beat1", "b2_hard"), get(&h, "beat1", "a2_hard")), (2.0, 32.0, 16.0));
 
     let lane = rect(&h, "steps1 lane Note");
-    drag(&mut h, lane.left_top() + vec2(10.0, 3.0), lane.left_bottom() + vec2(100.0, -3.0));
+    drag(&mut h, lane.left_top() + vec2(10.0, 3.0), lane.left_bottom() + vec2(lane.width() * 0.16, -3.0));
     let notes: Vec<f32> = (1..4).map(|i| get(&h, "steps1", &format!("a_n{i}"))).collect();
     assert!(notes[0] > notes[1] && notes[1] > notes[2], "{notes:?}");
     let was = get(&h, "steps1", "a_t2");
@@ -2317,7 +2319,7 @@ fn recorded_instruments_from_the_panel() {
         h.get_by_label_contains("Recorded instruments").click();
         h.run_steps(3);
         // a button of the bar has the same name, and so do some instruments
-        h.query_all_by_label_contains(group).filter(|n| n.rect().top() > 35.0 && n.rect().left() > 200.0).last().unwrap().click();
+        h.query_all_by_label_contains(group).filter(|n| n.rect().top() > 35.0).last().unwrap().click();
         h.run_steps(3);
         shot(&mut h, &format!("library_{sound}"));
         h.get_by_label(title).click();
@@ -2423,4 +2425,71 @@ fn a_voice_is_made_in_its_window() {
     h.run_steps(2);
     assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0);
     std::fs::remove_dir(folder).unwrap();
+}
+
+/// Choosing a track brings its module, and a module chooses its track.
+#[test]
+fn the_rack_goes_with_the_tracks() {
+    let mut h = sized(demo::project(), MockHttpClient::new(), 700.0);
+    let seen = |h: &Harness<App>, what: &str| h.query_by_label(what).is_some_and(|n| n.rect().top() > 40.0 && n.rect().bottom() < 390.0);
+    assert!(!seen(&h, "pad cutoff"), "it is below");
+    let at = rect(&h, "track pad").left_center() + vec2(30.0, 0.0);
+    click(&mut h, at);
+    h.run_steps(60);
+    assert!(seen(&h, "pad cutoff"));
+    // it does not move by itself after that
+    h.get_by_label("Fold pad").click();
+    h.run_steps(5);
+    assert!(h.query_by_label("pad cutoff").is_none() && h.query_by_label("Unfold pad").is_some());
+}
+
+#[test]
+fn what_is_added_is_looked_for() {
+    let mut h = open(Project::default(), MockHttpClient::new());
+    h.key_press(Key::A);
+    h.run_steps(4);
+    h.get_by_label("Look for something to add").type_text("electric gui");
+    h.run_steps(3);
+    h.key_press(Key::Enter);
+    h.run_steps(4);
+    assert!(h.state().project().modules.iter().any(|m| m.kind == "guitar"), "the first one that is found");
+    assert!(h.query_by_label("Look for something to add").is_none(), "it closes");
+    // the next one of its sounds, and back
+    let before = h.state().project().module("guitar1").unwrap().preset();
+    h.get_by_label("guitar1 next preset").click();
+    h.run_steps(3);
+    let next = h.state().project().module("guitar1").unwrap().preset();
+    assert!(next.is_some() && next != before);
+}
+
+#[test]
+fn an_empty_song_says_how_to_start() {
+    let mut h = open(Project::default(), MockHttpClient::new());
+    h.get_by_label("A new sound").click();
+    h.run_steps(4);
+    assert!(h.state().project().modules.iter().any(|m| m.kind == "prism"));
+    assert!(h.query_by_label("A new sound").is_none(), "there is a rack now");
+    // the chat goes and comes
+    h.key_press(Key::F10);
+    h.run_steps(3);
+    assert!(h.query_by_label("message").is_none() && h.query_by_label("Send").is_none());
+    h.get_by_label("Claude").click();
+    h.run_steps(3);
+    assert!(h.query_by_label("Send").is_some());
+}
+
+/// Nothing goes out of the bar in the smallest window.
+#[test]
+fn the_bar_fits() {
+    for wide in [900.0, 980.0, 1100.0, 1250.0, 1390.0, 1440.0, 2200.0] {
+        let mut h = open(demo::project(), MockHttpClient::new());
+        h.set_size(vec2(wide, 600.0));
+        h.run_steps(4);
+        let mut all: Vec<(&str, Rect)> = ["File", "Add", "Audio", "View", "Rack", "Mixer", "EQs", "Room", "To start", "Play", "Record", "Loop", "Click", "Count-in", "Write", "Undo", "Redo", "Reset", "Cables", "Sequencer", "Keys"].iter().filter(|n| wide > 960.0 || !["Count-in", "Undo", "Redo"].contains(*n)).map(|n| (*n, rect(&h, n))).collect();
+        all.sort_by(|a, b| a.1.left().total_cmp(&b.1.left()));
+        for pair in all.windows(2) {
+            assert!(pair[0].1.right() <= pair[1].1.left() + 0.5, "{wide}: {} is over {}", pair[0].0, pair[1].0);
+        }
+        assert!(all.iter().all(|(_, r)| r.left() >= 0.0 && r.right() <= wide), "{wide}");
+    }
 }

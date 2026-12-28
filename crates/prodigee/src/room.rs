@@ -68,7 +68,7 @@ impl Room {
             self.chosen = channels.first().map(|m| m.id.clone());
         }
         let now = Now::new(project, controller);
-        Panel::right("place").exact_size(SIDE).resizable(false).frame(Frame::new().fill(Color32::from_rgb(26, 27, 30)).inner_margin(8)).show(ui, |ui| {
+        Panel::right("place").exact_size(SIDE).resizable(false).frame(Frame::new().fill(crate::look::PANEL).inner_margin(10)).show(ui, |ui| {
             let knobs = |ui: &mut Ui, module: &Module, keys: &[&str], actions: &mut Vec<Action>| {
                 let (space, _) = ui.allocate_exact_size(vec2(SIDE - 16.0, 62.0 * keys.len().div_ceil(4) as f32), Sense::hover());
                 for (i, key) in keys.iter().enumerate() {
@@ -78,7 +78,7 @@ impl Room {
                     }
                 }
             };
-            ui.label(RichText::new("THE ROOM").size(11.0).color(DIM));
+            crate::look::caption(ui, "The room");
             choices(ui, master, "format", &mut actions);
             choices(ui, master, "monitor", &mut actions);
             knobs(ui, master, &["around", "volume"], &mut actions);
@@ -144,6 +144,7 @@ impl Room {
             text(ui, floor.center() + vec2(0.0, side * 0.3), Align2::CENTER_CENTER, "In stereo only left and right count: choose a format", 13.0, LIT);
         }
         // the chosen one goes over the others
+        let mut written: Vec<Rect> = Vec::new();
         let (first, last): (Vec<&&Module>, Vec<_>) = channels.iter().filter(|m| m.route.is_none()).partition(|m| self.chosen.as_ref() != Some(&m.id));
         for module in first.into_iter().chain(last) {
             let id = &module.id;
@@ -172,7 +173,16 @@ impl Room {
                         ui.painter().circle_stroke(center, BALL * 1.3, Stroke::new(2.0, INK));
                     }
                     if side == 0 || chosen {
-                        text(ui, center + vec2(0.0, BALL + 4.0), Align2::CENTER_TOP, title(project, module), 10.0, if chosen { INK } else { DIM });
+                        let words = ui.painter().layout_no_wrap(title(project, module), FontId::proportional(10.5), if chosen { INK } else { DIM });
+                        let place = Rect::from_min_size(center + vec2(-words.size().x / 2.0, BALL + 4.0), words.size());
+                        // where many are together, only that of the chosen one
+                        if chosen || r.hovered() || !written.iter().any(|w| w.intersects(place)) {
+                            if chosen || r.hovered() {
+                                ui.painter().rect_filled(place.expand2(vec2(5.0, 2.0)), 4.0, crate::look::DEEP);
+                            }
+                            written.push(place);
+                            ui.painter().galley(place.min, words, INK);
+                        }
                     }
                     if r.clicked() || r.drag_started() {
                         self.chosen = Some(id.clone());

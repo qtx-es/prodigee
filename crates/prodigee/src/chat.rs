@@ -1,3 +1,4 @@
+use crate::look::{self, Icon};
 use crate::widgets::*;
 use eframe::egui::*;
 use prodigee_ai::{Assistant, Event};
@@ -76,14 +77,14 @@ impl Chat {
     }
 
     pub fn show(&mut self, ui: &mut Ui, document: &Document) {
-        ui.add_space(6.0);
-        ui.label(RichText::new("Claude").size(15.0).strong());
-        ui.separator();
+        ui.add_space(4.0);
+        ui.label(RichText::new("Claude").font(look::strong(14.0)).color(INK));
+        ui.add_space(4.0);
         Panel::bottom("draft").show_separator_line(false).show(ui, |ui| {
             ui.add_space(4.0);
             let hint = "Ask for a sound, a pattern, a change…";
             let enter = ui.input(|i| i.key_pressed(Key::Enter) && !i.modifiers.shift);
-            let edit = TextEdit::multiline(&mut self.draft).id_salt("message").hint_text(hint).desired_rows(3).desired_width(f32::INFINITY).return_key(KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter));
+            let edit = TextEdit::multiline(&mut self.draft).id_salt("message").hint_text(hint).desired_rows(3).margin(Margin::symmetric(10, 8)).desired_width(f32::INFINITY).return_key(KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter));
             let r = ui.add(edit);
             ui.horizontal(|ui| {
                 if let Some(what) = &self.working {
@@ -92,9 +93,14 @@ impl Chat {
                     if ui.button("Cancel").clicked() {
                         self.assistant.cancel();
                     }
-                } else if (ui.button("Send").clicked() || (enter && r.has_focus())) && !self.draft.trim().is_empty() {
-                    let text = std::mem::take(&mut self.draft).trim().to_string();
-                    self.send(text, document);
+                } else {
+                    let ready = !self.draft.trim().is_empty();
+                    let sent = look::button(ui, Icon::Send, "Send", true, ready.then_some(look::Tint { fill: LIT, ink: PIT }), ready).clicked();
+                    ui.label(RichText::new("Enter sends, Shift+Enter: new line").color(look::FAINT).size(10.5));
+                    if ready && (sent || (enter && r.has_focus())) {
+                        let text = std::mem::take(&mut self.draft).trim().to_string();
+                        self.send(text, document);
+                    }
                 }
             });
             ui.add_space(4.0);
@@ -104,7 +110,7 @@ impl Chat {
                 ui.label(RichText::new("It sees the rack, moves the same knobs as you, arranges the song and measures the mix. Everything it does can be undone.").color(DIM));
                 ui.add_space(8.0);
                 for idea in IDEAS {
-                    if ui.add(Button::new(idea).wrap()).clicked() {
+                    if ui.add(Button::new(idea).wrap().min_size(vec2(ui.available_width(), 32.0))).clicked() {
                         self.send(idea.into(), document);
                     }
                 }
@@ -113,7 +119,7 @@ impl Chat {
                 ui.add_space(4.0);
                 match line {
                     Line::Person(text) => {
-                        Frame::new().fill(Color32::from_gray(58)).corner_radius(6).inner_margin(8).show(ui, |ui| {
+                        Frame::new().fill(look::RAISED).corner_radius(8).inner_margin(Margin::symmetric(10, 8)).show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.label(RichText::new(text).color(INK));
                         });
