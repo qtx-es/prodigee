@@ -208,10 +208,10 @@ fn over(root: u8) -> u8 {
 
 fn guitars(s: &mut Song) {
     // the wall: two that play the same and are never the same, each one with its amplifier
-    for (id, pan, late, take, tone, amp, gain, cab) in [("left", -1.0, 0.0, 1, 1.0, "Wall, left", 0.42, "vintage 1"), ("right", 1.0, 0.06, 2, 0.92, "Wall, right", 0.45, "green vintage")] {
+    for (id, pan, late, take, tone, amp, gain, cab) in [("left", -1.0, 0.0, 1, 1.0, "Tight riff, left", 0.35, "dark record"), ("right", 1.0, 0.06, 2, 0.92, "Tight riff, right", 0.35, "vintage 1")] {
         // what is soft is what the hand stops
         strung(s, id, "Riff", json!({"low": 37, "take": take, "tone": tone, "loose": 0.006, "tight": 0.6, "feedback": 0.55, "pinch": 0.99}), [2.2, pan, -20.0, -24.0]);
-        s.add("amp", &format!("{id}_amp"), amp, json!({"gain": gain, "bass": 0.55, "middle": 0.5, "cab": cab}));
+        s.add("amp", &format!("{id}_amp"), amp, json!({"gain": gain, "cab": cab}));
         s.wire(&format!("{id}.out>{id}_amp.in {id}_amp.out>{id}_ch.in"));
         s.set(&format!("{id}_ch"), json!({"hpf_on": "on", "hpf": 85, "hmf": -1.5, "hmf_freq": 2300, "hmf_q": 0.6}));
 

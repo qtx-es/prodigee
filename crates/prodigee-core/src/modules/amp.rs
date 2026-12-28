@@ -12,6 +12,7 @@ crate::params! {
     presence: lin("Presence", "Amp", 0.0, 1.0, 0.4, ""),
     master: lin("Master", "Amp", 0.0, 1.0, 0.4, ""),
     sag: lin("Sag", "Amp", 0.0, 1.0, 0.3, ""),
+    input: lin("Input", "Amp", -24.0, 12.0, 0.0, "dB"),
     gate: lin("Gate", "Amp", -90.0, -20.0, -90.0, "dB"),
     cab: choice("Cabinet", "Cabinet", &["none", "1x8 small", "1x12 open", "2x12", "4x12 closed", "4x10 bass", "1x15 bass", "vintage 1", "vintage 2", "vintage 3", "vintage air", "deep 1", "deep 2", "deep 3", "deep 4", "green 1", "green 2", "green vintage", "green deep", "green vintage 2", "deep vintage", "deep vintage air", "dark record"], 3),
     place: lin("Mic to edge", "Cabinet", 0.0, 1.0, 0.3, ""),
@@ -24,7 +25,7 @@ crate::params! {
 pub static SPEC: Spec = Spec {
     kind: "amp",
     title: "Amps and Cabinets",
-    about: "Amplifiers for guitar and bass. The ones called valves or circuit are the most real: built from the diagram of the circuit, valve by valve, or measured in real ones, at eight times the sample rate; with their knobs in the middle they are as they were found, `gain` is only colour and `master` pushes the power valves. `round` is the big clean one, `chime` breaks up early, `rock` crunches, `hot` and `lead circuit` have a lot of gain, `tight` and `modern circuit` are for low tunings. The other six are simpler and cost less. The cabinets from `vintage 1` on are real loudspeakers (four of twelve inches) with real microphones; the others are calculated. The microphone moves from the middle of the cone to its edge (darker) and away. For the walls of guitars, play it twice, one at each side, with different cabinets. With `cab` at none it can go before other cabinets. Also good for organs, drums and voices.",
+    about: "Amplifiers for guitar and bass. The ones called valves or circuit are the most real: built from the diagram of the circuit, valve by valve, or measured in real ones, at eight times the sample rate; with their knobs in the middle they are as they were found, `input` is how strong the guitar comes in: with less, the palm keeps its blow and soft notes clean up. `gain` is only colour and `master` pushes the power valves. `round` is the big clean one, `chime` breaks up early, `rock` crunches, `hot` and `lead circuit` have a lot of gain, `tight` and `modern circuit` are for low tunings. The other six are simpler and cost less. The cabinets from `vintage 1` on are real loudspeakers (four of twelve inches) with real microphones; the others are calculated. The microphone moves from the middle of the cone to its edge (darker) and away. For the walls of guitars, play it twice, one at each side, with different cabinets. With `cab` at none it can go before other cabinets. Also good for organs, drums and voices.",
     color: [92, 48, 40],
     params: PARAMS,
     inputs: &[audio("in")],
@@ -42,6 +43,9 @@ pub static SPEC: Spec = Spec {
         Preset { name: "Seventies riff", group: "Valves", params: "amp=rock_valves gain=0.6 master=0.55 cab=green_1 presence=0.65 room=0.12" },
         Preset { name: "Wall, left", group: "Valves", params: "amp=tight_valves gain=0.42 cab=vintage_1 gate=-62 room=0.05 level=-3" },
         Preset { name: "Wall, right", group: "Valves", params: "amp=modern_circuit gain=0.45 cab=green_vintage gate=-62 room=0.05 level=-2" },
+        Preset { name: "Tight riff, left", group: "Valves", params: "amp=lead_circuit input=-12 gain=0.3 bass=0.85 middle=0.5 treble=0.65 presence=0.75 cab=dark_record gate=-66 room=0.05 level=-2" },
+        Preset { name: "Tight riff, right", group: "Valves", params: "amp=hot_valves input=-12 gain=0.3 bass=0.85 middle=0.5 treble=0.65 presence=0.7 cab=vintage_1 gate=-66 room=0.05 level=-3" },
+        Preset { name: "Funk", group: "Valves", params: "amp=round_valves gain=0.3 bass=0.35 middle=0.45 treble=0.7 presence=0.7 cab=2x12 room=0.12" },
         Preset { name: "Lead that sings", group: "Valves", params: "amp=hot_valves gain=0.5 middle=0.6 cab=vintage_2 room=0.2" },
         Preset { name: "Dark record", group: "Valves", params: "amp=lead_circuit gain=0.45 cab=dark_record gate=-60 room=0.08 level=-2" },
         Preset { name: "Keys, middle", group: "Keys", params: "amp=hot_valves gain=0.7 bass=0.35 middle=0.7 treble=0.7 presence=0.7 cab=vintage_1 gate=-60 room=0.1 level=-3" },
@@ -54,7 +58,7 @@ pub static SPEC: Spec = Spec {
     zones: 0,
     latency: |p| late(p[P::amp as usize]),
     plugin: None,
-    build: |sr| Box::new(Amp { sides: Default::default(), quad: Quad::default(), sag: 0.0, gate: 0.0, follow: 0.0, dry: std::array::from_fn(|_| Delay::new(256)), new: heads::heads(sr), heads: std::array::from_fn(|_| heads::side(sr)), cabinet: heads::Cabinet::new(sr), which: None, same: true, turned: [f64::NAN; 6], loud: 0.0, hall: super::voices::Hall::new(sr), late: std::array::from_fn(|_| Delay::new((sr * 0.05) as usize)), level: Ramp::default() }),
+    build: |sr| Box::new(Amp { sides: Default::default(), quad: Quad::default(), sag: 0.0, gate: 0.0, input: Ramp::default(), follow: 0.0, dry: std::array::from_fn(|_| Delay::new(256)), new: heads::heads(sr), heads: std::array::from_fn(|_| heads::side(sr)), cabinet: heads::Cabinet::new(sr), which: None, same: true, turned: [f64::NAN; 6], loud: 0.0, hall: super::voices::Hall::new(sr), late: std::array::from_fn(|_| Delay::new((sr * 0.05) as usize)), level: Ramp::default() }),
 };
 
 /// What each amplifier is made of.
@@ -108,6 +112,7 @@ struct Amp {
     quad: Quad,
     sag: f64,
     gate: f64,
+    input: Ramp,
     follow: f64,
     hall: super::voices::Hall,
     late: [Delay; 2],
@@ -269,13 +274,13 @@ impl Processor for Amp {
         let (quick, slow) = (pole(0.002, cx.sr), pole(0.08, cx.sr));
         let mut x = [*l, *r];
         let gate = db(g(P::gate));
-        for i in 0..BLOCK {
+        for (i, input) in self.input.to(db(g(P::input)), BLOCK).enumerate() {
             let loud = x[0][i].abs().max(x[1][i].abs());
             self.follow = loud.max(self.follow * 0.9993);
             let open = g(P::gate) < -89.0 || self.follow > gate;
             self.gate += (if open { 1.0 } else { 0.0 } - self.gate) * if open { quick } else { slow };
-            x[0][i] *= self.gate;
-            x[1][i] *= self.gate;
+            x[0][i] *= self.gate * input;
+            x[1][i] *= self.gate * input;
         }
         let cab = g(P::cab) as usize;
         let valves = (g(P::amp) as usize).checked_sub(MODELS.len());

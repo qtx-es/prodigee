@@ -172,6 +172,8 @@ An electric guitar of mahogany with two humbuckers, recorded string by string an
 - **Soft notes are muted with the palm** and hard ones ring: **Palm under** says where one ends and the other begins. **Tightness** makes the muted ones shorter.
 - **Overlap two notes** and the second one comes without the pick: with a hammer, a slide or a bend, as **Ties** says; with **by strength**, soft ones are hammers, stronger ones slides, and the strongest bends.
 - No stroke comes twice in a row, fast ones go down and up, and long notes get a vibrato that takes its time.
+- **Scratch under** is for funk: under that strength there is no note, only the blow of the pick on strings that the fingers touch. Put them in the sixteenths between the chords. **Pick edge** is how much the pick is heard.
+- For riffs, the amplifiers **Tight riff, left** and **right**. The **Input** of an amplifier is how strong the guitar comes in: with a lot, the palm loses its blow.
 - **Feedback** makes a long note end up singing, as in front of a loud amplifier.
 - **Lowest note** tunes it down: the low string to that note, and all of them if it is far.
 - For a wall, two tracks with the same notes, each with another **Take** and another amplifier, one at each side.

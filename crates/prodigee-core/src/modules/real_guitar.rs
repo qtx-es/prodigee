@@ -57,6 +57,8 @@ struct Str {
     force: f64,
     tilt: [f64; 2],
     dark: [f64; 2],
+    /// The fingers only touch it: there is a blow and no note.
+    dead: bool,
     /// Semitones that a finger has bent it.
     bent: i32,
     /// The loudspeaker makes it sing: how much, phase, and which partial.
@@ -99,6 +101,8 @@ struct Hands {
     under: f64,
     tight: f64,
     pinch: f64,
+    scratch: f64,
+    edge: f64,
     vel: f64,
     ties: usize,
     home: f64,
@@ -130,7 +134,7 @@ struct Player {
 
 impl Str {
     fn new() -> Self {
-        Str { now: None, old: [None; 3], next: Next::End, key: 0, fret: 0, held: false, age: 9.0, asked: 0.0, force: 0.0, tilt: [0.0; 2], dark: [0.0; 2], bent: 0, howl: (0.0, 0.0, 0.0), loses: 0.0, lost: 0.0, vib: [0.0; 4], glide: (0.0, 0.0, 0.0), smooth: false, last: [u16::MAX; 4], line: vec![0.0; 2048], fed: 0.0, pen: 0 }
+        Str { now: None, old: [None; 3], next: Next::End, key: 0, fret: 0, held: false, age: 9.0, asked: 0.0, force: 0.0, tilt: [0.0; 2], dead: false, dark: [0.0; 2], bent: 0, howl: (0.0, 0.0, 0.0), loses: 0.0, lost: 0.0, vib: [0.0; 4], glide: (0.0, 0.0, 0.0), smooth: false, last: [u16::MAX; 4], line: vec![0.0; 2048], fed: 0.0, pen: 0 }
     }
 
     /// Another recording takes its place. `seconds` that both sound; with `tie`,
@@ -249,7 +253,7 @@ impl Player {
         Head { clip, at, rate: self.rate(clip, string, off), gain, part: 1.0, turn: 0.0 }
     }
 
-    fn chord(&mut self, notes: &[(u8, f64)], at: usize, h: &Hands) {
+    fn chord(&mut self, notes: &[(u8, f64)], at: usize, beat: Option<f64>, h: &Hands) {
         let n = notes.len().min(6);
         let mut keys = [0; 6];
         (0..n).for_each(|i| keys[i] = notes[i].0);
@@ -265,9 +269,14 @@ impl Player {
         };
         fingers.go(keys, &put);
         self.hand = fingers.hand;
-        if self.gap > 0.045 {
-            self.up = self.gap < 0.19 && !self.up;
-        }
+        // the hand goes down in the eighths and comes up between them, also where it plays nothing;
+        // what is not in that grid goes down, and up if it comes at once
+        let sixteenth = beat.map(|b| (b.round(), b - b.round())).filter(|b| b.1.abs() < 0.2);
+        self.up = match sixteenth {
+            Some((n, _)) => n.rem_euclid(2.0) == 1.0,
+            None if self.gap > 0.045 => self.gap < 0.19 && !self.up,
+            None => self.up,
+        };
         self.gap = 0.0;
         // a hand is late and early around the time, and it can only be late here
         let late = h.loose * (1.0 + self.rng.gauss() * 0.45).clamp(0.0, 2.0) * self.sr;
@@ -278,7 +287,7 @@ impl Player {
             let turn = (0..n).filter(|&j| if self.up { put[j] > put[i] } else { put[j] < put[i] }).count();
             if self.soon.len() < self.soon.capacity() {
                 // the first strings of a stroke get more of it
-                let vel = notes[i].1 * (1.0 - turn as f64 * 0.02) * (1.0 + self.rng.gauss() * 0.025);
+                let vel = notes[i].1 * (1.0 - turn as f64 * if self.up { 0.05 } else { 0.02 }) * (1.0 + self.rng.gauss() * 0.025);
                 let wait = at as f64 + late + turn as f64 * step * self.rng.range(0.8, 1.2);
                 self.soon.push(Soon { wait: wait as isize, string: put[i], key: keys[i], vel, squeals: h.pinch <= 1.0 && notes[i].1 >= h.pinch, alone: alone && one.is_none(), tied: tie.is_some(), gone: false });
             }
@@ -314,7 +323,7 @@ impl Player {
                 let s = &mut self.s[i];
                 s.go(all, to, 0.006, sr, true, true);
                 s.next = Next::End;
-                s.loses = 40.0;
+                s.loses = 150.0;
             }
             None => self.s[i].loses = 300.0,
         }
@@ -325,8 +334,9 @@ impl Player {
         let (i, sr) = (note.string, self.sr);
         let fret = (note.key as f64 - self.open[i]).round() as i32;
         let vel = note.vel.clamp(0.02, 1.1);
-        let muted = vel < h.under || h.palm >= 0.5;
-        let force = if vel < h.under { vel / h.under * 0.95 } else { vel };
+        let dead = vel < h.scratch;
+        let muted = !dead && (vel < h.under || h.palm >= 0.5);
+        let force = if dead { 0.45 + vel / h.scratch * 0.45 } else if vel < h.under { vel / h.under * 0.95 } else { vel };
         let before = self.s[i].fret;
         let sounds = self.s[i].now.is_some();
         self.s[i].vib = if (note.alone || note.tied) && fret > 0 {
@@ -370,8 +380,10 @@ impl Player {
         s.smooth = false;
         s.howl = (0.0, 0.0, 0.0);
         s.lost = 0.0;
-        s.loses = if muted { (h.tight - 0.5).max(0.0) * 160.0 } else { h.palm * 60.0 };
-        s.next = if kind == MUTE || kind == PINCH { Next::End } else { Next::Body };
+        // through a lot of gain a note seems not to fall: the hand has to close it
+        s.loses = if dead { 620.0 } else if muted { 20.0 + h.tight * h.tight * 300.0 } else { h.palm * 60.0 };
+        s.dead = dead;
+        s.next = if dead || kind == MUTE || kind == PINCH { Next::End } else { Next::Body };
         s.go(all, to, 0.0025, sr, false, false);
         if let Some(now) = &mut s.now {
             // the stroke is already in the recording: it comes at once
@@ -543,6 +555,9 @@ impl Player {
             let (force, tilt) = (s.force, s.tilt[0]);
             let k = [1.0 - (-TAU * 300.0 / sr).exp(), 1.0 - (-TAU * 2200.0 / sr).exp()];
             let parts = [db(force - tilt * 0.45), db(force) * palm.sqrt(), db(force + (tilt * 0.6).min(5.0)) * palm];
+            // the edge of the pick, that is gone at once
+            let edge = h.edge * (-s.age / 0.010).exp() * if s.dead { 0.35 } else { 1.0 };
+            let parts = [parts[0] * if s.dead { 0.35 } else { 1.0 }, parts[1] * db(edge * 4.0), parts[2] * db(edge * 11.0)];
             // of all that sounds, the loudspeaker takes the highest string, and one of its partials
             let sings = h.feedback > 0.0 && s.held && s.loses == 0.0 && s.age > 0.7 && i == top;
             let base = 440.0 * ((s.key as f64 - 69.0) / 12.0).exp2();
@@ -687,6 +702,8 @@ crate::params! {
     palm: lin("Palm", "Right hand", 0.0, 1.0, 0.0, ""),
     tight: lin("Tightness", "Right hand", 0.0, 1.0, 0.5, ""),
     pinch: lin("Harmonics over", "Right hand", 0.5, 1.01, 1.01, ""),
+    scratch: lin("Scratch under", "Right hand", 0.0, 1.0, 0.0, ""),
+    edge: lin("Pick edge", "Right hand", 0.0, 1.0, 0.4, ""),
     strum: lin("Strum", "Right hand", 0.0, 0.08, 0.005, "s"),
     ties: choice("Ties", "Left hand", &["off", "hammers", "slides", "bends", "by strength"], 1),
     hand: whole("Position", "Left hand", 0.0, 15.0, 2.0, "fret"),
@@ -701,10 +718,10 @@ crate::params! {
 }
 
 const PRESETS: &[Preset] = &[
-    Preset { name: "Riff", group: "Heavy", params: "" },
-    Preset { name: "Two of them", group: "Heavy", params: "two=on loose=0.007" },
-    Preset { name: "Low wall", group: "Heavy", params: "low=35 two=on loose=0.007 tight=0.65" },
-    Preset { name: "All muted", group: "Heavy", params: "palm=1 tight=0.75 two=on loose=0.005" },
+    Preset { name: "Riff", group: "Heavy", params: "edge=0.6 strum=0.003 tight=0.6" },
+    Preset { name: "Two of them", group: "Heavy", params: "two=on loose=0.007 edge=0.6 strum=0.003 tight=0.6" },
+    Preset { name: "Low wall", group: "Heavy", params: "low=35 two=on loose=0.007 edge=0.6 strum=0.003 tight=0.65" },
+    Preset { name: "All muted", group: "Heavy", params: "palm=1 tight=0.65 two=on loose=0.005 edge=0.6 strum=0.003 level=5" },
     Preset { name: "Squeals", group: "Heavy", params: "pinch=0.95" },
     Preset { name: "Singing", group: "Lead", params: "vib=42 hand=7 sustain=0.6 under=0" },
     Preset { name: "Round lead", group: "Lead", params: "pickup=neck tone=0.7 vib=36 hand=9 sustain=0.5 under=0" },
@@ -715,13 +732,13 @@ const PRESETS: &[Preset] = &[
     Preset { name: "Clean arpeggio", group: "Clean", params: "pickup=both fresh=0.8 ties=off strum=0.012 under=0 vib=0" },
     Preset { name: "Slow strum", group: "Clean", params: "pickup=both fresh=0.7 ties=off strum=0.028 under=0 vib=0" },
     Preset { name: "Late at night", group: "Clean", params: "pickup=neck tone=0.45 under=0 vib=14 vel=0.9" },
-    Preset { name: "Scratching", group: "Clean", params: "pickup=both fresh=0.9 under=0.7 tight=0.95 strum=0.006 vib=0 ties=off" },
+    Preset { name: "Scratching", group: "Clean", params: "pickup=both fresh=1 under=0 scratch=0.6 edge=0.6 strum=0.0045 vib=0 ties=off loose=0.003" },
 ];
 
 pub static SPEC: Spec = Spec {
     kind: "real_guitar",
     title: "Real Guitar",
-    about: "An electric guitar of mahogany with two humbuckers, recorded string by string and fret by fret from its jack, and somebody who plays it: put `amp` after it. The best one for anything that has to seem played by a person; `guitar` is the one by calculation. Each string goes from stroke to body, slur and stop through real recordings, and no stroke repeats. A hand chooses strings and frets, six notes at most, and up and down strokes. `fresh` goes from old strings to new ones, which clean sounds like. `low` is the lowest string (40 is E). `under` is the strength below which notes are muted with the palm: with 0.6, velocity 0.5 is muted and 0.9 open; `palm` mutes them all and `tight` makes them shorter. Velocity over `pinch` gives artificial harmonics. A note that starts before the previous one ends is tied to it without the pick: `ties` says how: hammers, slides, bends (one to three semitones up are bent, and back down is let go; the rest, hammers), or by strength (velocity under 0.65 hammers, up to 0.88 slides, and over it bends). `feedback` makes the highest note, if it lasts, end up singing an octave or more above, as in front of a loud amplifier. Vibrato (`vib`) comes only in notes that last and are alone. `two` plays it with two guitars, one at each side, never the same; two modules with the same notes want another `take` each, or they would be the same one. Notes 12 to 20 scrape the string with the edge of the pick. Write as a guitarist plays: fifths on low strings, muted notes between the open ones, rests, chords of notes that a hand reaches.",
+    about: "An electric guitar of mahogany with two humbuckers, recorded string by string and fret by fret from its jack, and somebody who plays it: put `amp` after it. For riffs, the presets `Tight riff` of `amp`: with more `input` in it the palm loses its blow. The best one for anything that has to seem played by a person; `guitar` is the one by calculation. Each string goes from stroke to body, slur and stop through real recordings, and no stroke repeats. A hand chooses strings and frets, six notes at most, and up and down strokes. `fresh` goes from old strings to new ones, which clean sounds like. `low` is the lowest string (40 is E). `under` is the strength below which notes are muted with the palm: with 0.6, velocity 0.5 is muted and 0.9 open; `palm` mutes them all and `tight` makes them shorter. Under `scratch` there is no note at all, only the blow of the pick on strings that the fingers touch: funk is made of those between the chords, with the same notes as the chord, in all of the sixteenths. `edge` is how much the pick is heard. In a song the hand goes down in the eighths and up between them, as a real one. Velocity over `pinch` gives artificial harmonics. A note that starts before the previous one ends is tied to it without the pick: `ties` says how: hammers, slides, bends (one to three semitones up are bent, and back down is let go; the rest, hammers), or by strength (velocity under 0.65 hammers, up to 0.88 slides, and over it bends). `feedback` makes the highest note, if it lasts, end up singing an octave or more above, as in front of a loud amplifier. Vibrato (`vib`) comes only in notes that last and are alone. `two` plays it with two guitars, one at each side, never the same; two modules with the same notes want another `take` each, or they would be the same one. Notes 12 to 20 scrape the string with the edge of the pick. Write as a guitarist plays: fifths on low strings, muted notes between the open ones, rests, chords of notes that a hand reaches.",
     color: [112, 38, 34],
     params: PARAMS,
     inputs: &[cv("pitch_cv"), notes("notes")],
@@ -748,7 +765,7 @@ impl Processor for Real {
     fn process(&mut self, cx: &Context, p: &[f64], inputs: &Inputs, out: &mut [Signal]) {
         let g = |i: P| p[i as usize];
         let h = Hands {
-            pickup: g(P::pickup) as usize, low: g(P::low), palm: g(P::palm), under: g(P::under), tight: g(P::tight), pinch: g(P::pinch), vel: g(P::vel), ties: g(P::ties) as usize, home: g(P::hand), vib: g(P::vib),
+            pickup: g(P::pickup) as usize, low: g(P::low), palm: g(P::palm), under: g(P::under), tight: g(P::tight), pinch: g(P::pinch), scratch: g(P::scratch), edge: g(P::edge), vel: g(P::vel), ties: g(P::ties) as usize, home: g(P::hand), vib: g(P::vib),
             slides: g(P::slides), strum: g(P::strum), loose: g(P::loose), sustain: g(P::sustain), feedback: g(P::feedback), bend: inputs.cv(0) + cx.bend * g(P::range) / 2.0,
         };
         let two = g(P::two) > 0.5;
@@ -787,7 +804,8 @@ impl Processor for Real {
                 }
                 chord[..n].sort_unstable_by_key(|c| c.0);
                 if n > 0 {
-                    player.chord(&chord[..n], e.at, &h);
+                    let beat = cx.playing.then_some(cx.from + e.at as f64 * cx.per_sample - if (cx.from + e.at as f64 * cx.per_sample).round().rem_euclid(2.0) == 1.0 { cx.swing } else { 0.0 });
+                    player.chord(&chord[..n], e.at, beat, &h);
                 }
             }
             let side = if which == 0 { &mut out[0].l } else { &mut out[0].r };

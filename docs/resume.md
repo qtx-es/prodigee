@@ -58,6 +58,8 @@ All that was asked for is done, tested and in `main`. There is nothing half made
 - Bends (`Str::bent`): one semitone in all of the strings and two in some were recorded; `straight` in the tool puts them in tune at both ends without changing their way. The others are calculated. The body that follows is that of the fret where the finger is, retuned.
 - Feedback (`Str::howl`): the highest string, if it lasts, gives its strength to the partial that is nearest to 720 Hz.
 - `LOUD` matters: it has to come out as strong as `guitar`, for which the amplifiers were adjusted. With 10 dB more nothing cleaned up when it was played softly.
+- A chug is what falls: through a lot of gain a muted note stays flat, so the palm closes it by itself (`tight`), the guitar goes softer into the amplifier (`input`, -12 dB in the presets `Tight riff`) and the amplifiers are `lead circuit` and `hot valves`. With `tight valves` and `modern circuit` nothing falls, whatever their gain is.
+- Dead strokes (`scratch`): the blow of a real stroke, closed in some milliseconds. In a song the hand is down in the eighths and up in the sixteenths between them.
 - What is missing: a judge that is not a measurement.
 
 ### Keys that seem guitars

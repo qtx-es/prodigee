@@ -177,3 +177,23 @@ fn a_long_note_ends_up_singing_and_stops() {
     assert!(rms(at(&sings, 0.0, 4.0)) / rms(at(&plain, 0.0, 4.0)) < 1.05);
     assert!(rms(at(&sings, 36.0, 40.0)) < 1e-4, "it does not stop");
 }
+
+#[test]
+fn dead_strokes_are_a_blow_and_no_note() {
+    let of = |vel: f64| dry(json!({"scratch": 0.6}), &[(0.0, 65, 3.0, vel)], 8.0);
+    let (dead, note) = (of(0.5), of(0.9));
+    let blow = |x: &[f64]| at(x, 0.0, 0.3).iter().fold(0.0f64, |m, v| m.max(v.abs()));
+    assert!(blow(&dead) > blow(&note) * 0.08, "{} {}", blow(&dead), blow(&note));
+    assert!(rms(at(&dead, 1.0, 2.0)) < rms(at(&note, 1.0, 2.0)) * 0.01);
+}
+
+#[test]
+fn the_hand_goes_down_in_the_eighths_and_up_between_them() {
+    // down, the low string is the first one; up, the last one
+    let first = |step: f64| {
+        let x = dry(json!({"strum": 0.06, "ties": "off", "slides": 0}), &[(step, 40, 6.0, 0.9), (step, 64, 6.0, 0.9)], 10.0);
+        let x = at(&x, step, step + 0.4);
+        tone(x, 82.4, SR) - tone(x, 329.6, SR)
+    };
+    assert!(first(2.0) > first(1.0) + 6.0, "{} {}", first(2.0), first(1.0));
+}
