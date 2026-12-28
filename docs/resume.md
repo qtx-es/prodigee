@@ -12,9 +12,10 @@ All that was asked for is done, tested and in `main`. There is nothing half made
 
 | What | Where |
 |---|---|
+| An electric guitar by its strings, seven amplifiers of valves with real loudspeakers, a metal kit, and a singer that moves as real ones do | `modules/guitar.rs`, `modules/amp.rs`, `modules/heads/`, `speakers/`, `tools/library/` |
 | A singer with words, in Spanish of Spain and in English of the United States: four voices, the line of words over the notes, and the operation `sing` | `modules/singer.rs`, `voice.rs`, `lyrics.rs`, `library/voices/`, `tools/voices/` |
 | A demo song of low guitars and night synthesizers. Making it showed that Saturator, Drive and Heat gave a blow when they were born: now they start at rest, and a test sends silence through every effect and preset | `songs/velvet.rs`, `silence_goes_through_as_silence` |
-| A library of 76 recorded instruments, the operation that puts them in a module, a better reader of samples, and a demo song with all of them | `library/`, `library.rs`, `tools/library/`, `songs/table.rs` |
+| A library of 77 recorded instruments, the operation that puts them in a module, a better reader of samples, and a demo song with all of them | `library/`, `library.rs`, `tools/library/`, `songs/table.rs` |
 | Two drum machines modelled on real ones, an analog one made of circuits and a digital one made of 8-bit chips. The digital one also plays the recordings that are dropped on it | `modules/drums_*.rs`, `modules/beat_drum.rs` |
 | **Reset** (Ctrl+Shift+R): the sound engine stops and starts again where the song was | `App::restart`, `App::reset` in `app.rs` |
 | Other programs work with a song by the Model Context Protocol, in the open window or without one | `mcp.rs`, `outside.rs` |
@@ -40,11 +41,20 @@ All that was asked for is done, tested and in `main`. There is nothing half made
 - In the analog one, the kick and the metal use published measurements. The frequencies of snare, toms, congas, rim, claves and clap are from memory: **they were not confirmed**. The metal is six square waves that never stop. Each tom shares its circuit with a conga.
 - In the digital one, the converter holds each byte until the next, and only the corners are rounded so that nothing folds back (`Voice::tick`). Tuning changes the clock, and so the length. Toms share a voice; so do congas and hats. A recording plays at its own rate, through the same 8 bits, and ignores `start`, `end`, `reverse` and `root` of its zone.
 
+### The guitar and its amplifiers
+
+- They came from another program of the same person, where they were compared with recordings, and were compared here note by note with it. The numbers of `Phys`, of `heads/valves.rs` and of `heads/seen.rs` were fitted there: they are not to be changed by eye.
+- **No memory in the audio thread**: each string keeps room for all of its modes, and a chord presses one string in each block at most, because that is the slow part.
+- `LOUD` in `amp.rs` says how loud each amplifier comes out for each gain and master, so that the knobs only change the colour. After changing one: `cargo test --release -p prodigee-core --lib how_loud -- --ignored --nocapture` writes it again.
+- What is at rest gives zero (`Stage::warm`): otherwise turning a knob in silence was a blow.
+
 ### The singer
+
+- **What makes it alive was measured.** Against long notes of 20 real singers, the first voice had the pitch five times too still, harmonics that changed three times less, and pulses that were too sharp, which is what buzzes. Now each pulse is spread in time (`spread`), the pitch and seven parts of the spectrum have their own small movements, and the air comes in puffs with the cords. If any of it is touched, measure it again the same way: drift, vibrato, how much each harmonic moves, and how pointed each band is inside of a period.
 
 - **The syllable is in its note** (`Note::word`), as a small text that is copied without memory. `lyrics::read` turns those of a clip into sounds when the plan is made: in Spanish with rules, in English with the list `en.words`, for which a word has to be whole. Both are always made, because the voice can change while it sounds.
 - **A voice is a table of pairs of sounds**, each one with its spectral envelope, its air and whether the cords move, every 5 ms. There is no audio in it, so the joints are made by moving one envelope to the other (`Singer::frame`). A pair that nobody said takes the nearest one.
-- **It declares 0.28 s of delay** and with that it knows what comes: the consonants are placed before the note, and shortened if they do not fit (`Singer::say`).
+- **It declares 0.45 s of delay** and with that it knows what comes: the consonants are placed before the note, and shortened if they do not fit (`Singer::say`).
 - **To make a voice**: sentences read by one person at 48 kHz, and the moment of each sound in them, by the Montreal Forced Aligner (`align/<name>/s/*.wav` with its `.lab`, and `out/<name>/s/*.TextGrid`); then `tools/voices/build.py work out`. Some 400 sentences are enough. `words.py` makes the list of English. When the library of instruments is made again, `library/voices` has to stay.
 - **One's own voice** (`own.rs`, and its window in `studio.rs`) does the same without other programs: pitch, envelope and air of each sentence, and when each sound happens by moving the time of one of our voices that says the same text (`align`), three times, the last ones with the voice that is being made. Against the aligner of `tools/voices`, vowels start within 5 ms half of the times and 20 to 25 ms nine of ten. The pairs that were not read come from the nearest voice with the difference between both throats. The lines that are read are in `lines/`, ordered by how much each one adds.
 - It was checked with a speech recognizer: alone, it writes nearly all of what the four of them sing. Very high or very breathy it understands less.
@@ -55,7 +65,7 @@ Build first, and then run the two halves at once; each one takes about a minute:
 
     cargo build --workspace --tests
     python3 tools/suites.py core memory rack arrange surround newer blocks sounds
-    python3 tools/suites.py library singer dsp notes samplers instruments effects more_effects melody
+    python3 tools/suites.py library guitar singer dsp notes samplers instruments effects more_effects melody
 
 Then, also at once:
 

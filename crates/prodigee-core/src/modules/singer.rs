@@ -8,7 +8,7 @@ use std::f64::consts::{PI, TAU};
 
 /// How late it sounds: what is said before a vowel has to fit here, so that the
 /// vowel is what comes in time.
-const LATE: usize = 13440;
+const LATE: usize = 21600;
 const MOST: usize = 6;
 const LEGS: usize = 64;
 /// The largest of its transforms, for 96 kHz.
@@ -31,7 +31,9 @@ crate::params! {
     glide: log("Glide", "Pitch", 0.005, 0.6, 0.06, "s"),
     scoop: lin("From below", "Pitch", 0.0, 1.0, 0.25, ""),
     human: lin("Human", "Pitch", 0.0, 1.0, 0.4, ""),
-    vibrato: lin("Vibrato", "Vibrato", 0.0, 1.0, 0.35, ""),
+    alive: lin("Alive", "Voice", 0.0, 2.0, 1.0, "x"),
+    inhale: lin("Breaths", "Words", 0.0, 1.0, 0.4, ""),
+    vibrato: lin("Vibrato", "Vibrato", 0.0, 1.0, 0.45, ""),
     rate: lin("Rate", "Vibrato", 3.0, 8.0, 5.4, "Hz"),
     wait: lin("Wait", "Vibrato", 0.0, 2.0, 0.35, "s"),
     letters: lin("Consonants", "Words", -12.0, 12.0, 0.0, "dB"),
@@ -92,6 +94,8 @@ struct Leg {
     end: f64,
     /// It is a consonant, for its level.
     letter: bool,
+    /// Air that goes in before a phrase.
+    inhale: bool,
 }
 
 /// The pitch that it goes to, from a moment on.
@@ -119,6 +123,33 @@ struct Throat {
     pan: f64,
     detune: f64,
     size: f64,
+    /// What the throat never does twice the same: the pitch, and each part of the spectrum.
+    shiver: [Slow; 2],
+    flutter: [[Slow; 2]; PARTS],
+    moves: [f64; PARTS],
+    /// How it spreads each pulse in time.
+    spread: Vec<f64>,
+}
+
+/// Places of the spectrum that move on their own, from low to high.
+const PARTS: usize = 7;
+
+/// A pulse of a throat is not a click: each part of the spectrum comes at its own
+/// moment, some a millisecond before others. Without this a voice buzzes.
+fn spread(which: u32, n: usize, sr: f64) -> Vec<f64> {
+    let mut dice = Noise::new(which * 1201 + 17);
+    let late: Vec<f64> = (0..64).map(|_| dice.tick() * 0.5 + 0.5).collect();
+    let bin = sr / n as f64;
+    let mut phase = 0.0;
+    (0..=n / 2).map(|i| {
+        let hertz = i as f64 * bin;
+        // the lowest ones keep their shape
+        let most = 0.004 * (1.0 - (-(hertz / 3200.0).powf(1.3)).exp());
+        let x = (hertz / 420.0).min(62.9);
+        let (k, t) = (x as usize, 0.5 - 0.5 * (PI * x.fract()).cos());
+        phase -= TAU * bin * most * (late[k] + (late[k + 1] - late[k]) * t);
+        phase
+    }).collect()
 }
 
 struct Singer {
@@ -151,6 +182,8 @@ struct Singer {
     level: Ramp,
     count: Ramp,
     seen: [f64; 3],
+    /// How near it is to the end of the phrase, from 0 to 1.
+    falls: f64,
 }
 
 impl Singer {
@@ -190,6 +223,10 @@ impl Singer {
                     pan: if i == 0 { 0.0 } else { (0.35 + 0.65 * (i / 2 + 1) as f64 / 3.0).min(1.0) * if i % 2 == 0 { 1.0 } else { -1.0 } },
                     detune: roll(),
                     size: roll(),
+                    shiver: [Slow::new(i as u32 * 71 + 23), Slow::new(i as u32 * 83 + 29)],
+                    flutter: std::array::from_fn(|k| [Slow::new((i * PARTS + k) as u32 * 97 + 41), Slow::new((i * PARTS + k) as u32 * 103 + 43)]),
+                    moves: [0.0; PARTS],
+                    spread: spread(i as u32, n, sr),
                 }
             }),
             n,
@@ -200,6 +237,7 @@ impl Singer {
             level: Ramp::default(),
             count: Ramp::default(),
             seen: [0.0; 3],
+            falls: 0.0,
         }
     }
 
@@ -236,17 +274,17 @@ impl Singer {
             if let Some((unit, u)) = unit(i) {
                 let to = (u.len - 1) as f64;
                 if i + 1 < count {
-                    self.push(Leg { unit, from: 0.0, to, holds: false, start: time, end, letter });
+                    self.push(Leg { unit, from: 0.0, to, holds: false, start: time, end, letter, inhale: false });
                 } else {
                     let cut = u.cut as f64;
-                    self.push(Leg { unit, from: 0.0, to: cut, holds: false, start: time, end: at, letter });
-                    self.push(Leg { unit, from: cut, to, holds: false, start: at, end, letter: false });
+                    self.push(Leg { unit, from: 0.0, to: cut, holds: false, start: time, end: at, letter, inhale: false });
+                    self.push(Leg { unit, from: cut, to, holds: false, start: at, end, letter: false, inhale: false });
                 }
             } else {
                 let half = if i + 1 < count { (time + end) / 2.0 } else { at };
                 for (s, a, b) in [(sounds[i], time, half), (sounds[i + 1], half, end)] {
                     if let Some(unit) = voice.unit(s, s) {
-                        self.push(Leg { unit, from: 0.0, to: 0.0, holds: true, start: a, end: b, letter });
+                        self.push(Leg { unit, from: 0.0, to: 0.0, holds: true, start: a, end: b, letter, inhale: false });
                     }
                 }
             }
@@ -259,7 +297,7 @@ impl Singer {
         self.held = None;
         if let Some(unit) = voice.unit(sound, sound) {
             self.held = Some(self.legs.len());
-            self.push(Leg { unit, from: 0.0, to: 0.0, holds: true, start: from, end: f64::INFINITY, letter: false });
+            self.push(Leg { unit, from: 0.0, to: 0.0, holds: true, start: from, end: f64::INFINITY, letter: false, inhale: false });
         }
     }
 
@@ -354,6 +392,14 @@ impl Singer {
             let start = self.legs.get(first).map_or(at, |l| l.start);
             self.legs[..first].iter_mut().for_each(|l| l.end = l.end.min(start.max(l.start)));
             self.hold(voice, sounds[n - 1], end);
+            // after a rest there is time to take air
+            let begins = self.now.max(self.ends + 0.1 * self.sr).max(start - 0.34 * self.sr);
+            if g(P::inhale) > 0.0 && at - self.ends > 0.5 * self.sr && start - begins > 0.12 * self.sr && self.legs.len() < LEGS {
+                if let Some(unit) = voice.unit(sounds[n - 1], sounds[n - 1]) {
+                    self.legs.insert(first, Leg { unit, from: 0.0, to: 0.0, holds: true, start: begins, end: start, letter: false, inhale: true });
+                    self.held = self.held.map(|h| h + 1);
+                }
+            }
         }
         if !holds || held.is_none() {
             self.heart = mouth.sounds()[mouth.heart.min(mouth.sounds().len() - 1)];
@@ -371,14 +417,14 @@ impl Singer {
     }
 
     /// How the mouth is in a moment, with the joints made soft.
-    fn frame(&self, voice: &Voice, time: f64, letters: f64) -> Option<Frame> {
+    fn frame(&self, voice: &Voice, time: f64, letters: f64, inhale: f64) -> Option<Frame> {
         let i = self.legs.iter().rposition(|l| l.start <= time && time < l.end)?;
         let at = |l: &Leg, time: f64| {
             let f = if l.holds {
                 // back and forth, so that it does not stand still
                 let long = (voice.about(l.unit).len - 1) as f64;
                 let x = (time - l.start) / self.sr;
-                long * (0.5 - 0.28 * (TAU * 0.83 * x).cos() - 0.22 * (TAU * 1.37 * x).cos())
+                long * (0.5 - 0.17 * (TAU * 0.43 * x).cos() - 0.13 * (TAU * 0.71 * x).cos())
             } else {
                 l.from + (l.to - l.from) * ((time - l.start) / (l.end - l.start)).clamp(0.0, 1.0)
             };
@@ -386,10 +432,17 @@ impl Singer {
         };
         let leg = self.legs[i];
         let mut frame = at(&leg, time);
+        if leg.inhale {
+            // it grows, and stops at once
+            let x = ((time - leg.start) / (leg.end - leg.start)).clamp(0.0, 1.0);
+            let shape = (x / 0.7).min(1.0).powf(0.6) * ((1.0 - x) / 0.15).min(1.0);
+            frame.voiced = 0.0;
+            frame.env.iter_mut().enumerate().for_each(|(i, e)| *e = *e * 0.6 + to_db(shape.max(1e-3)) - 16.0 - 14.0 * (1.0 - i as f64 / 40.0).max(0.0) + to_db(inhale) + 8.0);
+        }
         for (other, before) in [(i.checked_sub(1).map(|j| self.legs[j]), true), (self.legs.get(i + 1).copied(), false)] {
             let Some(other) = other else { continue };
             let (edge, near) = if before { (leg.start, (leg.start - other.end).abs() < 2.0) } else { (leg.end, (other.start - leg.end).abs() < 2.0) };
-            if !near || (leg.unit == other.unit && leg.holds == other.holds) {
+            if !near || leg.inhale || other.inhale || (leg.unit == other.unit && leg.holds == other.holds) {
                 continue;
             }
             // one that lasts can take all of the difference, little by little
@@ -421,7 +474,7 @@ impl Singer {
 
     /// The response of the throat to a pulse, in `re`: the one with the least
     /// delay that has these decibels. `level` gives them for each bin.
-    fn respond(&mut self, turn: f64) {
+    fn respond(&mut self, turn: f64, who: usize) {
         let n = self.n;
         // the spectrum comes in `re`, as natural logarithms, for the first half
         for i in 1..n / 2 {
@@ -441,7 +494,7 @@ impl Singer {
         // and that part of a sample that it starts late
         for i in 0..=n / 2 {
             let a = self.re[i].exp();
-            let angle = self.im[i] - TAU * i as f64 / n as f64 * turn;
+            let angle = self.im[i] - TAU * i as f64 / n as f64 * turn + self.throats[who].spread[i];
             let (sin, cos) = angle.sin_cos();
             // nothing at 0 Hz, that does not sound and pushes
             let a = if i < 2 { a * i as f64 * 0.5 } else { a };
@@ -466,6 +519,7 @@ impl Singer {
 }
 
 /// What the knobs do to the spectrum, the same for a whole block.
+#[derive(Clone, Copy)]
 struct Colour {
     shift: f64,
     open: f64,
@@ -476,8 +530,14 @@ struct Colour {
 }
 
 impl Colour {
+    /// For one moment of the mouth: what is already strong near 3 kHz needs no help.
+    fn on(self, f: &Frame) -> Colour {
+        let most = |low: f64, high: f64| f.env[point(low) as usize..=point(high) as usize].iter().fold(-200.0, |a: f64, x| a.max(*x));
+        Colour { ring: self.ring * ((most(200.0, 1200.0) - most(2400.0, 3800.0) - 8.0) / 14.0).clamp(0.0, 1.0), ..self }
+    }
+
     /// Decibels of the envelope and of the air at a frequency.
-    fn at(&self, f: &Frame, hertz: f64, size: f64) -> (f64, f64) {
+    fn at(&self, f: &Frame, hertz: f64, size: f64, moves: &[f64; PARTS]) -> (f64, f64) {
         // a mouth that opens more takes the first resonance up
         let bend = 1.0 + self.open * (-(hertz / 900.0).powi(2)).exp();
         let from = hertz / (self.shift * size * bend);
@@ -489,10 +549,13 @@ impl Colour {
         }
         let octaves = (hertz.max(100.0) / 1000.0).log2();
         env += self.tilt * octaves.clamp(-1.5, 3.0) + self.ring * (-((hertz - 3000.0) / 900.0).powi(2)).exp() + self.base;
+        let z = (hertz / 1100.0).min(PARTS as f64 - 1.001);
+        env += moves[z as usize] + (moves[z as usize + 1] - moves[z as usize]) * z.fract();
         // the air of each 3 kHz, that is all of it at the top
         let y = from / 3000.0;
         let (j, u) = (y as usize, y.fract());
-        let band = |j: usize| if j == 0 { -60.0 } else if j <= BANDS { f.air[j - 1] } else { 0.0 };
+        // who sings lets less air through than who reads
+        let band = |j: usize| if j == 0 { -60.0 } else if j <= BANDS { f.air[j - 1] - [4.0, 4.0, 1.5, 0.0, 0.0][j - 1] * f.voiced } else { 0.0 };
         (env, (band(j) + (band(j + 1) - band(j)) * u).min(0.0))
     }
 }
@@ -562,14 +625,23 @@ impl Processor for Singer {
         let knobs = g(P::oct) * 12.0 + g(P::semi) + g(P::tune) / 100.0 + cx.bend + inputs.cv(0) * 12.0;
         let soft = 1.0 - g(P::vel) + g(P::vel) * self.loud / 0.8;
         let force = (g(P::force) + (self.loud - 0.8) * g(P::vel)).clamp(0.0, 1.2);
+        // a phrase ends with less air, and the pitch gives way a little
+        let left = (self.ends - self.now) / sr;
+        let fall = if left < 0.2 { (1.0 - left / 0.2).clamp(0.0, 1.0).powi(2) } else { 0.0 };
+        self.falls += (fall - self.falls) * (dt / 0.03).min(1.0);
+        // and what is held grows a little
+        let swell = (1.5 - 2.0 * (-self.age / 0.6).exp()) * human;
+        let knobs = knobs - 0.8 * human * self.falls;
+        // the low voices have more of what is heard over an orchestra
+        let low = ((62.0 - self.pitch - knobs) / 8.0).clamp(0.0, 1.0);
         let colour = Colour {
             shift: (g(P::size) / 12.0).exp2(),
             open: g(P::open) * 0.35,
             // who sings pushes more than who reads
             tilt: 1.0 + (force - 0.5) * 7.0 + g(P::bright) * 4.0,
-            ring: 1.5 + (force - 0.35).max(0.0) * 14.0,
+            ring: 2.0 + (force - 0.35).max(0.0) * 14.0 + 5.0 * low * (force * 2.0).min(1.0),
             breath: g(P::breath),
-            base: to_db(soft.max(1e-3)) - voice.level + 3.0,
+            base: to_db(soft.max(1e-3)) - voice.level + 3.0 + swell - 5.0 * self.falls,
         };
         let singers = g(P::singers) as usize;
         let apart = g(P::apart);
@@ -583,12 +655,22 @@ impl Processor for Singer {
             let late = self.throats[t].late * apart * 0.035 * sr;
             let throat = &mut self.throats[t];
             let own = throat.detune * apart * 0.22;
-            let drift = throat.drift.tick(6, 2.3 * dt) * 0.10 + throat.slower.tick(6, 0.6 * dt) * 0.10;
+            let mut drift = throat.drift.tick(6, 2.3 * dt) * 0.42 + throat.slower.tick(6, 0.6 * dt) * 0.30;
+            for (slow, (rate, much)) in throat.shiver.iter_mut().zip([(11.0, 0.13), (23.0, 0.11)]) {
+                drift += slow.tick(6, rate * dt) * much;
+            }
             let swell = throat.slower.value(6);
-            let shake = throat.phase + dt * g(P::rate) * (1.0 + 0.08 * human * throat.drift.phase.sin()) * (1.0 + throat.detune * apart * 0.12);
+            let shake = throat.phase + dt * g(P::rate) * (1.0 + 0.25 * human * throat.shiver[0].value(6)) * (1.0 + throat.detune * apart * 0.12);
             throat.phase = shake.fract();
-            let wave = (TAU * throat.phase).sin();
-            let pitch = self.pitch + knobs + own + drift * human * if single { 1.0 } else { 1.0 + apart } + wave * depth * 0.9;
+            // no two turns of it are as wide, and it goes up faster than it comes down
+            let wide = depth * (1.0 + 0.7 * human * throat.drift.value(6));
+            let wave = (TAU * throat.phase + 0.18 * (TAU * throat.phase).cos()).sin() * wide;
+            let alive = g(P::alive) * (0.5 + 0.5 * (human / 0.4).min(1.0));
+            for (k, (pair, to)) in throat.flutter.iter_mut().zip(&mut throat.moves).enumerate() {
+                let much = [0.9, 2.4, 3.6, 4.6, 5.0, 5.0, 5.0][k] * alive;
+                *to = (pair[0].tick(6, 5.0 * dt) * 0.65 + pair[1].tick(6, 17.0 * dt) * 1.9) * much + wave * [0.6, 1.2, 2.0, 2.4, 2.4, 2.4, 2.4][k] * alive;
+            }
+            let pitch = self.pitch + knobs + own + drift * human * if single { 1.0 } else { 1.0 + apart } + wave * 0.9;
             let hertz = (440.0 * ((pitch - 69.0) / 12.0).exp2()).clamp(30.0, 2500.0);
             let size = 1.0 + throat.size * apart * 0.05;
             let (a, b) = {
@@ -607,24 +689,25 @@ impl Processor for Singer {
                 self.throats[t].cycle += 1.0;
                 let sub = if self.throats[t].cycle % 2.0 < 1.0 { 1.0 } else { -1.0 };
                 self.throats[t].next = at + period * (1.0 + odd * (0.004 * human + 0.05 * rough) + sub * 0.03 * rough);
-                let Some(frame) = self.frame(voice, at - late, letters) else { continue };
+                let Some(frame) = self.frame(voice, at - late, letters, g(P::inhale)) else { continue };
                 if single {
                     shown = Some(frame);
                 }
                 if frame.voiced < 0.02 {
                     continue;
                 }
+                let colour = colour.on(&frame);
                 let whisper = (colour.breath - 0.6).max(0.0) / 0.4;
-                let gain = to_db(frame.voiced * (1.0 - whisper).max(1e-4) * (1.0 + odd * 0.04 * human + sub * 0.35 * rough)) + 10.0 * period.log10() + 0.9 * wave * depth + 1.2 * human * swell;
+                let gain = to_db(frame.voiced * (1.0 - whisper).max(1e-4) * (1.0 + odd * 0.04 * human + sub * 0.35 * rough)) + 10.0 * period.log10() + 0.8 * wave + 1.2 * human * swell;
                 let bin = sr / n as f64;
                 for i in 0..=n / 2 {
-                    let (env, air) = colour.at(&frame, i as f64 * bin, size);
+                    let (env, air) = colour.at(&frame, i as f64 * bin, size, &self.throats[t].moves);
                     // what is not air
                     let clean = 1.0 - 10f64.powf(air / 10.0);
                     self.re[i] = ((env + gain) * 0.1151292546).max(-20.0) + 0.5 * clean.max(1e-4).ln();
                 }
                 let whole = at.floor();
-                self.respond(at - whole);
+                self.respond(at - whole, t);
                 let to = whole as usize;
                 let out = &mut self.throats[t].out;
                 for i in 0..n {
@@ -642,17 +725,18 @@ impl Processor for Singer {
             self.grain += STEP as u64;
             for t in 0..singers {
                 let late = self.throats[t].late * apart * 0.035 * sr;
-                let Some(frame) = self.frame(voice, at - late + (2 * STEP) as f64, letters) else { continue };
+                let Some(frame) = self.frame(voice, at - late + (2 * STEP) as f64, letters, g(P::inhale)) else { continue };
                 let size = 1.0 + self.throats[t].size * apart * 0.05;
                 let long = 4 * STEP;
                 let old = std::mem::replace(&mut self.n, long);
                 let bin = sr / long as f64;
+                let colour = colour.on(&frame);
                 let more = colour.breath * colour.breath;
                 // without cords the air has to do all the work
                 let whisper = (colour.breath - 0.6).max(0.0) / 0.4;
                 for i in 0..=long / 2 {
                     let hertz = i as f64 * bin;
-                    let (env, air) = colour.at(&frame, hertz, size);
+                    let (env, air) = colour.at(&frame, hertz, size, &self.throats[t].moves);
                     let v = frame.voiced;
                     // breath is what the cords let through: more of it at the top
                     let extra = v * more * 0.35 * (hertz / 2500.0).clamp(0.05, 1.5) + v * whisper * 6.0;
@@ -668,9 +752,15 @@ impl Processor for Singer {
                 let sides = [((1.0 - pan) * PI / 4.0).sin(), ((1.0 + pan) * PI / 4.0).sin()];
                 // so that what overlaps adds up to what a pulse would give
                 let k = (long as f64 / 1.5).sqrt();
+                // the air comes in puffs, when the cords open
+                let hertz = 440.0 * ((self.pitch + knobs - 69.0) / 12.0).exp2();
+                let puff = 0.55 * frame.voiced;
+                let turn = hertz / sr;
+                let from = (at - self.throats[t].next) * turn;
+                let even = 1.0 / (1.0 + puff * puff / 2.0).sqrt();
                 let out = &mut self.throats[t].out;
                 for i in 0..long {
-                    let y = self.re[i] * self.window[i] * k;
+                    let y = self.re[i] * self.window[i] * k * even * (1.0 + puff * (TAU * (from + i as f64 * turn - 0.12)).cos());
                     out[0][(at as usize + i) & mask] += y * sides[0];
                     out[1][(at as usize + i) & mask] += y * sides[1];
                 }

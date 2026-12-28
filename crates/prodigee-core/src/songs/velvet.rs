@@ -79,9 +79,9 @@ fn backwards(s: &mut Song) {
     let mut one = Song::default();
     one.ops.push(json!({"op": "tempo", "bpm": 132}));
     one.add("mixer", "mix", "", json!({"level1": -4, "level2": -6}));
-    one.lone("crash", "rock", json!({}), [0.0, 0.0, -60.0, -60.0]);
-    one.lone("chord", "electric", json!({}), [0.0, 0.0, -60.0, -60.0]);
-    one.add("amp", "chord_amp", "Rhythm wall", json!({"gate": -90}));
+    one.lone("crash", "metal", json!({}), [0.0, 0.0, -60.0, -60.0]);
+    strung(&mut one, "chord", "Wall, low", json!({"low": 37}), [0.0, 0.0, -60.0, -60.0]);
+    one.add("amp", "chord_amp", "Wall, left", json!({"gate": -90}));
     one.add("reverb", "far", "Cathedral", json!({"mix": 0.5}));
     one.wire("crash.out>mix.in1 chord.out>chord_amp.in chord_amp.out>mix.in2 mix.out>far.in far.out>crash_ch.in");
     one.clip("crash", "", 0.0, 32.0, 0.0, &hits(49, 1.0, &[0.0]));
@@ -89,8 +89,14 @@ fn backwards(s: &mut Song) {
     s.record("breath", "crash_ch", one, 32.0, 0.0, |t| t.reversed());
 }
 
+/// A guitar with its channel: level, place, and what it sends to the room and to the hall.
+fn strung(s: &mut Song, id: &str, preset: &str, params: Value, [level, pan, room, hall]: [f32; 4]) {
+    s.add("guitar", id, preset, params);
+    s.add("channel", &format!("{id}_ch"), "", json!({"level": level, "pan": pan, "send1": room, "send2": hall}));
+}
+
 fn drums(s: &mut Song) {
-    s.lone("drums", "rock", json!({}), [1.5, 0.0, -13.0, -30.0]);
+    s.lone("drums", "metal", json!({}), [3.0, 0.0, -13.0, -30.0]);
     s.add("transient", "drums_punch", "Punch", json!({}));
     s.add("comp", "drums_comp", "Drums, crushed below", json!({}));
     s.chain("drums drums_punch drums_comp drums_ch");
@@ -197,23 +203,18 @@ fn low(s: &mut Song) {
 
 fn guitars(s: &mut Song) {
     // the wall: two that play the same and are never the same, each one with its amplifier
-    for (id, pan, late, tune, gain, cab) in [("left", -1.0, 0.0, -4, 0.68, "4x12 closed"), ("right", 1.0, 0.1, 5, 0.62, "2x12")] {
-        let muted = format!("{id}_hand");
-        s.lone(id, "electric", json!({"tune": tune, "level": 0}), [4.0, pan, -20.0, -24.0]);
-        s.ops.push(json!({"op": "add", "kind": "sampler", "id": muted}));
-        s.ops.push(json!({"op": "library", "id": muted, "sound": "electric_mute"}));
-        s.set(&muted, json!({"tune": tune, "release": 0.06}));
-        s.add("mixer", &format!("{id}_in"), "", json!({"level1": 0, "level2": 2}));
-        s.add("amp", &format!("{id}_amp"), "Rhythm wall", json!({"gain": gain, "bass": 0.55, "middle": 0.42, "cab": cab, "room": 0.15}));
-        s.wire(&format!("{id}.out>{id}_in.in1 {muted}.out>{id}_in.in2 {id}_in.out>{id}_amp.in {id}_amp.out>{id}_ch.in"));
+    for (id, pan, late, make, place, amp, gain, cab) in [("left", -1.0, 0.0, "long neck", 0.0, "Wall, left", 0.42, "vintage 1"), ("right", 1.0, 0.1, "short neck", 9.0, "Wall, right", 0.45, "green vintage")] {
+        // what is soft is what the hand stops
+        strung(s, id, "Wall, low", json!({"make": make, "pick": place, "two": "off", "loose": 0.006}), [2.2, pan, -20.0, -24.0]);
+        s.add("amp", &format!("{id}_amp"), amp, json!({"gain": gain, "bass": 0.55, "middle": 0.5, "cab": cab}));
+        s.wire(&format!("{id}.out>{id}_amp.in {id}_amp.out>{id}_ch.in"));
         s.set(&format!("{id}_ch"), json!({"hpf_on": "on", "hpf": 85, "hmf": 1, "hmf_freq": 3600}));
 
         let vel = if late > 0.0 { 0.82 } else { 0.88 };
         let fifth = |x: f32, r: u8, l: f32| [r, r + 7, r + 12].map(|p| (x + late, p, l, vel));
         let riff: Vec<N> = RIFF.iter().filter(|n| !n.3).flat_map(|&(x, r, l, _)| fifth(x, r, l)).collect();
-        let stops: Vec<N> = RIFF.iter().filter(|n| n.3).flat_map(|&(x, r, l, _)| [(x + late * 0.5, r, l, 0.95), (x + late * 0.5, r + 7, l, 0.85)]).collect();
-        s.clip(id, "It falls", WALL, 256.0, 64.0, &riff);
-        s.clip(&muted, "The hand", WALL, 256.0, 64.0, &stops);
+        let stops: Vec<N> = RIFF.iter().filter(|n| n.3).flat_map(|&(x, r, l, _)| [(x + late * 0.5, r, l, 0.57), (x + late * 0.5, r + 7, l, 0.52)]).collect();
+        s.clip(id, "It falls", WALL, 256.0, 64.0, &[riff, stops].concat());
         // in the open part they ring, and one of them has a ninth inside
         let ring: Vec<N> = OPEN_ROOTS.iter().enumerate().flat_map(|(i, &r)| {
             [(0.0, 5.8), (6.0, 5.8), (12.0, 3.8), (16.0, 5.8), (22.0, 5.8), (28.0, 3.8)].into_iter().flat_map(move |(x, l)| {
@@ -225,15 +226,15 @@ fn guitars(s: &mut Song) {
         s.clip(id, "Everything", ALL, 256.0, 128.0, &ring);
         s.clip(id, "Last", AFTER, 64.0, 0.0, &fifth(0.0, 33, 60.0));
         // and in the run the hand gallops
-        let gallop: Vec<N> = NIGHT_ROOTS.iter().enumerate().flat_map(|(i, &r)| (0..32).filter(|x| x % 4 != 1).map(move |x| (i as f32 * 32.0 + x as f32 + late * 0.5, if r < 33 { r + 12 } else { r }, 0.8, if x % 4 == 0 { 0.95 } else { 0.72 }))).collect();
-        s.clip(&muted, "Gallop", CHASE + 128.0, 124.0, 0.0, &part(&gallop, 0.0, 124.0));
+        let gallop: Vec<N> = NIGHT_ROOTS.iter().enumerate().flat_map(|(i, &r)| (0..32).filter(|x| x % 4 != 1).map(move |x| (i as f32 * 32.0 + x as f32 + late * 0.5, if r < 33 { r + 12 } else { r }, 0.8, if x % 4 == 0 { 0.58 } else { 0.42 }))).collect();
+        s.clip(id, "Gallop", CHASE + 128.0, 124.0, 0.0, &part(&gallop, 0.0, 124.0));
         let held: Vec<N> = NIGHT_ROOTS.iter().enumerate().flat_map(|(i, &r)| fifth(i as f32 * 32.0, if r < 33 { r + 12 } else { r }, 30.0)).collect();
         s.clip(id, "Held", CHASE, 124.0, 0.0, &part(&held, 0.0, 124.0));
     }
 
     // the clean one, wet, that starts and ends it all
-    s.lone("clean", "electric", json!({"release": 0.5}), [2.0, -0.25, -24.0, -13.0]);
-    s.add("amp", "clean_amp", "Glass clean", json!({}));
+    strung(s, "clean", "Clean arpeggio", json!({"low": 37}), [0.8, -0.25, -24.0, -13.0]);
+    s.add("amp", "clean_amp", "Big and clean", json!({"presence": 0.6}));
     s.add("modulation", "clean_chorus", "Eighties chorus", json!({"depth": 0.6}));
     s.add("delay", "clean_echo", "Clean, dotted", json!({"mix": 0.34, "feedback": 0.5, "tone": 5000}));
     s.chain("clean clean_amp clean_chorus clean_echo clean_ch");
@@ -243,8 +244,8 @@ fn guitars(s: &mut Song) {
     s.clip("clean", "Afterglow", AFTER + 32.0, 128.0, 0.0, &drops([2, 0, 3, 0]));
 
     // a high one that cries far away, behind the voice
-    s.lone("cry", "electric", json!({"keys": "legato", "glide": 0.05, "p_lfo": 0.14, "lfo1_rate": 5.2}), [-4.0, 0.35, -20.0, -9.0]);
-    s.add("amp", "cry_amp", "Singing lead", json!({}));
+    strung(s, "cry", "Singing", json!({"vib": 32}), [-8.0, 0.35, -20.0, -9.0]);
+    s.add("amp", "cry_amp", "Lead that sings", json!({}));
     s.add("delay", "cry_echo", "Tape echo", json!({"mix": 0.4}));
     s.chain("cry cry_amp cry_echo cry_ch");
     let far = [(0.0, 80, 14.0, 0.8), (16.0, 76, 15.0, 0.75), (32.0, 83, 14.0, 0.85), (46.0, 80, 17.0, 0.75), (64.0, 80, 14.0, 0.8), (78.0, 87, 17.0, 0.9), (96.0, 85, 15.0, 0.85), (112.0, 83, 15.0, 0.8)];
@@ -405,7 +406,7 @@ fn desk(s: &mut Song) {
     s.moves("out", "volume", &[(0.0, -4.0), (DRIVE, -3.0), (WALL - 1.0, -2.0), (WALL, 0.0), (BREATH - 1.0, 0.0), (BREATH, -3.0), (HONEY - 1.0, -3.0), (HONEY, 0.0), (NOTHING - 4.0, 0.0), (NOTHING, -4.0), (ALL - 4.0, -2.0), (ALL, 0.0), (AFTER, 0.0), (AFTER + 64.0, -3.0), (END - 40.0, -4.0), (END - 1.0, -40.0)]);
     s.color(1, "drums machine boom");
     s.color(3, "bass engine sub");
-    s.color(6, "left right left_hand right_hand clean cry");
+    s.color(6, "left right clean cry");
     s.color(9, "saws pluck glass blade");
     s.color(12, "voice choir strings piano");
     s.color(14, "riser breath");

@@ -89,6 +89,8 @@ const CABS: [([f64; 2], [f64; 3], [f64; 3], [f64; 2], f64); 6] = [
 
 #[derive(Default, Clone)]
 struct Side {
+    /// Blocks in silence.
+    idle: u32,
     cut: BiquadState,
     tones: [BiquadState; 4],
     cab: [BiquadState; 7],
@@ -178,6 +180,14 @@ impl Amp {
             }
             // a strong chord is some -18 dB at its jack
             y.iter_mut().for_each(|x| *x *= 0.5);
+            // with nothing in it or left in it, it does not work
+            let side = &mut self.sides[s];
+            let heard = y.iter().any(|x| x.abs() > 1e-8);
+            side.idle = if heard { 0 } else { side.idle.saturating_add(1) };
+            if side.idle > 750 {
+                *y = [0.0; BLOCK];
+                continue;
+            }
             head.run(y);
             let side = &mut self.sides[s];
             for (i, x) in y.iter_mut().enumerate() {

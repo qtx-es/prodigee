@@ -142,7 +142,7 @@ With a track chosen, an effect of **Add** goes into it already plugged in, and t
 | Quartet | four ways to make many out of one: chorus, old chips, partial by partial and grains |
 | Echo Machine | an echo to play with: diffusion, a filter inside the loop, and rolls |
 | Convolution Space | a place from its response: twelve that come with it, or any sample |
-| Amps and Cabinets | for guitar and bass, with their valves and a microphone that moves |
+| Amps and Cabinets | for guitar and bass. Seven of valves: four built from their circuit, valve by valve, and three measured in real ones, all at eight times the sample rate, with sixteen real loudspeakers; and six simpler ones with calculated cabinets and a microphone that moves |
 | Vocoder, Pitch Corrector, Unison | the shape of a voice in another sound, a voice in tune, and up to sixteen copies |
 
 Those that work over a curve or a level have a screen where it is changed by hand, over the sound itself:
@@ -157,15 +157,28 @@ Those that distort work at four times the sample rate. What each one delays is c
 
 ### Recorded instruments
 
-**Add > Recorded instruments** has 76 sounds recorded from the real ones: pianos, organs and an accordion; nylon, archtop and electric guitars; an electric bass and a double bass; a rock kit, one with brushes and one of jazz; hand percussion and that of an orchestra; violins, violas, cellos and basses, held, short, plucked and trembling; brass, woodwinds, harp, timpani, mallets, and some instruments of the world. They play in a Multi Sampler, with up to nine layers of touch and several takes of each note that go around. **Sample > Recorded instruments**, in the head of a module, changes the sound; it also gives kits to the Drum Designer and to the Beat Drum, and single notes to Prism, the Elastic Sampler and the others that play a sample. Claude and other programs have them with the operation `library`.
+**Add > Recorded instruments** has 77 sounds recorded from the real ones: pianos, organs and an accordion; nylon, archtop and electric guitars; an electric bass and a double bass; a rock kit, a large one for metal, one with brushes and one of jazz; hand percussion and that of an orchestra; violins, violas, cellos and basses, held, short, plucked and trembling; brass, woodwinds, harp, timpani, mallets, and some instruments of the world. They play in a Multi Sampler, with up to nine layers of touch and several takes of each note that go around. **Sample > Recorded instruments**, in the head of a module, changes the sound; it also gives kits to the Drum Designer and to the Beat Drum, and single notes to Prism, the Elastic Sampler and the others that play a sample. Claude and other programs have them with the operation `library`.
 
-They are in the folder `library` (120 MB), which has to go beside the program, in `~/.local/share/prodigee`, in `/usr/share/prodigee`, or where `PRODIGEE_LIBRARY` says. Songs only keep their names, so they stay small. The recordings are of free collections, most of them in the public domain; `library/CREDITS.md` says whose they are. Two ask to be named when a song with them is published, the grand and the tine piano, and the export window reminds it. `tools/library/build.py` makes the folder again from the originals: it cuts, tunes, evens and loops them.
+They are in the folder `library` (125 MB), which has to go beside the program, in `~/.local/share/prodigee`, in `/usr/share/prodigee`, or where `PRODIGEE_LIBRARY` says. Songs only keep their names, so they stay small. The recordings are of free collections, most of them in the public domain; `library/CREDITS.md` says whose they are. Three ask to be named when a song with them is published, the grand, the tine piano and the metal kit, and the export window reminds it. `tools/library/build.py` makes the folder again from the originals: it cuts, tunes, evens and loops them.
+
+### Electric Guitar
+
+Six strings that keep moving from one note to the next, a pick that bends them until they escape, fingers, palm, frets and coils: all calculated. Write the notes, and a hand chooses the strings and the frets. It is what comes out of the jack: put **Amps and Cabinets** after it.
+
+- **Lowest note** tunes it down, to where the riff needs it.
+- **Palm under** is the touch below which a note is muted with the palm, so that a single track has both the muted and the open ones.
+- A note that starts before the last one ends is tied to it: a hammer or a pull, without the pick.
+- **Two guitars** plays it twice, one at each side, never the same. For a larger wall, use two tracks with different guitars and amplifiers.
+
+The loudspeakers are the Brutal IR Pack of [Jester Dyne](https://jester-dyne-productions.com), given to everybody (CC0).
 
 ### Singer
 
 It sings words, in Spanish of Spain (Alba and Bruno) or in English of the United States (Skye, from California, and Cole). Draw the melody, one note at a time, and write its text in the line **Words**, over the notes: it is cut in syllables, one for each note. `-` alone holds the one before in another note, `~` joins two words in one (`que~es`), and `co-ra-zón` cuts a word where you want. Notes that touch are sung in one breath.
 
-**Force** goes from a murmur to the stage, **Breath** to a whisper, **Throat** makes the singer larger or smaller, **Singers** makes up to six of them, and all of it can move with the song. The vowel comes on the beat and its consonants before, so the rest of the song waits 0.28 s for it; to play it with the keys, **Timing** live. The song *Velvet engine* has one.
+It takes air after a rest (**Breaths**), and its pitch and its colour are never still (**Alive**, **Human**): how much was measured in the recordings of professional singers of [VocalSet](https://zenodo.org/records/1442513) (CC BY 4.0).
+
+**Force** goes from a murmur to the stage, **Breath** to a whisper, **Throat** makes the singer larger or smaller, **Singers** makes up to six of them, and all of it can move with the song. The vowel comes on the beat and its consonants before, so the rest of the song waits 0.45 s for it; to play it with the keys, **Timing** live. The song *Velvet engine* has one.
 
 **Your own voice**, in the menu Audio, makes a voice from what you read: 40 sentences in Spanish or in English, one by one. With 12 there is a voice, with 30 it is much better; each one is checked as it is read, and in some seconds the Singer has the voice *Mine* or *My English*. What you did not say comes from the voice that is most like yours, with your timbre. The recordings and the voice stay in `~/.local/share/prodigee/voices` of this computer, are not in the songs, and are erased from the same window. Read only with your own voice, or with that of somebody who agrees.
 

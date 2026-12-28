@@ -41,7 +41,7 @@ fn hertz(x: &[f64], near: f64) -> f64 {
 fn they_sing_in_tune_and_every_syllable_sounds() {
     for (voice, up, text) in [("Alba", 0, "la noche canta sola"), ("Bruno", -12, "quiero volver al río"), ("Skye", 0, "tell me where the river goes"), ("Cole", -12, "nobody knows my number")] {
         let notes: Vec<(f32, u8, f32)> = [62, 66, 69, 67, 64, 71, 62].iter().enumerate().map(|(i, p)| (4.0 + i as f32 * 8.0, (p + up) as u8, 8.0)).collect();
-        let x = sung(&project(json!({"voice": voice, "vibrato": 0, "human": 0, "level": 0}), &notes, text), 64.0);
+        let x = sung(&project(json!({"voice": voice, "vibrato": 0, "human": 0, "level": 0}), &notes, text), 68.0);
         assert!(x.iter().all(|x| x.is_finite() && x.abs() < 2.0), "{voice}");
         for (step, pitch, _) in &notes {
             let mid = at(&x, *step as f64 + 3.0, *step as f64 + 5.0);
@@ -49,7 +49,7 @@ fn they_sing_in_tune_and_every_syllable_sounds() {
             let cents = 1200.0 * (hertz(mid, want) / want).log2();
             assert!(loud(mid) > 0.01 && cents.abs() < 20.0, "{voice} {pitch}: {cents:.0} cents, {:.3}", loud(mid));
         }
-        assert!(loud(at(&x, 62.5, 64.0)) < 1e-3 * loud(at(&x, 8.0, 60.0)).max(1e-9) + 1e-4, "{voice} goes on after the end");
+        assert!(loud(at(&x, 62.5, 65.0)) < 1e-3 * loud(at(&x, 8.0, 60.0)).max(1e-9) + 1e-4, "{voice} goes on after the end");
     }
 }
 
@@ -62,7 +62,10 @@ fn the_vowel_falls_on_the_beat() {
         let (hiss, vowel) = (loud(at(&x, 15.2, 15.7)), loud(at(&x, 16.3, 17.0)));
         assert!(hiss > whole * 0.01 && hiss < whole * 0.7, "{voice}: {hiss} {whole}");
         assert!(vowel > whole * 0.5, "{voice}: {vowel} {whole}");
-        assert!(loud(at(&x, 4.0, 13.0)) < 1e-6);
+        assert!(loud(at(&x, 4.0, 12.0)) < 1e-6);
+        // it takes air before, that is heard and is far from the voice
+        let air = |k: f64| { let x = sung(&project(json!({"voice": voice, "vibrato": 0, "inhale": k}), &[(16.0, pitch, 8.0)], "a"), 32.0); loud(at(&x, 13.5, 15.2)) };
+        assert!(air(0.0) < 1e-4 * whole + 1e-6 && air(0.5) > 1e-3 * whole && air(0.5) < 0.2 * whole, "{voice}: {} {} {whole}", air(0.0), air(0.5));
         // and the same at another sample rate
         let p = project(json!({"voice": voice}), &[(16.0, pitch, 8.0)], "sa");
         let y = render(&p, &Default::default(), 96000.0, 0.0, 32.0, 0.0, &["s"]).tracks.remove("s").unwrap()[0].clone();
@@ -104,7 +107,7 @@ fn nothing_breaks_it() {
             let notes: Vec<(f32, u8, f32)> = (0..24).map(|_| { t += (roll() * 3.0) as f32; (t.min(50.0), 30 + (roll() * 60.0) as u8, 0.05 + (roll() * 5.0) as f32) }).collect();
             let params = json!({"voice": (k % 4) as f32, "timing": (k % 2) as f32, "singers": 1 + k % 6, "pace": 0.5 + roll() * 1.5, "glide": 0.005 + roll() * 0.5, "rough": roll(), "breath": roll(), "size": roll() * 12.0 - 6.0, "vowel": (k % 8) as f32, "human": roll()});
             scope.spawn(move || {
-                let x = sung(&project(params, &notes, text), 64.0);
+                let x = sung(&project(params, &notes, text), 68.0);
                 assert!(x.iter().all(|x| x.is_finite() && x.abs() < 8.0), "{text}");
                 assert!(loud(at(&x, 62.0, 64.0)) < 1e-3, "{text}: {}", loud(at(&x, 62.0, 64.0)));
                 assert!(loud(&x) > 1e-3, "{text} is silent");
