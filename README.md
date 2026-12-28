@@ -175,6 +175,8 @@ The **neural** engine is a small network (85 KB) that learned from recordings ho
 | Mallets, world and choir | the same, for what is hit, for instruments of many places and for voices |
 | Multi Sampler, Elastic Sampler, Loop Slicer | up to 128 samples over the keyboard, samples whose time and pitch are apart, and loops cut where their hits are |
 | Drum Computer, Drum Designer | a drum machine, and sixteen pads with sounds that are calculated or samples |
+| 808 Drums | the analog drum machine of 1980: its circuits are calculated, with the frequencies that were measured in them, and its toms change into congas |
+| Linn Drum | the digital one of 1982: chips of 8 bits that play faster or slower to tune them, and voices that cut each other. What is in the chips is a kit made here by calculation and not the recordings of the original |
 
 Before an instrument go those that play it: Scales & Chords, Arpeggiator, Lanes, Note Echo, Chance, Note Tool, Step Sequencer, and for drums Drummer and Step Beat. **Write in the track**, in their panel, leaves in the clips the notes that they play. **Knobs** is a box of eight knobs and four buttons, each of which moves as many of other modules as needed.
 

@@ -9,6 +9,7 @@ pub mod deesser;
 pub mod delay;
 pub mod drive;
 pub mod drums;
+pub mod drums_808;
 pub mod eq;
 pub mod equalizer;
 pub mod filter;
@@ -19,6 +20,7 @@ pub mod layers;
 pub mod lfo;
 pub mod knobs;
 pub mod limiter;
+pub mod linn_drum;
 pub mod midi_out;
 pub mod mixer;
 pub mod modular;
@@ -55,5 +57,15 @@ pub mod electric;
 pub mod elastic;
 pub mod sweeper;
 pub mod quartet;
+
+/// Those that are a kit: the name of each piece and its note.
+pub fn kit(kind: &str) -> Option<&'static [(&'static str, u8)]> {
+    match kind {
+        "drums" => Some(&drums::PADS),
+        "drums_808" => Some(&drums_808::PADS),
+        "linn_drum" => Some(&linn_drum::PADS),
+        _ => None,
+    }
+}
 
 pub use player::{arp, beat, chance, chords, drummer, lanes, note_echo, note_tool, steps};

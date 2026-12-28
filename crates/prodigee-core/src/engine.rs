@@ -366,7 +366,7 @@ impl Rest {
             // its response can start with seconds of nothing
             "space" => 8.0,
             "amp" | "tape" | "heat" | "reverb" | "vocoder" | "unison" | "sweeper" | "quartet" | "limiter" | "saturator" | "drive" | "filter" | "modulation" | "multiband" | "deesser" | "comp" | "gate" | "transient" | "channel" | "equalizer" | "eq" | "stereo" => 3.0,
-            "synth" | "twin" | "modular" | "graintable" | "bassline" | "layers" | "operators" | "object" | "electric" | "organ" | "elastic" | "piano" | "mallets" | "world" | "choir" | "sampler" | "pads" | "prism" | "drums" => 2.0,
+            "synth" | "twin" | "modular" | "graintable" | "bassline" | "layers" | "operators" | "object" | "electric" | "organ" | "elastic" | "piano" | "mallets" | "world" | "choir" | "sampler" | "pads" | "prism" | "drums" | "drums_808" | "linn_drum" => 2.0,
             _ => 0.0,
         };
         let knob = match spec.kind {

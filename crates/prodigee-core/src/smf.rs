@@ -67,7 +67,7 @@ pub fn write(project: &Project) -> Vec<u8> {
     chunk(&mut out, first);
     let mut melodic = (0..16u8).filter(|c| *c != 9).cycle();
     for m in tracks {
-        let channel = if ["drums", "pads"].contains(&m.kind.as_str()) { 9 } else { melodic.next().unwrap_or(0) };
+        let channel = if m.kind == "pads" || crate::modules::kit(&m.kind).is_some() { 9 } else { melodic.next().unwrap_or(0) };
         let mut events = vec![(0, 0, meta(3, m.title().as_bytes()))];
         for c in m.clips.iter().filter(|c| !c.mute) {
             for n in flat(c) {

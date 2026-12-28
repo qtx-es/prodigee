@@ -164,3 +164,49 @@ fn instruments_are_affordable() {
         assert!(spent < 0.4, "{}: {spent}", s.kind);
     }
 }
+
+/// Every piece of a kit sounds, and those that share a voice cut each other.
+#[test]
+fn the_pieces_of_a_kit() {
+    let hit = |step: f32, pitch: u8| json!({"step": step, "pitch": pitch, "len": 1, "vel": 1.0});
+    for kind in ["drums", "drums_808", "linn_drum"] {
+        for (name, pitch) in prodigee_core::modules::kit(kind).unwrap() {
+            let [x, _] = play(kind, None, json!({}), json!([hit(0.0, *pitch)]), 8.0);
+            let top = x.iter().fold(0.0, |m: f64, x| m.max(x.abs()));
+            assert!((0.1..1.5).contains(&top), "{kind} {name}: {top}");
+        }
+    }
+    // from three tenths of a second on, with and without the second hit
+    let after = |kind: &str, notes: Value| play(kind, None, json!({}), notes, 8.0)[0][14400..20000].to_vec();
+    for kind in ["drums_808", "linn_drum"] {
+        let (alone, cut) = (level(&after(kind, json!([hit(0.0, 46)]))), level(&after(kind, json!([hit(0.0, 46), hit(1.0, 42)]))));
+        assert!(cut < alone - 15.0, "{kind}: {alone} {cut}");
+    }
+    // the low tom goes away when the high one takes its voice
+    let (alone, both) = (after("linn_drum", json!([hit(1.0, 48)])), after("linn_drum", json!([hit(0.0, 41), hit(1.0, 48)])));
+    let rest: Vec<f64> = alone.iter().zip(&both).map(|(a, b)| a - b).collect();
+    assert!(level(&rest) < level(&alone) - 60.0, "{} {}", level(&rest), level(&alone));
+}
+
+/// Where the notes of a drum machine are.
+#[test]
+fn kits_are_in_tune() {
+    let freq = |kind: &str, params: Value, pitch: u8, from: usize, long: usize| {
+        let [x, _] = play(kind, None, params, json!([{"step": 0, "pitch": pitch, "len": 1, "vel": 1.0}]), 8.0);
+        let x = &x[from..from + long];
+        // how often it goes up through zero
+        let ups: Vec<f64> = x.windows(2).enumerate().filter(|(_, w)| w[0] < 0.0 && w[1] >= 0.0).map(|(i, w)| i as f64 - w[0] / (w[1] - w[0])).collect();
+        (ups.len() - 1) as f64 * SR / (ups[ups.len() - 1] - ups[0])
+    };
+    for (kind, params, pitch, from, long, right) in [
+        ("drums_808", json!({"kick_decay": 1}), 36, 24000, 20000, 49.5),
+        ("drums_808", json!({"kick_decay": 1, "kick_tune": 12}), 36, 24000, 20000, 99.0),
+        ("drums_808", json!({}), 64, 7200, 6000, 190.5),
+        ("drums_808", json!({}), 75, 100, 1000, 2500.0),
+        ("linn_drum", json!({"high_tune": 0}), 48, 6000, 4000, 112.0),
+        ("linn_drum", json!({"high_tune": -12}), 48, 12000, 8000, 56.0),
+    ] {
+        let f = freq(kind, params, pitch, from, long);
+        assert!((f / right - 1.0).abs() < 0.03, "{kind} {pitch}: {f} and not {right}");
+    }
+}

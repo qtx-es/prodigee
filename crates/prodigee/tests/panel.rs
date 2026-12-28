@@ -1076,6 +1076,30 @@ fn every_module_has_a_face() {
     }
 }
 
+/// The notes of a drum machine have the names of its pieces.
+#[test]
+fn a_kit_has_a_row_for_each_piece() {
+    for kind in ["drums_808", "linn_drum"] {
+        let mut p = Project::default();
+        p.apply(&p.ops_to_add(kind)).unwrap();
+        let id = p.modules.iter().find(|m| m.kind == kind).unwrap().id.clone();
+        let notes = prodigee_core::modules::kit(kind).unwrap().iter().enumerate().map(|(i, k)| prodigee_core::project::Note { step: i as f32, pitch: k.1, len: 1.0, vel: 0.8 }).collect();
+        p.apply(&[Op::Clip { id: id.clone(), clip: 1, start: Some(0.0), len: Some(16.0), cycle: None, notes: Some(notes), audio: None }]).unwrap();
+        let mut h = open(p, MockHttpClient::new());
+        let at = rect(&h, &format!("{id} clip 1")).left_center() + vec2(10.0, 0.0);
+        double_click(&mut h, at);
+        shot(&mut h, kind);
+        for (name, _) in prodigee_core::modules::kit(kind).unwrap() {
+            rect(&h, &format!("{id} key {name}"));
+        }
+        // a click takes away the first hit of the lowest row
+        let grid = rect(&h, &format!("{id} notes"));
+        click(&mut h, Pos2::new(grid.left() + 4.0, grid.bottom() - 4.0));
+        let Content::Notes(left) = clip(&h, &id, 1).content else { panic!("they are notes") };
+        assert!(left.len() == 15 && left.iter().all(|n| n.pitch != 36), "{kind}: {left:?}");
+    }
+}
+
 /// Several clips at once, the tools, the fades, and the menus of the ruler.
 #[test]
 fn the_song_is_arranged() {

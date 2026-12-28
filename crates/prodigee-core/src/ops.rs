@@ -514,7 +514,9 @@ impl Project {
         let Some(spec) = catalog::spec(kind) else { return Vec::new() };
         let free = |id: &String| self.module(id).is_none() && self.module(&format!("{id}_ch")).is_none();
         let stem = if spec.plugin.is_some() { slug(spec.title) } else { kind.to_string() };
-        let id = (1..).map(|n| format!("{stem}{n}")).find(free).expect("numbers do not end");
+        // a name that ends in a number keeps it apart: drums_808_1
+        let gap = if stem.ends_with(|c: char| c.is_ascii_digit()) { "_" } else { "" };
+        let id = (1..).map(|n| format!("{stem}{gap}{n}")).find(free).expect("numbers do not end");
         let add = |kind: &str, id: &str| Op::Add { kind: kind.into(), id: id.into(), params: BTreeMap::new() };
         let mut ops = vec![add(kind, &id)];
         if spec.track != Track::None && spec.outputs.iter().any(|p| p.key == "out") {
