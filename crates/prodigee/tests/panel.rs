@@ -1951,6 +1951,39 @@ fn cuts_that_almost_touch_are_dragged() {
     assert!(cuts.len() == 4 && cuts.is_sorted(), "{cuts:?}");
 }
 
+#[test]
+fn the_engine_is_reset_in_its_place() {
+    let mut h = open(demo::project(), MockHttpClient::new());
+    let song = h.state().project().clone();
+    let play = |h: &mut Harness<App>| {
+        click_label(h, "Play");
+        let from = Instant::now();
+        while h.state().step() < 2.0 {
+            assert!(from.elapsed() < Duration::from_secs(20), "it does not play");
+            std::thread::sleep(Duration::from_millis(5));
+            h.step();
+        }
+    };
+    play(&mut h);
+    shot(&mut h, "reset");
+    click_label(&mut h, "Reset");
+    h.run_steps(2);
+    let at = h.state().step();
+    assert!(!h.state().playing() && at >= 2.0, "{at}");
+    assert!(*h.state().project() == song);
+    // the new one works, and the key does the same
+    click_label(&mut h, "Play");
+    let from = Instant::now();
+    while h.state().step() < at + 1.0 {
+        assert!(from.elapsed() < Duration::from_secs(20), "the new one does not play");
+        std::thread::sleep(Duration::from_millis(5));
+        h.step();
+    }
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::R);
+    h.run_steps(2);
+    assert!(!h.state().playing() && h.state().step() > at);
+}
+
 /// Another program, by its standard input and output, in the window that is open.
 #[cfg(unix)]
 #[test]

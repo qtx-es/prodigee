@@ -50,6 +50,10 @@ Press Record (Ctrl/Cmd Enter) with no audio track armed and play: with the mouse
 
 The time of each note is that of the engine, moved back by the delay of the sound card and of the effects. **Record**, in the keyboard, leaves the notes as they were played or moves them to a grid; a clip can also be quantized later, with a right click.
 
+### If the sound gets stuck
+
+**Reset** (Ctrl/Cmd Shift R), next to the load, stops the sound engine and starts it again, with the sound card. Nothing is left sounding, the song stays where it was, stopped and unchanged, and what was being recorded is kept.
+
 ### Recording audio
 
 Add an Audio Track, turn on its **R** and press Record (Ctrl/Cmd Enter). There is a bar of click before it starts, if Count-in is on, and C keeps the click while it plays. **in** lets you hear the input through the desk: with headphones, or it will howl. Several tracks can record at once, each with the side of the input that it chooses.

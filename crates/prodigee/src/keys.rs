@@ -15,6 +15,7 @@ pub enum Do {
     Write,
     Loop,
     Click,
+    Reset,
     Undo,
     Redo,
     Save,
@@ -52,13 +53,14 @@ const fn command(what: Do, id: &'static str, title: &'static str, group: &'stati
 }
 
 /// In the order of `Do`.
-static ALL: [Command; 23] = [
+static ALL: [Command; 24] = [
     command(Do::Play, "play", "Play and stop", "Song", &[(NO, Key::Space)]),
     command(Do::Start, "start", "To the start", "Song", &[(NO, Key::Home)]),
     command(Do::Record, "record", "Record", "Song", &[(CTRL, Key::Enter)]),
     command(Do::Write, "write", "Write what the knobs do", "Song", &[(NO, Key::W)]),
     command(Do::Loop, "loop", "Loop", "Song", &[(NO, Key::L)]),
     command(Do::Click, "click", "Click", "Song", &[(NO, Key::C)]),
+    command(Do::Reset, "reset", "Reset the sound engine", "Song", &[(BOTH, Key::R)]),
     command(Do::Undo, "undo", "Undo", "Song", &[(CTRL, Key::Z)]),
     command(Do::Redo, "redo", "Redo", "Song", &[(BOTH, Key::Z), (CTRL, Key::Y)]),
     command(Do::Save, "save", "Save", "Song", &[(CTRL, Key::S)]),

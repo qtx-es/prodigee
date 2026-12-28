@@ -304,6 +304,11 @@ impl App {
         self.audio.controller.playing()
     }
 
+    /// Where the song is.
+    pub fn step(&self) -> f32 {
+        self.audio.controller.step()
+    }
+
     pub fn project(&self) -> &Project {
         self.document.project()
     }
@@ -947,6 +952,41 @@ impl App {
         }
     }
 
+    /// The sound engine stops, and another one starts where the song was: nothing
+    /// is left sounding. `again`: if it was playing, it goes on.
+    fn restart(&mut self, again: bool) {
+        let (playing, step, click) = (self.audio.controller.playing(), self.audio.controller.step(), self.audio.controller.click);
+        // what was being recorded is not lost with the device
+        if self.audio.controller.recording() {
+            self.audio.controller.punch_out();
+        }
+        self.piano.silence(&mut self.audio.controller);
+        let cut = self.audio.controller.cut();
+        self.write_played();
+        let choice = self.audio.choice.clone();
+        let level = self.audio.controller.click_level;
+        self.audio.end();
+        self.audio = audio::start(self.document.project(), self.document.takes(), &choice);
+        self.midi.attach(&mut self.audio.controller);
+        self.audio.controller.seek(step);
+        self.audio.controller.set_click(click);
+        self.audio.controller.set_click_level(level);
+        if again && playing && cut.is_none() {
+            self.audio.controller.play();
+        }
+        self.notice = self.audio.problem.clone();
+        if let Some(recorded) = cut {
+            self.keep(&recorded, self.armed());
+        }
+    }
+
+    fn reset(&mut self) {
+        self.restart(false);
+        if self.notice.is_none() {
+            self.notice = Some("The sound engine started again".into());
+        }
+    }
+
     fn toggle_play(&mut self) {
         if self.audio.controller.following() && !self.audio.controller.playing() {
             self.notice = Some("The song follows a clock: it starts when the other machine does (Audio menu)".into());
@@ -1089,6 +1129,9 @@ impl App {
         }
         if hit(Do::Write) {
             self.hand.write = !self.hand.write;
+        }
+        if hit(Do::Reset) {
+            self.reset();
         }
         if hit(Do::Click) {
             let on = self.audio.controller.click;
@@ -1564,6 +1607,9 @@ impl App {
                     ui.label(format!("{id}: {}", load(*cost)));
                 }
             });
+            if ui.button("Reset").on_hover_text(say("Stops the sound engine and starts it again, with its card: if something is left sounding or there is no sound. The song does not change", Do::Reset)).clicked() {
+                self.reset();
+            }
             let name = self.path.as_ref().and_then(|p| p.file_stem()).map_or("untitled".into(), |n| n.to_string_lossy());
             ui.label(RichText::new(format!("{name}{}", if self.document.dirty { " •" } else { "" })).color(DIM));
         });
@@ -1614,29 +1660,7 @@ impl eframe::App for App {
             }
         }
         if self.audio.lost.swap(false, Relaxed) {
-            let (playing, step, click) = (self.audio.controller.playing(), self.audio.controller.step(), self.audio.controller.click);
-            // what was being recorded is not lost with the device
-            if self.audio.controller.recording() {
-                self.audio.controller.punch_out();
-            }
-            self.piano.silence(&mut self.audio.controller);
-            let cut = self.audio.controller.cut();
-            self.write_played();
-            let choice = self.audio.choice.clone();
-            let level = self.audio.controller.click_level;
-            self.audio.end();
-            self.audio = audio::start(self.document.project(), self.document.takes(), &choice);
-            self.midi.attach(&mut self.audio.controller);
-            self.audio.controller.seek(step);
-            self.audio.controller.set_click(click);
-            self.audio.controller.set_click_level(level);
-            if playing && cut.is_none() {
-                self.audio.controller.play();
-            }
-            self.notice = self.audio.problem.clone();
-            if let Some(recorded) = cut {
-                self.keep(&recorded, self.armed());
-            }
+            self.restart(true);
         }
         if self.hand.learning.is_some() && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             (self.hand.learning, self.notice) = (None, None);
