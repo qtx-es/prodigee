@@ -314,7 +314,7 @@ pub static CATALOG: &[&Spec] = &[
     &modules::prism::SPEC,
     &modules::drums::SPEC,
     &modules::drums_808::SPEC,
-    &modules::linn_drum::SPEC,
+    &modules::beat_drum::SPEC,
     &modules::audio::SPEC,
     &modules::channel::SPEC,
     &modules::mixer::SPEC,

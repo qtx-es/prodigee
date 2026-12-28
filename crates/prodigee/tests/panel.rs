@@ -1079,7 +1079,7 @@ fn every_module_has_a_face() {
 /// The notes of a drum machine have the names of its pieces.
 #[test]
 fn a_kit_has_a_row_for_each_piece() {
-    for kind in ["drums_808", "linn_drum"] {
+    for kind in ["drums_808", "beat_drum"] {
         let mut p = Project::default();
         p.apply(&p.ops_to_add(kind)).unwrap();
         let id = p.modules.iter().find(|m| m.kind == kind).unwrap().id.clone();
@@ -1098,6 +1098,25 @@ fn a_kit_has_a_row_for_each_piece() {
         let Content::Notes(left) = clip(&h, &id, 1).content else { panic!("they are notes") };
         assert!(left.len() == 15 && left.iter().all(|n| n.pitch != 36), "{kind}: {left:?}");
     }
+}
+
+/// Each recording goes to the piece that its name says, and a song from before
+/// the machine changed its name still opens.
+#[test]
+fn the_drum_machine_takes_recordings() {
+    let mut p = Project::default();
+    p.apply(&p.ops_to_add("beat_drum")).unwrap();
+    let old = serde_json::to_string(&p).unwrap().replace("\"beat_drum\"", "\"linn_drum\"");
+    assert!(old.contains("linn_drum\""));
+    let p = Project::from_json(&old).unwrap();
+    let mut h = open(p, MockHttpClient::new());
+    let takes = ["my kick", "Snare", "tom", "strange"].map(|n| (n.to_string(), wave(200.0, 0.2, 0.5)));
+    h.state_mut().load_samples("beat_drum1", takes.into(), 0);
+    h.run_steps(2);
+    let keys: Vec<u8> = h.state().project().module("beat_drum1").unwrap().zones.iter().map(|z| z.low).collect();
+    // what says nothing takes the first piece that is left
+    assert_eq!(keys, [36, 38, 41, 45, 48, 37]);
+    shot(&mut h, "beat_samples");
 }
 
 /// Several clips at once, the tools, the fades, and the menus of the ruler.

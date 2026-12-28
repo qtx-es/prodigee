@@ -22,7 +22,8 @@ fn play(kind: &str, preset: Option<&str>, params: Value, notes: Value, steps: f3
     }
     p.apply(&ops(json!([{"op": "set", "id": "x", "params": params}, {"op": "clip", "id": "x", "clip": 1, "start": 0, "len": steps, "notes": notes}]))).unwrap_or_else(|e| panic!("{kind} {preset:?}: {e}"));
     let mut takes = Takes::new();
-    if prodigee_core::catalog::spec(kind).unwrap().sampler {
+    // the drum machine has its own sounds
+    if prodigee_core::catalog::spec(kind).unwrap().sampler && kind != "beat_drum" {
         let tone: Vec<f32> = (0..96000).map(|i| (i as f32 * 261.63 / 48000.0).fract() - 0.5).collect();
         takes.insert("tone".into(), std::sync::Arc::new(Take::new(48000.0, tone.clone(), tone)));
         p.apply(&ops(json!([{"op": "sample", "id": "x", "take": "tone"}]))).unwrap();
@@ -169,7 +170,7 @@ fn instruments_are_affordable() {
 #[test]
 fn the_pieces_of_a_kit() {
     let hit = |step: f32, pitch: u8| json!({"step": step, "pitch": pitch, "len": 1, "vel": 1.0});
-    for kind in ["drums", "drums_808", "linn_drum"] {
+    for kind in ["drums", "drums_808", "beat_drum"] {
         for (name, pitch) in prodigee_core::modules::kit(kind).unwrap() {
             let [x, _] = play(kind, None, json!({}), json!([hit(0.0, *pitch)]), 8.0);
             let top = x.iter().fold(0.0, |m: f64, x| m.max(x.abs()));
@@ -178,12 +179,12 @@ fn the_pieces_of_a_kit() {
     }
     // from three tenths of a second on, with and without the second hit
     let after = |kind: &str, notes: Value| play(kind, None, json!({}), notes, 8.0)[0][14400..20000].to_vec();
-    for kind in ["drums_808", "linn_drum"] {
+    for kind in ["drums_808", "beat_drum"] {
         let (alone, cut) = (level(&after(kind, json!([hit(0.0, 46)]))), level(&after(kind, json!([hit(0.0, 46), hit(1.0, 42)]))));
         assert!(cut < alone - 15.0, "{kind}: {alone} {cut}");
     }
     // the low tom goes away when the high one takes its voice
-    let (alone, both) = (after("linn_drum", json!([hit(1.0, 48)])), after("linn_drum", json!([hit(0.0, 41), hit(1.0, 48)])));
+    let (alone, both) = (after("beat_drum", json!([hit(1.0, 48)])), after("beat_drum", json!([hit(0.0, 41), hit(1.0, 48)])));
     let rest: Vec<f64> = alone.iter().zip(&both).map(|(a, b)| a - b).collect();
     assert!(level(&rest) < level(&alone) - 60.0, "{} {}", level(&rest), level(&alone));
 }
@@ -203,10 +204,32 @@ fn kits_are_in_tune() {
         ("drums_808", json!({"kick_decay": 1, "kick_tune": 12}), 36, 24000, 20000, 99.0),
         ("drums_808", json!({}), 64, 7200, 6000, 190.5),
         ("drums_808", json!({}), 75, 100, 1000, 2500.0),
-        ("linn_drum", json!({"high_tune": 0}), 48, 6000, 4000, 112.0),
-        ("linn_drum", json!({"high_tune": -12}), 48, 12000, 8000, 56.0),
+        ("beat_drum", json!({"high_tune": 0}), 48, 6000, 4000, 112.0),
+        ("beat_drum", json!({"high_tune": -12}), 48, 12000, 8000, 56.0),
     ] {
         let f = freq(kind, params, pitch, from, long);
         assert!((f / right - 1.0).abs() < 0.03, "{kind} {pitch}: {f} and not {right}");
     }
+}
+
+/// A recording takes the place of its piece alone, and it is tuned like it.
+#[test]
+fn the_drum_machine_plays_recordings() {
+    let tone: Vec<f32> = (0..15000).map(|i| (i as f32 / 30000.0 * 500.0 * std::f32::consts::TAU).sin() * 0.5).collect();
+    let mut takes = Takes::new();
+    takes.insert("mine".into(), std::sync::Arc::new(Take::new(30000.0, tone.clone(), tone)));
+    let hear = |tune: f32, pitch: u8, with: bool| {
+        let mut p = Project::default();
+        let zones = if with { json!([{"take": "mine", "root": 38, "low": 38, "high": 38}]) } else { json!([]) };
+        p.apply(&ops(json!([{"op": "tempo", "bpm": 120}, {"op": "add", "kind": "beat_drum", "id": "x"}, {"op": "set", "id": "x", "params": {"snare_tune": tune}}, {"op": "zones", "id": "x", "zones": zones},
+            {"op": "clip", "id": "x", "clip": 1, "start": 0, "len": 16, "notes": [{"step": 0, "pitch": pitch, "len": 1, "vel": 1.0}]}]))).unwrap();
+        render(&p, &takes, SR, 0.0, 16.0, 0.0, &["x"]).tracks.remove("x").unwrap()[0].clone()
+    };
+    for (tune, right, end) in [(0.0, 500.0, 24000), (-12.0, 250.0, 48000)] {
+        let x = hear(tune, 38, true);
+        let ups = x[4800..14400].windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0).count() as f64 * 5.0;
+        assert!((ups - right).abs() < 10.0, "{ups} and not {right}");
+        assert!(level(&x[end - 2000..end - 100]) > -20.0 && level(&x[end + 1000..end + 3000]) < -80.0);
+    }
+    assert!(hear(0.0, 36, true) == hear(0.0, 36, false), "the others stay");
 }

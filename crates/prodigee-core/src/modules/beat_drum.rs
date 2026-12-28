@@ -54,9 +54,9 @@ params! {
 }
 
 pub static SPEC: Spec = Spec {
-    kind: "linn_drum",
-    title: "Linn Drum",
-    about: "The digital drum machine of the pop of the eighties: an acoustic kit in chips of 8 bits, short, dry and with grain. Pitches: bass drum 36, sidestick 37, snare 38, claps 39, toms 41, 45, 48, closed hat 42, open hat 46, crash 49, ride 51, tambourine 54, cowbell 56, high conga 62, low conga 64, cabasa 69. It has twelve voices: the three toms share one, and so do the two congas and the hats, so each cuts the one before. Tuning plays the chip slower or faster, so a low sound is also longer and rougher: a snare or toms at -5 to -9 are a classic. `touch` of the machine gives only its own steps of loudness. The length of the notes does not matter. `out` is all of it; the other outputs are some alone.",
+    kind: "beat_drum",
+    title: "Beat Drum",
+    about: "The digital drum machine of the pop of the eighties: an acoustic kit in chips of 8 bits, short, dry and with grain. Pitches: bass drum 36, sidestick 37, snare 38, claps 39, toms 41, 45, 48, closed hat 42, open hat 46, crash 49, ride 51, tambourine 54, cowbell 56, high conga 62, low conga 64, cabasa 69. It has twelve voices: the three toms share one, and so do the two congas and the hats, so each cuts the one before. Tuning plays the chip slower or faster, so a low sound is also longer and rougher: a snare or toms at -5 to -9 are a classic. `touch` of the machine gives only its own steps of loudness. It can play recordings in place of its own: `zones` with `low` and `high` at the pitch of the piece, which go through the same converter at the rate they were recorded, and are tuned, cut and filtered as the others. The length of the notes does not matter. `out` is all of it; the other outputs are some alone.",
     color: [92, 70, 52],
     params: PARAMS,
     inputs: &[notes("notes")],
@@ -65,15 +65,15 @@ pub static SPEC: Spec = Spec {
     place: Place::Rack,
     buses: 0,
     presets: &[
-        Preset { name: "From the box", group: "Linn", params: "level=0" },
-        Preset { name: "Purple", group: "Linn", params: "snare_tune=-3 stick_tune=-9 stick=-2 high_tune=-1 mid_tune=-5 low_tune=-10 clap_tune=-2 hat_decay=0.07" },
-        Preset { name: "Big radio", group: "Linn", params: "kick_tune=-1 snare=1 snare_tune=-2 clap=-4 tom=0 high_tune=2 mid_tune=-3 low_tune=-8 crash=-6" },
-        Preset { name: "Tight and high", group: "Linn", params: "kick_tune=2 snare_tune=4 hat_tune=2 hat_decay=0.05 high_tune=8 mid_tune=3 low_tune=-1 filter=0.2" },
-        Preset { name: "Slow chips", group: "Linn", params: "kick_tune=-5 snare_tune=-8 clap_tune=-7 hat_tune=-7 crash_tune=-8 ride_tune=-6 high_tune=-4 mid_tune=-8 low_tune=-12 filter=0" },
-        Preset { name: "Only its steps", group: "Linn", params: "touch=of_the_machine spread=0.7" },
+        Preset { name: "From the box", group: "Beat", params: "level=0" },
+        Preset { name: "Purple", group: "Beat", params: "snare_tune=-3 stick_tune=-9 stick=-2 high_tune=-1 mid_tune=-5 low_tune=-10 clap_tune=-2 hat_decay=0.07" },
+        Preset { name: "Big radio", group: "Beat", params: "kick_tune=-1 snare=1 snare_tune=-2 clap=-4 tom=0 high_tune=2 mid_tune=-3 low_tune=-8 crash=-6" },
+        Preset { name: "Tight and high", group: "Beat", params: "kick_tune=2 snare_tune=4 hat_tune=2 hat_decay=0.05 high_tune=8 mid_tune=3 low_tune=-1 filter=0.2" },
+        Preset { name: "Slow chips", group: "Beat", params: "kick_tune=-5 snare_tune=-8 clap_tune=-7 hat_tune=-7 crash_tune=-8 ride_tune=-6 high_tune=-4 mid_tune=-8 low_tune=-12 filter=0" },
+        Preset { name: "Only its steps", group: "Beat", params: "touch=of_the_machine spread=0.7" },
     ],
-    sampler: false,
-    zones: 0,
+    sampler: true,
+    zones: 32,
     latency: |_| 0,
     plugin: None,
     build: |sr| {
@@ -396,6 +396,8 @@ struct Voice {
     t: f64,
     /// Where it is in its chip, in bytes.
     at: f64,
+    /// The recording that it plays in place of its chip.
+    zone: Option<usize>,
     /// What the converter gives, and the sample that waits for the next step.
     held: f64,
     wait: f64,
@@ -413,8 +415,7 @@ impl Voice {
     /// The converter holds each byte until the next one. That staircase is what
     /// it sounds like, and its steps are rounded only as much as is needed so
     /// that nothing folds back.
-    fn tick(&mut self, chip: &Chip, step: f64) -> f64 {
-        let levels = levels();
+    fn tick(&mut self, get: impl Fn(usize) -> f64, step: f64) -> f64 {
         let mut now = 0.0;
         let end = self.at + step;
         let mut byte = self.at.ceil();
@@ -422,7 +423,7 @@ impl Voice {
             byte = 0.0;
         }
         while byte < end {
-            let next = chip.data.get(byte as usize).map_or(0.0, |b| levels[*b as usize]);
+            let next = get(byte as usize);
             let jump = next - self.held;
             // how much of a sample ago it was
             let ago = (end - byte) / step;
@@ -450,8 +451,13 @@ impl Processor for Machine {
         let amount = p[P::filter as usize];
         let gains = keys.map(|key| db(p[key as usize] + p[P::level as usize]));
         // how many bytes each sample advances
-        let speed = |tune: usize| (p[tune] / 12.0).exp2() / self.sr;
-        let mut steps: [f64; VOICES] = std::array::from_fn(|n| chips[n].clock * speed(self.voices[n].tune));
+        let sr = self.sr;
+        let speed = |n: usize, voice: &Voice| {
+            let clock = voice.zone.and_then(|z| cx.zones.get(z)).map_or(chips[n].clock, |(_, take)| take.sr as f64);
+            clock * (p[voice.tune] / 12.0).exp2() / sr
+        };
+        let mut steps: [f64; VOICES] = std::array::from_fn(|n| speed(n, &self.voices[n]));
+        let levels = levels();
         for i in 0..BLOCK {
             while let Some(e) = next.next_if(|e| e.at <= i) {
                 let Some((v, tune, closed)) = button(e.pitch) else { continue };
@@ -460,10 +466,11 @@ impl Processor for Machine {
                     (true, V::Snare) => [0.45, 0.7, 1.0][((e.vel * 3.0) as usize).min(2)],
                     (true, _) => if e.vel < 0.6 { 0.6 } else { 1.0 },
                 };
+                let zone = cx.zones.iter().position(|(z, _)| (z.low..=z.high).contains(&e.pitch) && (z.soft as f64..=z.hard as f64).contains(&e.vel));
                 let voice = &mut self.voices[v as usize];
                 // the converter jumps from where it was
-                *voice = Voice { on: true, tune: tune as usize, closed, vel: vel * vel.sqrt(), held: voice.held, wait: voice.wait, poles: voice.poles, pole: voice.pole, ..Default::default() };
-                steps[v as usize] = chips[v as usize].clock * speed(tune as usize);
+                *voice = Voice { on: true, tune: tune as usize, closed, zone, vel: vel * vel.sqrt(), held: voice.held, wait: voice.wait, poles: voice.poles, pole: voice.pole, ..Default::default() };
+                steps[v as usize] = speed(v as usize, voice);
             }
             for (n, voice) in self.voices.iter_mut().enumerate() {
                 if !voice.on {
@@ -471,7 +478,16 @@ impl Processor for Machine {
                 }
                 let chip = &chips[n];
                 let step = steps[n];
-                let mut x = voice.tick(chip, step);
+                let (mut x, long) = match voice.zone.map(|z| cx.zones.get(z)) {
+                    None => (voice.tick(|i| chip.data.get(i).map_or(0.0, |b| levels[*b as usize]), step), chip.data.len()),
+                    Some(Some((zone, take))) => {
+                        let gain = db(zone.gain as f64) * 0.5;
+                        let get = |i: usize| take.left.get(i).zip(take.right.get(i)).map_or(0.0, |(l, r)| levels[encode((*l as f64 + *r as f64) * gain) as usize]);
+                        (voice.tick(get, step), take.left.len())
+                    }
+                    // it was taken away while it sounded
+                    Some(None) => (voice.tick(|_| 0.0, step), 0),
+                };
                 // those with a skin have a filter that lets the blow through and
                 // then closes over the noise of the bits
                 if i % 16 == 0 || voice.t == 0.0 {
@@ -493,7 +509,7 @@ impl Processor for Machine {
                     x *= (-voice.t / (p[P::hat_decay as usize] / 4.0)).exp();
                 }
                 voice.t += 1.0 / self.sr;
-                if voice.at > chip.data.len() as f64 + 8.0 * step + 1.0 && x.abs() < 1e-5 || voice.closed && voice.t > p[P::hat_decay as usize] * 2.5 {
+                if voice.at > long as f64 + 8.0 * step + 1.0 && x.abs() < 1e-5 || voice.closed && voice.t > p[P::hat_decay as usize] * 2.5 {
                     *voice = Voice::default();
                 }
                 let x = x * gains[n] * voice.vel;
@@ -519,6 +535,43 @@ fn tom(tune: usize) -> usize {
     [P::low_tune, P::mid_tune, P::high_tune].iter().position(|k| *k as usize == tune).map_or(if tune == P::conga_high as usize { 2 } else if tune == P::conga_low as usize { 3 } else { 0 }, |i| i + 1)
 }
 
+/// The pieces that a recording is for, by the name of its file. A tom or a
+/// conga alone is for all of them, as in the machine.
+pub fn pieces(name: &str) -> &'static [u8] {
+    let name = name.to_lowercase();
+    let words: Vec<&str> = name.split(|c: char| !c.is_alphabetic()).filter(|w| !w.is_empty()).collect();
+    let is = |all: &[&str]| words.iter().any(|w| all.contains(w));
+    let has = |all: &[&str]| all.iter().any(|a| name.contains(a));
+    let (low, mid, high) = (is(&["low", "lo", "l", "floor"]), is(&["mid", "middle", "m", "med"]), is(&["high", "hi", "h"]));
+    if has(&["stick", "rim"]) || is(&["rs", "ss"]) {
+        &[37]
+    } else if has(&["snare"]) || is(&["sd", "sn"]) {
+        &[38]
+    } else if has(&["clap"]) || is(&["cp"]) {
+        &[39]
+    } else if has(&["conga"]) || is(&["lc", "hc"]) {
+        if low || has(&["loconga", "lowconga"]) || is(&["lc"]) { &[64] } else if high || has(&["hiconga", "highconga"]) || is(&["hc"]) { &[62] } else { &[64, 62] }
+    } else if words.iter().any(|w| w.starts_with("tom")) || is(&["lowtom", "lotom", "midtom", "hightom", "hitom", "lt", "mt", "ht"]) {
+        if low || is(&["lowtom", "lotom", "lt"]) { &[41] } else if mid || is(&["midtom", "mt"]) { &[45] } else if high || is(&["hightom", "hitom", "ht"]) { &[48] } else { &[41, 45, 48] }
+    } else if has(&["hat", "hh"]) || is(&["ch", "oh"]) {
+        if has(&["open", "hho", "ohh"]) || is(&["oh", "o"]) { &[46] } else if has(&["clos", "hhc", "chh"]) || is(&["ch", "c"]) { &[42] } else { &[42, 46] }
+    } else if has(&["ride"]) || is(&["rd"]) {
+        &[51]
+    } else if has(&["crash", "cymbal"]) || is(&["cr", "cy"]) {
+        &[49]
+    } else if has(&["bell"]) || is(&["cb"]) {
+        &[56]
+    } else if has(&["tamb"]) {
+        &[54]
+    } else if has(&["cabasa", "shaker"]) {
+        &[69]
+    } else if has(&["kick", "bass"]) || is(&["bd"]) {
+        &[36]
+    } else {
+        &[]
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -531,6 +584,16 @@ mod tests {
             let top = x.iter().fold(0.0, |m: f64, x| m.max(x.abs()));
             let mean = x.iter().sum::<f64>() / x.len() as f64;
             assert!(chip.data.len().is_power_of_two() && top > 0.9 && x[x.len() - 1].abs() < 0.01 && mean.abs() < 0.03, "{v}: {} {top} {mean}", x.len());
+        }
+    }
+
+    #[test]
+    fn the_name_of_a_file_tells_the_piece() {
+        for (name, right) in [
+            ("BD_01", &[36][..]), ("Bass Drum", &[36]), ("snare 2", &[38]), ("Sidestick", &[37]), ("Hi Tom", &[48]), ("tom-low", &[41]), ("tom", &[41, 45, 48]), ("HiHat Open", &[46]), ("hat closed", &[42]), ("hihat", &[42, 46]),
+            ("conga hi", &[62]), ("Conga", &[64, 62]), ("cowbell", &[56]), ("cabasa", &[69]), ("claps", &[39]), ("tambourine", &[54]), ("custom", &[]),
+        ] {
+            assert_eq!(pieces(name), right, "{name}");
         }
     }
 

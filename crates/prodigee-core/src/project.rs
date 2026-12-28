@@ -795,6 +795,10 @@ impl Project {
         clean_loop(&project.looping)?;
         (project.tempos, project.meters, project.markers) = (clean_tempos(&project.tempos)?, clean_meters(&project.meters)?, clean_markers(&project.markers)?);
         for (i, module) in project.modules.iter_mut().enumerate() {
+            // the name that it had at first
+            if module.kind == "linn_drum" {
+                module.kind = "beat_drum".into();
+            }
             catalog::spec(&module.kind)
                 .or_else(|| module.plugin.as_ref().filter(|_| module.kind.contains(':')).map(|card| catalog::missing(module, card)))
                 .ok_or_else(|| format!("module {i} is of an unknown kind: `{}`", module.kind))?;

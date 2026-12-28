@@ -2,6 +2,7 @@
 //! shape of the chosen one with its handles, loops with their cuts, and pads.
 
 use super::*;
+use prodigee_core::modules::beat_drum;
 use prodigee_core::modules::pads::{EACH, FIRST, PADS};
 use prodigee_core::project::{Looping, Zone};
 use prodigee_core::take::Take;
@@ -43,6 +44,18 @@ pub fn ops_to_add(module: &Module, takes: &Takes, names: &[String], part: usize)
                 zones.retain(|z| !(z.low == key && z.high == key));
                 zones.push(Zone { take, root: key as f32, low: key, high: key, ..Zone::default() });
                 ops.push(Op::set(id, &format!("p{}_sound", part + i + 1), 0.0));
+            }
+        }
+        // each one to the piece that its name says, or to the first that has none
+        "beat_drum" => {
+            for (take, _) in new {
+                let mut keys = beat_drum::pieces(&take).to_vec();
+                if keys.is_empty() {
+                    let free = beat_drum::PADS.iter().find(|p| !zones.iter().any(|z| (z.low..=z.high).contains(&p.1)));
+                    keys.extend(free.map(|p| p.1));
+                }
+                zones.retain(|z| !(z.low == z.high && keys.contains(&z.low)));
+                zones.extend(keys.into_iter().map(|key| Zone { take: take.clone(), root: key as f32, low: key, high: key, ..Zone::default() }));
             }
         }
         "slicer" | "elastic" => {

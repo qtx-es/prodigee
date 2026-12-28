@@ -20,7 +20,7 @@ pub mod layers;
 pub mod lfo;
 pub mod knobs;
 pub mod limiter;
-pub mod linn_drum;
+pub mod beat_drum;
 pub mod midi_out;
 pub mod mixer;
 pub mod modular;
@@ -63,7 +63,7 @@ pub fn kit(kind: &str) -> Option<&'static [(&'static str, u8)]> {
     match kind {
         "drums" => Some(&drums::PADS),
         "drums_808" => Some(&drums_808::PADS),
-        "linn_drum" => Some(&linn_drum::PADS),
+        "beat_drum" => Some(&beat_drum::PADS),
         _ => None,
     }
 }

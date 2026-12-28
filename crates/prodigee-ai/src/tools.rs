@@ -134,7 +134,7 @@ fn schema() -> Value {
                         "accent": {"type": "number", "description": "0 to 1: louder on the beats"}
                     }, "additionalProperties": false}
                 })),
-                op("zones", &["id", "zones"], json!({"id": id, "zones": {"type": "array", "description": "All the samples of a sampler, slicer or pads, with takes that are in the project", "items": {"type": "object", "properties": {
+                op("zones", &["id", "zones"], json!({"id": id, "zones": {"type": "array", "description": "All the samples of a sampler, slicer, pads or beat_drum, with takes that are in the project", "items": {"type": "object", "properties": {
                     "take": {"type": "string"}, "root": {"type": "number", "description": "Key at which it sounds as it is"},
                     "low": {"type": "integer"}, "high": {"type": "integer"}, "soft": {"type": "number"}, "hard": {"type": "number"},
                     "gain": {"type": "number", "description": "dB"}, "pan": {"type": "number"}, "start": {"type": "number", "description": "0 to 1"}, "end": {"type": "number"},
