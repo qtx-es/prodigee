@@ -21,6 +21,7 @@ use prodigee_core::ops::{Op, Value};
 use prodigee_core::live::{Recorded, Source};
 use prodigee_core::melody::{Melody, Shape};
 use prodigee_core::project::{OUT, Project, Sound};
+use prodigee_core::library;
 use prodigee_core::take::{Take, Takes};
 use prodigee_core::tone::ops_to_match;
 use prodigee_core::{analysis, catalog, file, sounds};
@@ -117,6 +118,8 @@ pub struct App {
     count: u8,
     /// The new sound of a clip: whose, and how much longer it is.
     rework: Option<Receiver<Reworked>>,
+    /// A sound of the library that is being read, and where it goes.
+    reading: Option<(Option<String>, &'static str, Receiver<Vec<(String, Arc<Take>)>>)>,
     /// The same with its notes in other places.
     shaping: Option<Receiver<Shaped>>,
     /// What is written in the list of plugins.
@@ -270,6 +273,7 @@ impl App {
             count: 1,
             outputs: Vec::new(),
             rework: None,
+            reading: None,
             shaping: None,
             wanted_plugin: String::new(),
             new_plugin: None,
@@ -335,7 +339,8 @@ impl App {
         self.document = Document::new(disarmed(project), takes);
         self.sequencer = Sequencer::default();
         self.path = path;
-        self.notice = None;
+        let lacks = library::lacks(self.document.project(), self.document.takes());
+        self.notice = (lacks > 0).then(|| format!("{lacks} recordings of this song are of the library of instruments, which is not in this computer: they are silent"));
     }
 
     /// To choose a file. In the tests there is nobody to answer.
@@ -669,7 +674,9 @@ impl App {
         let (part, takes) = file::load(data)?;
         // the blocks of another song come written in its tracks
         let mut part = part.heard().into_owned();
-        let new: HashMap<String, String> = takes.iter().map(|(name, take)| (name.clone(), self.document.add_take(Take::new(take.sr, take.left.clone(), take.right.clone())))).collect();
+        // those of the library are the same ones here
+        let own = takes.iter().filter(|(name, _)| !name.starts_with(library::MARK));
+        let new: HashMap<String, String> = own.map(|(name, take)| (name.clone(), self.document.add_take(Take::new(take.sr, take.left.to_vec(), take.right.to_vec())))).collect();
         let change = |name: &mut String| {
             if let Some(new) = new.get(name) {
                 name.clone_from(new);
@@ -768,6 +775,39 @@ impl App {
         let sound = Sound { take: self.document.add_take(take), offset: 0.0, versions: Vec::new(), shape: None, ..old };
         self.edit(&format!("Sound of a clip of {id}"), &[Op::Clip { id: id.clone(), clip: n, start: None, len: Some(clip.len * times), cycle: clip.cycle.map(|c| c * times), notes: None, audio: Some(sound) }]);
         self.notice = None;
+    }
+
+    /// A sound of the library, read in another thread, in a module or in a new one.
+    pub fn library(&mut self, ctx: &Context, id: Option<String>, sound: &'static str) {
+        let Ok(known) = library::sound(sound) else { return };
+        let (sender, receiver) = channel();
+        let ctx = ctx.clone();
+        let ops = match &id {
+            Some(id) => vec![Op::Library { id: id.clone(), sound: sound.into() }],
+            None => library::ops_to_add(self.project(), known),
+        };
+        let names = library::ahead(self.project(), &ops);
+        std::thread::spawn(move || {
+            let _ = sender.send(library::load(&names));
+            ctx.request_repaint();
+        });
+        self.notice = Some(format!("Reading {}…", known.title));
+        self.reading = Some((id, sound, receiver));
+    }
+
+    fn keep_library(&mut self, id: Option<String>, sound: &'static str, takes: Vec<(String, Arc<Take>)>) {
+        let Ok(known) = library::sound(sound) else { return };
+        self.notice = takes.is_empty().then(|| format!("The recordings of {} are not in the library", known.title));
+        self.document.lend(takes);
+        let mut ops = match &id {
+            Some(id) => vec![Op::Library { id: id.clone(), sound: sound.into() }],
+            // the place can be taken since then
+            None => library::ops_to_add(self.project(), known),
+        };
+        if id.is_none() {
+            ops.push(Op::Move { id: OUT.into(), index: usize::MAX });
+        }
+        self.edit(&id.map_or_else(|| format!("Add {}", known.title), |id| format!("{} in {id}", known.title)), &ops);
     }
 
     fn sample(&mut self, id: &str, paths: Vec<PathBuf>, part: usize) {
@@ -1488,6 +1528,12 @@ impl App {
             containers::menu::MenuButton::new("Add").config(stay).ui(ui, |ui| {
                 let effect = |s: &&Spec| s.track == Track::None && s.inputs.iter().any(|p| p.key == "in") && s.outputs.iter().any(|p| p.key == "out");
                 let button = |ui: &mut Ui, spec: &Spec| ui.button(spec.title).on_hover_text(spec.about).clicked();
+                ui.menu_button("Recorded instruments", |ui| {
+                    if let Some(sound) = crate::rack::library_menu(ui, None, |_| true) {
+                        self.library(ui.ctx(), None, sound);
+                        ui.close();
+                    }
+                }).response.on_hover_text("Pianos, guitars, basses, drums and all of an orchestra, recorded from the real ones");
                 ui.menu_button("Plugins", |ui| self.plugins_menu(ui)).response.on_hover_text("Those of this computer: CLAP, VST3, VST2, LV2 and LADSPA");
                 ui.separator();
                 for spec in CATALOG.iter().copied().filter(|s| s.kind != "output" && !effect(s) && !s.player()) {
@@ -1638,6 +1684,11 @@ impl eframe::App for App {
             self.notice = Some(result.unwrap_or_else(|e| format!("Not exported: {e}")));
             self.export = None;
         }
+        if let Some(Ok(takes)) = self.reading.as_ref().map(|r| r.2.try_recv())
+            && let Some((id, sound, _)) = self.reading.take()
+        {
+            self.keep_library(id, sound, takes);
+        }
         if let Some(Ok(done)) = self.rework.as_ref().map(|r| r.try_recv()) {
             self.rework = None;
             self.go_back_to(done.view);
@@ -1781,6 +1832,7 @@ impl eframe::App for App {
                         self.notice = Some(e);
                     }
                 }
+                Action::Library(id, sound) => self.library(ui.ctx(), id, sound),
                 Action::Sample(id, paths, part) => self.sample(&id, paths, part),
                 Action::Import(paths, track, step) => self.bring_in(paths, track.as_deref(), Some(step)),
                 Action::Listen(id, part) => self.audio.controller.listen(&id, part),

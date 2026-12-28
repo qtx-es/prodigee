@@ -9,7 +9,7 @@ prodigee drums.wav voice.flac tune.mid
                                       starts a song with them, each in its track
 prodigee --render song.prodigee out.wav [bars]
                                       writes the song in a WAV or a FLAC, without a window or a sound card
-prodigee --demo name                 opens one of the demo songs: neon or lanterns
+prodigee --demo name                 opens one of the demo songs: neon, lanterns or table
 prodigee --render-demo out.wav [bars] [name]
 prodigee --mcp                       lets other programs work in the window that is open, by the Model Context Protocol
 prodigee --mcp song.prodigee         the same with a song, without a window

@@ -183,6 +183,11 @@ impl Exporter {
                 called(ui.add(DragValue::new(&mut self.how.tail).range(0.0..=30.0).speed(0.05).fixed_decimals(1).suffix(" s")), "Seconds after the end").on_hover_text("Seconds more after the end. Without them a loop goes around without a gap");
                 ui.end_row();
             });
+            // some of the recorded instruments are free, but ask for it
+            let credits = prodigee_core::library::credits(project);
+            if self.open && !credits.is_empty() {
+                ui.add(Label::new(RichText::new(format!("If you publish it, say: with samples of {}", credits.join(" and "))).color(DIM).size(11.0)).wrap());
+            }
             let part = project.looping;
             let empty = project.end() <= 0.0;
             if ui.add_enabled(!busy && !empty, Button::new(if busy { "Exporting…" } else if self.stems { "Choose the folder…" } else { "Choose the file…" })).clicked() {

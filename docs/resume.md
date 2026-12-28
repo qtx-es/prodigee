@@ -12,6 +12,7 @@ All that was asked for is done, tested and in `main`. There is nothing half made
 
 | What | Where |
 |---|---|
+| A library of 76 recorded instruments, the operation that puts them in a module, a better reader of samples, and a demo song with all of them | `library/`, `library.rs`, `tools/library/`, `songs/table.rs` |
 | Two drum machines modelled on real ones, an analog one made of circuits and a digital one made of 8-bit chips. The digital one also plays the recordings that are dropped on it | `modules/drums_*.rs`, `modules/beat_drum.rs` |
 | **Reset** (Ctrl+Shift+R): the sound engine stops and starts again where the song was | `App::restart`, `App::reset` in `app.rs` |
 | Other programs work with a song by the Model Context Protocol, in the open window or without one | `mcp.rs`, `outside.rs` |
@@ -23,7 +24,10 @@ All that was asked for is done, tested and in `main`. There is nothing half made
 - **Only `Op`s change a project**, in lists that are applied whole or not at all. Nothing else may write in it: undo, checks and files depend on that.
 - **The audio thread does not allocate or wait.** What is slow to make is made when the module is built.
 - **Everything inside is 64 bits.**
-- **No recordings of others in the repository.** The drums of the digital machine are calculated and kept in chips of 8 bits. Whoever has recordings loads them: `pieces()` in `beat_drum.rs` finds the piece by the name of the file, and what says nothing takes the first free one. They are kept with the song and not with the program.
+- **Only recordings with a free license in the repository**, which are those of `library/`: public domain, or those that only ask to be named. Songs keep their names (`library/…`) and not their sound; `Document`, `file::load` and the demo songs fill them in with `library::fill`.
+- **The library is made, not edited.** What is in it comes from `tools/library/sources.py` (which files, how they are played) and `build.py` (trim, exact pitch, levels, loops). To change or add a sound, change those and run it again with the names of the sounds: the rest stays. It needs a folder for the downloads, some 3 GB.
+- **Samples that are hardly played higher than they are have no copies** at half of the rate (`copies` in `engine.rs`), and mono ones are kept once: otherwise a large song with the library takes twice the memory.
+- **No recordings of commercial machines.** The drums of the digital machine are calculated and kept in chips of 8 bits. Whoever has recordings loads them: `pieces()` in `beat_drum.rs` finds the piece by the name of the file, and what says nothing takes the first free one. They are kept with the song and not with the program.
 - **No brands or their artwork in the interface**: things are named by what they do.
 - **Names that change keep opening old songs**: `Project::from_json` changes the first name of the digital drum machine. Any other `kind` that is renamed needs the same.
 - **A kit says its pieces once**, in the `PADS` of its module. `modules::kit(kind)` gives them to the note editor, to the MIDI files (channel of drums) and to the tests: a new kit goes there.
@@ -40,7 +44,7 @@ Build first, and then run the two halves at once; each one takes about a minute:
 
     cargo build --workspace --tests
     python3 tools/suites.py core memory rack arrange surround newer blocks sounds
-    python3 tools/suites.py dsp notes samplers instruments effects more_effects melody
+    python3 tools/suites.py library dsp notes samplers instruments effects more_effects melody
 
 Then, also at once:
 
@@ -67,7 +71,7 @@ Good to know:
 
 Nothing of this is urgent.
 
-1. **Listen.** The sounds were checked by measuring them, not by ear. The drum machines are the ones that most need an opinion, and the digital one was only tried with test tones as recordings.
+1. **Listen.** The sounds were checked by measuring them, not by ear. The drum machines are the ones that most need an opinion, and the digital one was only tried with test tones as recordings. In the library, the joints of the loops of strings and the balance of the demo song are what an ear should judge.
 2. **Try with real machines**: sound cards with more than two outputs, MIDI keyboards and clocks, and the immersive file in a renderer made by others.
 3. **Other programs in the open window** work only where there are Unix sockets; elsewhere, only the way without a window.
 4. **Plugins** in other operating systems, and in Wayland by itself for the formats that draw with X11.

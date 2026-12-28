@@ -1,7 +1,7 @@
 //! The bridge between the panel and the audio thread, without locks.
 
 use crate::crew::Crew;
-use crate::engine::{BLOCK, Engine, Heard, Garbage, Hit, Message, Meter, OVER, Plan, SAID, Sent, Sink, TURN};
+use crate::engine::{BLOCK, Engine, Heard, Garbage, Hit, Message, Meter, OVER, Plan, SAID, Sent, Sink, TURN, copies};
 use crate::follow::{Follow, Pulse};
 use crate::perform::{Performer, Played};
 use crate::modules::audio::choose;
@@ -327,6 +327,12 @@ impl Controller {
                     if new.get(p) != old.get(p) {
                         changes.push(Message::Param { node: self.places[&new.id], param, value: new.get(p) as f64 });
                     }
+                }
+            }
+            // played higher than before, its samples can need more copies
+            for (new, _) in project.modules.iter().zip(&self.sent.modules).filter(|(a, b)| !a.zones.is_empty() && a.params != b.params) {
+                for (zone, take) in new.zones.iter().filter_map(|z| Some((z, takes.get(&z.take)?))) {
+                    take.prepare_up_to(copies(project, new, zone, take, self.sr as f64));
                 }
             }
             if self.messages.slots() < changes.len() {

@@ -3,7 +3,7 @@
 A rack of synthesizers, drums and effects in the spirit of Reason, with one sequencer for the whole song, a classic mixing desk, audio recording, surround up to 7.1.4 and the plugins of Linux. Claude sits at it: you ask for a sound, an arrangement or a better mix, and it moves the same knobs and plugs the same cables as you. Native, in Rust: its sounds are computed, and Prism can also play your samples.
 
     cargo run --release                          # opens the demo: press space
-    cargo run --release -- --demo neon           # or lanterns: whole songs, also in File > Demo songs
+    cargo run --release -- --demo neon           # or lanterns, or table: whole songs, also in File > Demo songs
     cargo run --release -- song.prodigee
     cargo run --release -- --render song.prodigee out.flac  # or .wav: the whole song, without a window or a sound card
 
@@ -155,6 +155,12 @@ Those that work over a curve or a level have a screen where it is changed by han
 
 Those that distort work at four times the sample rate. What each one delays is compensated in the whole rack, sends included. `cargo test -p prodigee-core --test effects -- --nocapture` measures them: curves, harmonics, aliasing, true peak, decay and what they cost.
 
+### Recorded instruments
+
+**Add > Recorded instruments** has 76 sounds recorded from the real ones: pianos, organs and an accordion; nylon, archtop and electric guitars; an electric bass and a double bass; a rock kit, one with brushes and one of jazz; hand percussion and that of an orchestra; violins, violas, cellos and basses, held, short, plucked and trembling; brass, woodwinds, harp, timpani, mallets, and some instruments of the world. They play in a Multi Sampler, with up to nine layers of touch and several takes of each note that go around. **Sample > Recorded instruments**, in the head of a module, changes the sound; it also gives kits to the Drum Designer and to the Beat Drum, and single notes to Prism, the Elastic Sampler and the others that play a sample. Claude and other programs have them with the operation `library`.
+
+They are in the folder `library` (120 MB), which has to go beside the program, in `~/.local/share/prodigee`, in `/usr/share/prodigee`, or where `PRODIGEE_LIBRARY` says. Songs only keep their names, so they stay small. The recordings are of free collections, most of them in the public domain; `library/CREDITS.md` says whose they are. Two ask to be named when a song with them is published, the grand and the tine piano, and the export window reminds it. `tools/library/build.py` makes the folder again from the originals: it cuts, tunes, evens and loops them.
+
 ### Prism
 
 The big synthesizer. Its two oscillators choose between nine engines: wavetables, 48 separate partials, a cloud of grains, a struck or rubbed body, a string, noise, a sample, grains of that sample, and a neural network. Then come warps, two filters in series, in parallel or split, three envelopes, two LFOs per voice and a matrix of eight slots. The group Body (stretch, bright, decay, bow, spot) belongs to the engines that vibrate: for those, put the sustain of the first envelope at 1.
@@ -173,7 +179,7 @@ The **neural** engine is a small network (85 KB) that learned from recordings ho
 | Object Synth | things that are hit, plucked, rubbed or blown |
 | Modeled Piano, Electric Piano, Drawbar Organ | calculated, without samples |
 | Mallets, world and choir | the same, for what is hit, for instruments of many places and for voices |
-| Multi Sampler, Elastic Sampler, Loop Slicer | up to 128 samples over the keyboard, samples whose time and pitch are apart, and loops cut where their hits are |
+| Multi Sampler, Elastic Sampler, Loop Slicer | up to 512 samples over the keyboard, samples whose time and pitch are apart, and loops cut where their hits are |
 | Drum Computer, Drum Designer | a drum machine, and sixteen pads with sounds that are calculated or samples |
 | 808 Drums | the analog drum machine of 1980: its circuits are calculated, with the frequencies that were measured in them, and its toms change into congas |
 | Beat Drum | a digital drum machine as those of 1982: chips of 8 bits that play faster or slower to tune them, and voices that cut each other. What is in the chips is a kit made here by calculation; drop your own WAVs on it (kick.wav, snare.wav, tom.wav…) and each one takes the place of the piece that its name says |

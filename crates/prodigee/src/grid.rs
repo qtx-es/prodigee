@@ -4,7 +4,7 @@ use crate::keys::{self, Do};
 use crate::rack::Action;
 use crate::widgets::*;
 use eframe::egui::*;
-use prodigee_core::modules::kit;
+use prodigee_core::modules::kit_of;
 use prodigee_core::ops::Op;
 use prodigee_core::arrange::Touch;
 use prodigee_core::project::{Clip, Module, Note, Project};
@@ -67,7 +67,7 @@ fn places(notes: &[Note], chosen: &[Note]) -> Vec<usize> {
 
 /// What it needs: the rest is scrolled.
 pub fn min_size(module: &Module, clip: &Clip) -> Vec2 {
-    let rows = kit(&module.kind).map_or(ROWS as f32 * 5.5, |pads| pads.len() as f32 * if pads.len() > 8 { 12.0 } else { 16.0 });
+    let rows = kit_of(module).map_or(ROWS as f32 * 5.5, |pads| pads.len() as f32 * if pads.len() > 8 { 12.0 } else { 16.0 });
     vec2(56.0 + clip.inside() * 7.0, 22.0 + rows + VELOCITIES)
 }
 
@@ -237,7 +237,7 @@ impl Grids {
     pub fn show(&mut self, ui: &mut Ui, area: Rect, project: &Project, module: &Module, clip: &Clip, notes: &[Note], step: Option<f32>, actions: &mut Vec<Action>) {
         let id = &module.id;
         let steps = clip.inside().ceil().max(1.0) as u32;
-        let pads = kit(&module.kind);
+        let pads = kit_of(module);
         let drums = pads.is_some();
         let (bar, area) = area.split_top_bottom_at_y(area.top() + 22.0);
         let (area, below_all) = area.split_top_bottom_at_y(area.bottom() - VELOCITIES);

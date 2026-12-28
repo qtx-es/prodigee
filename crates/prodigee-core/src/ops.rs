@@ -30,6 +30,8 @@ pub enum Op {
     /// All the samples of a module that plays many: these take the place of
     /// those that it had.
     Zones { id: String, zones: Vec<Zone> },
+    /// A sound of the library of recorded instruments, with its knobs.
+    Library { id: String, sound: String },
     Connect { from: PortRef, to: PortRef },
     Disconnect { to: PortRef },
     /// Creates the clip, or changes what is given of one that exists.
@@ -323,6 +325,10 @@ impl Project {
                 module.zones = zones.iter().cloned().map(Zone::tidy).collect();
                 Ok(())
             }
+            Op::Library { id, sound } => {
+                let at = self.position(id)?;
+                crate::library::put(&mut self.modules[at], sound)
+            }
             Op::Connect { from, to } => self.connect(from.clone(), to.clone()),
             Op::Disconnect { to } => {
                 self.signal(to, false)?;
@@ -511,9 +517,14 @@ impl Project {
     /// What the panel does when a module is added by hand: gives it a free id
     /// and, if it makes sound by itself, its channel in the desk.
     pub fn ops_to_add(&self, kind: &str) -> Vec<Op> {
+        let title = catalog::spec(kind).filter(|s| s.plugin.is_some()).map(|s| slug(s.title));
+        self.ops_to_add_as(kind, title.as_deref().unwrap_or(kind))
+    }
+
+    /// The same, with a name that starts so.
+    pub fn ops_to_add_as(&self, kind: &str, stem: &str) -> Vec<Op> {
         let Some(spec) = catalog::spec(kind) else { return Vec::new() };
         let free = |id: &String| self.module(id).is_none() && self.module(&format!("{id}_ch")).is_none();
-        let stem = if spec.plugin.is_some() { slug(spec.title) } else { kind.to_string() };
         // a name that ends in a number keeps it apart: drums_808_1
         let gap = if stem.ends_with(|c: char| c.is_ascii_digit()) { "_" } else { "" };
         let id = (1..).map(|n| format!("{stem}{gap}{n}")).find(free).expect("numbers do not end");

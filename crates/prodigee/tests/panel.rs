@@ -2290,3 +2290,43 @@ fn whatever_is_touched_the_panel_goes_on() {
         println!("song {n}: {changes} changes in {times}");
     }
 }
+
+/// From the menus: a new instrument, another sound for one that there is, and a
+/// kit whose pieces have their names in the tracks.
+#[test]
+fn recorded_instruments_from_the_panel() {
+    let mut project = Project::default();
+    project.apply(&serde_json::from_value::<Vec<Op>>(json!([{"op": "add", "kind": "sampler", "id": "x"}, {"op": "clip", "id": "x", "clip": 1, "start": 0, "len": 16, "notes": [{"step": 0, "pitch": 36, "len": 1, "vel": 0.8}]}])).unwrap()).unwrap();
+    let mut h = open(project, MockHttpClient::new());
+    let wait = |h: &mut Harness<App>, ready: &dyn Fn(&Project) -> bool| {
+        let limit = Instant::now() + Duration::from_secs(20);
+        while !ready(h.state().project()) {
+            assert!(Instant::now() < limit, "it never came");
+            std::thread::sleep(Duration::from_millis(10));
+            h.step();
+        }
+        h.run_steps(3);
+    };
+    for (id, group, title, sound) in [(None, "Keys", "Concert Grand", "grand"), (Some("x"), "Drums", "Rock Kit", "rock")] {
+        if let Some(id) = id {
+            click_label(&mut h, &format!("{id} sample"));
+        } else {
+            h.get_by_label("Add").click();
+            h.run_steps(3);
+        }
+        h.get_by_label_contains("Recorded instruments").click();
+        h.run_steps(3);
+        // a button of the bar has the same name
+        h.query_all_by_label_contains(group).filter(|n| n.rect().top() > 35.0).last().unwrap().click();
+        h.run_steps(3);
+        shot(&mut h, &format!("library_{sound}"));
+        h.get_by_label(title).click();
+        h.run_steps(2);
+        wait(&mut h, &|p| p.modules.iter().any(|m| prodigee_core::library::of(m).is_some_and(|s| s.key == sound)));
+    }
+    let p = h.state().project();
+    assert!(p.module("grand1").is_some_and(|m| m.title() == "Concert Grand") && p.module("grand1_ch").is_some());
+    assert!(prodigee_core::library::of(p.module("x").unwrap()).unwrap().kit);
+    h.run_steps(3);
+    shot(&mut h, "library");
+}

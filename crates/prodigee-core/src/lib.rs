@@ -14,6 +14,7 @@ pub mod file;
 pub mod flac;
 pub mod follow;
 pub mod immersive;
+pub mod library;
 pub mod live;
 pub mod melody;
 pub mod modules;

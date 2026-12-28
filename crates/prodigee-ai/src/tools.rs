@@ -141,6 +141,7 @@ fn schema() -> Value {
                     "looping": {"enum": ["off", "forward", "ping_pong", "held"]}, "loop_start": {"type": "number"}, "loop_end": {"type": "number"},
                     "reverse": {"type": "boolean"}, "turn": {"type": "integer"}, "choke": {"type": "integer"}, "slices": {"type": "array", "items": {"type": "number"}}
                 }, "required": ["take"], "additionalProperties": false}}})),
+                op("library", &["id", "sound"], json!({"id": id, "sound": {"type": "string", "description": "One of the library of recorded instruments, by its name: all its samples and its knobs, for a `sampler`. Its kits go in `pads` and `beat_drum` too, and `prism`, `elastic` and others that play one sample take one of its notes. `set` goes after it"}})),
                 op("route", &["id"], json!({"id": id, "to": {"type": "string", "description": "The channel that this channel goes to, as a group; without it, the master"}})),
                 op("link", &["id", "param", "to", "key", "low", "high"], json!({
                     "id": {"type": "string", "description": "A module of kind `knobs`"}, "param": {"type": "string", "description": "k1 to k8, or b1 to b4"},

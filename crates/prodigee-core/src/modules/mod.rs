@@ -68,4 +68,12 @@ pub fn kit(kind: &str) -> Option<&'static [(&'static str, u8)]> {
     }
 }
 
+/// The same of a module, which can have the pieces of a kit of the library.
+pub fn kit_of(module: &crate::project::Module) -> Option<Vec<(&'static str, u8)>> {
+    if module.kind == "sampler" {
+        return crate::library::of(module).filter(|s| s.kit).map(|s| s.pieces.iter().map(|(name, key)| (name.as_str(), *key)).collect());
+    }
+    kit(&module.kind).map(<[_]>::to_vec)
+}
+
 pub use player::{arp, beat, chance, chords, drummer, lanes, note_echo, note_tool, steps};

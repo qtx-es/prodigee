@@ -27,7 +27,9 @@ pub fn save(project: &Project, takes: &Takes) -> Result<Vec<u8>, String> {
 pub fn load(data: &[u8]) -> Result<(Project, Takes), String> {
     if !data.starts_with(b"PK") {
         let text = std::str::from_utf8(data).map_err(|_| "this is not a prodigee song")?;
-        return Ok((Project::from_json(text)?, Takes::new()));
+        let (project, mut takes) = (Project::from_json(text)?, Takes::new());
+        crate::library::fill(&project, &mut takes);
+        return Ok((project, takes));
     }
     let mut zip = ZipArchive::new(Cursor::new(data)).map_err(|e| e.to_string())?;
     let mut takes = Takes::new();
@@ -43,5 +45,7 @@ pub fn load(data: &[u8]) -> Result<(Project, Takes), String> {
             takes.insert(take.into(), Arc::new(wav::read(&data).map_err(|e| format!("{name}: {e}"))?));
         }
     }
-    Ok((project.ok_or("there is no project inside")?, takes))
+    let project = project.ok_or("there is no project inside")?;
+    crate::library::fill(&project, &mut takes);
+    Ok((project, takes))
 }

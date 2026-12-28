@@ -2,6 +2,7 @@
 //! shape of the chosen one with its handles, loops with their cuts, and pads.
 
 use super::*;
+use prodigee_core::library;
 use prodigee_core::modules::beat_drum;
 use prodigee_core::modules::pads::{EACH, FIRST, PADS};
 use prodigee_core::project::{Looping, Zone};
@@ -118,6 +119,18 @@ fn spread(zones: &mut [Zone], takes: &Takes) {
             z.turn = (n > 1 && !apart) as u8;
         }
     }
+}
+
+/// Without the folder that those of the library have.
+fn short(take: &str) -> &str {
+    take.strip_prefix(library::MARK).unwrap_or(take)
+}
+
+/// What a recording of a kit of the library is.
+fn piece(zone: &Zone) -> Option<&'static str> {
+    let sound = library::library().sounds.iter().find(|s| s.kit && zone.take.strip_prefix(library::MARK).and_then(|t| t.split('/').next()) == Some(&s.key))?;
+    let key = sound.zones.iter().find(|z| z.take == zone.take)?.low;
+    sound.pieces.iter().find(|p| p.1 == key).map(|p| p.0.as_str())
 }
 
 fn change(s: &mut Screen, what: &str, drag: bool, zones: Vec<Zone>) {
@@ -302,7 +315,9 @@ fn sampler(s: &mut Screen, takes: &Takes) {
         s.painter(area).rect_stroke(r.shrink(0.5), 2.0, Stroke::new(1.0, if body.hovered() { INK } else { color }), StrokeKind::Inside);
         let root = x(zones[i].root + 0.5);
         s.painter(area.intersect(r)).vline(root, r.y_range(), Stroke::new(1.0, color.gamma_multiply(0.7)));
-        s.painter(area.intersect(r)).text(r.left_center() + vec2(3.0, 0.0), Align2::LEFT_CENTER, &zones[i].take, FontId::proportional(9.0), INK);
+        if r.width() > 30.0 || chosen {
+            s.painter(area.intersect(r)).text(r.left_center() + vec2(3.0, 0.0), Align2::LEFT_CENTER, short(&zones[i].take), FontId::proportional(9.0), INK);
+        }
         if chosen {
             // its edges change the keys and the velocities; its middle takes it to others
             let keep = body.id.with("rest");
@@ -521,7 +536,7 @@ fn pads(s: &mut Screen, takes: &Takes) {
         s.ui.painter().rect_stroke(r, 4.0, Stroke::new(if pad == at { 2.0 } else { 1.0 }, if pad == at { LIT } else { Color32::from_gray(90) }), StrokeKind::Inside);
         let sound = s.values[pad * EACH];
         let key = FIRST + pad as u8;
-        let name = if sound == 0.0 { zones.iter().find(|z| (z.low..=z.high).contains(&key)).map_or("empty".into(), |z| z.take.clone()) } else { spec.params[pad * EACH].show(sound) };
+        let name = if sound == 0.0 { zones.iter().find(|z| (z.low..=z.high).contains(&key)).map_or("empty".into(), |z| piece(z).map_or_else(|| short(&z.take).to_string(), str::to_string)) } else { spec.params[pad * EACH].show(sound) };
         let color = if glow > 0.5 { PIT } else { INK };
         s.painter(r.shrink(4.0)).text(r.left_top() + vec2(6.0, 4.0), Align2::LEFT_TOP, name, FontId::proportional(11.0), color);
         s.painter(r).text(r.right_bottom() - vec2(5.0, 3.0), Align2::RIGHT_BOTTOM, note_name(key as f32), FontId::proportional(8.5), if glow > 0.5 { PIT } else { DIM });

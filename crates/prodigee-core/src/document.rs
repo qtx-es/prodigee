@@ -1,5 +1,6 @@
 //! A project being edited: with its undo and redo.
 
+use crate::library;
 use crate::ops::Op;
 use crate::project::{Content, Project, Sound, VERSIONS, Version};
 use crate::take::{Take, Takes};
@@ -25,7 +26,8 @@ pub struct Document {
 }
 
 impl Document {
-    pub fn new(project: Project, takes: Takes) -> Self {
+    pub fn new(project: Project, mut takes: Takes) -> Self {
+        library::fill(&project, &mut takes);
         Document { project, takes, ..Default::default() }
     }
 
@@ -53,6 +55,11 @@ impl Document {
         self.takes.insert(name.clone(), Arc::new(take));
         self.dirty = true;
         name
+    }
+
+    /// Takes of the library that were read before, so that an edit does not wait for them.
+    pub fn lend(&mut self, takes: Vec<(String, Arc<Take>)>) {
+        self.takes.extend(takes);
     }
 
     /// Applies the operations as a single step of undo.
@@ -145,7 +152,9 @@ impl Document {
     /// Something that changed by itself and is not a step of undo.
     pub fn note(&mut self, ops: &[Op]) -> Result<(), String> {
         self.dirty |= !ops.is_empty();
-        self.project.apply(ops)
+        self.project.apply(ops)?;
+        library::fill(&self.project, &mut self.takes);
+        Ok(())
     }
 
     /// Does something with a block in the tracks, or with the song, whatever is
@@ -173,6 +182,7 @@ impl Document {
     fn change(&mut self, label: &str, ops: &[Op]) -> Result<(), String> {
         let before = self.project.clone();
         self.project.apply(ops)?;
+        library::fill(&self.project, &mut self.takes);
         if self.project != before {
             self.undo.push(Step { label: label.into(), before });
             if self.undo.len() > DEPTH {

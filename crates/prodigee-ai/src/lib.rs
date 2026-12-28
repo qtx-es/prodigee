@@ -18,6 +18,7 @@ use prodigee_core::melody::{Melody, Piece, Shape, Time, to_grid, tune};
 use prodigee_core::modules::player::chords::{MASKS, SCALES};
 use prodigee_core::ops::Op;
 use prodigee_core::project::{Clip, Content, Point, Project};
+use prodigee_core::library;
 use prodigee_core::take::{Take, Takes};
 use std::collections::BTreeMap;
 use std::sync::mpsc::{Receiver, channel};
@@ -103,7 +104,7 @@ impl Out {
 }
 
 fn start() -> MessageCreateParams {
-    let system = format!("{}{}", include_str!("prompt.md"), catalog::describe());
+    let system = format!("{}{}{LIBRARY}{}", include_str!("prompt.md"), catalog::describe(), library::describe());
     let model = std::env::var("PRODIGEE_MODEL").unwrap_or_else(|_| MODEL.into());
     let mut params = MessageCreateParams::new(model, Vec::<BetaMessageParam>::new(), 64000)
         .system([BetaTextBlockParam::new(system).cache_control(BetaCacheControl::ephemeral())])
@@ -217,6 +218,8 @@ fn clean(mut reply: BetaMessage) -> BetaMessage {
     reply
 }
 
+const LIBRARY: &str = "\n\nThese are the sounds of the library of recorded instruments, for the operation `library`:\n";
+
 async fn run_tool(call: &BetaToolUseBlock, out: &Out) -> BetaToolResultBlockParam {
     match do_tool(&call.name, Given::Block(call), out).await {
         Ok(text) => call.result(text),
@@ -265,6 +268,8 @@ pub fn guide(kinds: &[String]) -> Result<String, String> {
         let first = s.about.split_once(". ").map_or(s.about, |(first, _)| first);
         out += &format!("- {}: {first}\n", s.kind);
     }
+    out += LIBRARY;
+    out += &library::describe();
     Ok(out)
 }
 
@@ -510,7 +515,12 @@ fn rack(project: &Project) -> String {
         if let Some(take) = &m.sample {
             let _ = write!(out, " sample {take:?}");
         }
-        for z in &m.zones {
+        // those of the library are too many to be told one by one
+        let known = library::of(m);
+        if let Some(sound) = known {
+            let _ = write!(out, " library sound {:?} ({} samples)", sound.key, m.zones.len());
+        }
+        for z in m.zones.iter().filter(|_| known.is_none()) {
             let _ = write!(out, " zone {:?} root {} keys {}-{}", z.take, z.root, z.low, z.high);
             if !z.slices.is_empty() {
                 let _ = write!(out, " in {} slices", z.slices.len());

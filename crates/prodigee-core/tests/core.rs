@@ -755,7 +755,7 @@ fn takes_keep_every_bit_and_change_rate_cleanly() {
     let x: Vec<f32> = (0..44100).map(|i| 1.7 * (i as f32 * 0.3).sin()).collect();
     let mut data = Vec::new();
     prodigee_core::wav::write(&mut data, 44100, &x, &x, prodigee_core::wav::Format::Float).unwrap();
-    assert_eq!(prodigee_core::wav::read(&data).unwrap().left, x, "also over 0 dB");
+    assert_eq!(*prodigee_core::wav::read(&data).unwrap().left, x, "also over 0 dB");
     // at another rate: the same tone, and nothing else over -90 dB
     for (sr, to, freq) in [(44100.0, 48000.0, 9000.0), (96000.0, 48000.0, 9000.0), (96000.0, 48000.0, 30000.0)] {
         let x: Vec<f64> = (0..sr as usize).map(|i| (std::f64::consts::TAU * freq * i as f64 / sr).sin()).collect();

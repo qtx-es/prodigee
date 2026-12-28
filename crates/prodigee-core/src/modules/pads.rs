@@ -79,7 +79,7 @@ const PRESETS: &[Preset] = &[
 pub static SPEC: Spec = Spec {
     kind: "pads",
     title: "Drum Designer",
-    about: "Sixteen pads, on the keys from 36 (C2) to 51, each with its own sound: 17 calculated ones or a sample. Pad 1 is a kick (36), 2 rim, 3 snare (38), 4 clap, 5 tight snare, 6, 8 and 10 toms, 7 closed hat (42), 11 open hat (46), 9 shaker, 12 cowbell, 13 conga, 14 cymbal (49), 15 clave, 16 fm. For each pad `tone` is how bright it is and `snap` how hard its attack; those of the same `choke` stop each other. A pad whose sound is `sample` plays the zone with its key. A drummer player can go before it.",
+    about: "Sixteen pads, on the keys from 36 (C2) to 51, each with its own sound: 17 calculated ones or a sample. Pad 1 is a kick (36), 2 rim, 3 snare (38), 4 clap, 5 tight snare, 6, 8 and 10 toms, 7 closed hat (42), 11 open hat (46), 9 shaker, 12 cowbell, 13 conga, 14 cymbal (49), 15 clave, 16 fm. For each pad `tone` is how bright it is and `snap` how hard its attack; those of the same `choke` stop each other. A pad whose sound is `sample` plays the zones with its key, by their velocity and by turns. `library` gives it real kits. A drummer player can go before it.",
     color: [54, 50, 48],
     params: PARAMS,
     inputs: &[notes("notes")],
@@ -89,7 +89,7 @@ pub static SPEC: Spec = Spec {
     buses: 0,
     presets: PRESETS,
     sampler: true,
-    zones: PADS,
+    zones: 512,
     latency: |_| 0,
     plugin: None,
     build: |sr| Box::new(Pads { pads: (0..PADS).map(|i| Pad::new(i as u32)).collect(), hall: super::voices::Hall::new(sr), squash: Squash::default(), level: Ramp::default() }),

@@ -11,17 +11,19 @@ use std::sync::Arc;
 
 mod lanterns;
 mod neon;
+mod table;
 
 pub struct DemoSong {
     pub name: &'static str,
     pub about: &'static str,
-    /// It takes a moment: it makes its own samples.
+    /// It takes a moment: it makes its own samples, or reads those of the library.
     pub make: fn() -> (Project, Takes),
 }
 
 pub const SONGS: &[DemoSong] = &[
     DemoSong { name: "Neon weather", about: "Electronic, 126 bpm: big saws, a voice in pieces, a vocoder, and everything that breathes with the kick", make: neon::song },
     DemoSong { name: "Seven lanterns", about: "Acoustic and orchestral, in seven: felt piano, flute, strings of a network, choirs, an organ and big drums, in 7.1.4", make: lanterns::song },
+    DemoSong { name: "A place at the table", about: "One tune from hand to hand with the recorded instruments: a piano, a café, a square, an orchestra, a band, and all of them at once", make: table::song },
 ];
 
 /// Step, key, length and velocity.
@@ -99,11 +101,12 @@ impl Song {
         self.takes.insert(name.into(), Arc::new(shape(Take::of(48000.0, &left, &right).normalized(-3.0))));
     }
 
-    fn done(self) -> (Project, Takes) {
+    fn done(mut self) -> (Project, Takes) {
         let ops: Vec<Op> = self.ops.into_iter().map(|op| serde_json::from_value(op).expect("tested")).collect();
         let mut project = Project::default();
         project.apply(&ops).expect("tested");
         project.apply(&[Op::Move { id: OUT.into(), index: usize::MAX }]).expect("the output is always there");
+        crate::library::fill(&project, &mut self.takes);
         (project, self.takes)
     }
 }

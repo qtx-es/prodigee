@@ -420,12 +420,12 @@ impl Take {
         let lines = Lines::new(&shape, sr, n as f64);
         let spans = lines.moved(&shape, sr);
         if spans.is_empty() {
-            return Take::new(self.sr, self.left.clone(), self.right.clone());
+            return Take::new(self.sr, self.left.to_vec(), self.right.to_vec());
         }
         if !shape.hits {
             return self.sung(melody, &shape, &lines, &spans);
         }
-        let mut out = [self.left.clone(), self.right.clone()];
+        let mut out = [self.left.to_vec(), self.right.to_vec()];
         for (from, to) in spans {
             let (a, b) = (from as usize, (to as usize).min(n));
             let new = warped([&self.left, &self.right], a, b, &|t| lines.back(t));

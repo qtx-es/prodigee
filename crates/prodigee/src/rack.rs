@@ -10,6 +10,7 @@ use eframe::egui::*;
 use prodigee_core::catalog::{Param, Place, Port, Scale, SignalKind, Spec};
 use prodigee_core::live::Controller;
 use prodigee_core::ops::Op;
+use prodigee_core::library;
 use prodigee_core::take::Takes;
 use prodigee_core::project::{Module, OUT, PortRef, Project};
 use std::collections::HashMap;
@@ -56,6 +57,8 @@ pub enum Action {
     /// Choose files for a sampler, or these that were dropped on it, for the
     /// part of it that is chosen.
     Sample(String, Vec<std::path::PathBuf>, usize),
+    /// A sound of the library of recorded instruments, in a module or in a new one.
+    Library(Option<String>, &'static str),
 }
 
 /// The files that were let go over the window now.
@@ -72,6 +75,30 @@ pub struct Rack {
     folded: std::collections::HashSet<String>,
     /// The end of a cable that is not in the hand, and whether it is an output.
     cable: Option<(PortRef, bool, SignalKind)>,
+}
+
+/// The recorded instruments, by families. Only those that `fits` says.
+pub fn library_menu(ui: &mut Ui, now: Option<&str>, fits: impl Fn(&library::Sound) -> bool) -> Option<&'static str> {
+    let mut chosen = None;
+    for group in library::groups() {
+        let sounds = || library::library().sounds.iter().filter(|s| s.group == group && fits(s));
+        if sounds().next().is_none() {
+            continue;
+        }
+        ui.menu_button(group, |ui| {
+            for s in sounds() {
+                let by: Vec<_> = s.credits.iter().filter_map(|c| library::library().credits.get(c)).map(|c| format!("{} by {}, {}", c.name, c.author, c.license)).collect();
+                if ui.selectable_label(now == Some(&s.key), &s.title).on_hover_text(format!("{}\n\n{}", s.about, by.join("\n"))).clicked() {
+                    chosen = Some(s.key.as_str());
+                    ui.close();
+                }
+            }
+        });
+    }
+    if library::library().sounds.is_empty() {
+        ui.label(RichText::new("Its folder `library` goes beside the program").color(DIM));
+    }
+    chosen
 }
 
 struct Group {
@@ -550,10 +577,11 @@ fn menus(ui: &mut Ui, rect: Rect, module: &Module, project: &Project, takes: &Ta
         });
     }
     if spec.sampler {
-        let button = screen(ui, 440.0, 160.0, "sample", "Sample", &match module.zones.len() {
+        let known = library::of(module);
+        let button = screen(ui, 440.0, 160.0, "sample", "Sample", &if let Some(s) = known { s.title.clone() } else { match module.zones.len() {
             0 | 1 => module.zones.first().map_or(module.sample.as_deref(), |z| Some(&z.take)).unwrap_or("none").to_string(),
             n => format!("{n} samples"),
-        });
+        } });
         let page = screen::page(ui, id);
         // dropped from outside, over any part of the module
         let dropped = ui.input(dropped);
@@ -563,6 +591,13 @@ fn menus(ui: &mut Ui, rect: Rect, module: &Module, project: &Project, takes: &Ta
         Popup::menu(&button.on_hover_text(if spec.zones > 0 { "Adds a sample. Files can be dropped here too" } else { "For the engines sample and grains. A file can be dropped here too" })).show(|ui| {
             if ui.button("Load a file…").clicked() {
                 actions.push(Action::Sample(id.clone(), Vec::new(), page));
+            }
+            if library::library().sounds.iter().any(|s| library::fits(module, s)) {
+                ui.menu_button("Recorded instruments", |ui| {
+                    if let Some(sound) = library_menu(ui, known.map(|s| s.key.as_str()), |s| library::fits(module, s)) {
+                        actions.push(Action::Library(Some(id.clone()), sound));
+                    }
+                });
             }
             let mut choose = |ui: &mut Ui, label: &str, take: Option<String>| {
                 if ui.selectable_label(module.sample == take, label).clicked() {
@@ -576,6 +611,7 @@ fn menus(ui: &mut Ui, rect: Rect, module: &Module, project: &Project, takes: &Ta
             choose(ui, "none", None);
             ui.separator();
             let mut names: Vec<_> = takes.keys().collect();
+            names.retain(|n| !n.starts_with(library::MARK));
             names.sort();
             for name in names {
                 choose(ui, name, Some(name.clone()));

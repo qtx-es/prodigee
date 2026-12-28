@@ -8,7 +8,7 @@ use crate::take::Take;
 const VOICES: usize = 32;
 /// Samples that a key can play at once.
 const LAYERS: usize = 4;
-pub const ZONES: usize = 128;
+pub const ZONES: usize = 512;
 
 crate::params! {
     tune: lin("Tune", "Pitch", -50.0, 50.0, 0.0, "ct"),
@@ -66,7 +66,7 @@ const PRESETS: &[Preset] = &[
 pub static SPEC: Spec = Spec {
     kind: "sampler",
     title: "Multi Sampler",
-    about: "Plays up to 128 samples spread over the keyboard, each one in its zone of keys and velocities with its own root, loop, turn and choke groups (`zones`). Where two zones share keys with velocities that only partly overlap, they melt into each other. The synthesizer after them is for all: filter, two envelopes, two LFOs. `grit` lowers the bits and the rate as the first samplers did.",
+    about: "Plays up to 512 samples spread over the keyboard, each one in its zone of keys and velocities with its own root, loop, turn and choke groups (`zones`). Where two zones share keys with velocities that only partly overlap, they melt into each other. The synthesizer after them is for all: filter, two envelopes, two LFOs. `grit` lowers the bits and the rate as the first samplers did. `library` gives it instruments recorded from the real ones.",
     color: [70, 72, 60],
     params: PARAMS,
     inputs: &[cv("cutoff_cv"), cv("pitch_cv"), notes("notes")],
@@ -82,7 +82,7 @@ pub static SPEC: Spec = Spec {
     build: |sr| {
         Box::new(Sampler {
             keys: Keys::new(VOICES),
-            voices: (0..VOICES).map(|i| Voice { layers: [None; LAYERS], amp: Adsr::default(), env: Adsr::default(), slow: Slow::new(i as u32), filters: Default::default(), loud: [0.0; 2], held: [0.0; 2], count: 0.0 }).collect(),
+            voices: (0..VOICES).map(|i| Voice { layers: [None; LAYERS], amp: Adsr::default(), env: Adsr::default(), slow: Slow::new(i as u32), filters: Default::default(), loud: [0.0; 2], held: [0.0; 2], count: 0.0, stops: false, open: 1.0, last: [0.0; 2], rest: [0.0; 2] }).collect(),
             slow: Slow::new(5),
             turns: [0; 256],
             tail: Tail::new(sr),
@@ -111,9 +111,9 @@ impl Reader {
     pub fn next(&mut self, zone: &Zone, take: &Take, by: f64, fade: f64, gate: bool) -> Option<[f64; 2]> {
         let n = take.left.len() as f64;
         let (start, end) = (zone.start as f64 * n, zone.end as f64 * n);
-        let octave = by.log2().ceil().max(0.0) as usize;
-        let sr = take.sr as f64;
-        let read = |at: f64| take.read_octave(octave, at / sr);
+        // up to half an octave higher, what does not fit falls where nobody hears it
+        let octave = (by.log2() - 0.5).ceil().max(0.0) as usize;
+        let read = |at: f64| take.read_fine(octave, at);
         let loops = match zone.looping {
             Looping::Off => false,
             Looping::Held => gate,
@@ -178,6 +178,13 @@ struct Voice {
     /// Of the grit: what it holds, and for how long.
     held: [f64; 2],
     count: f64,
+    /// Another one of its group started: it closes in some milliseconds.
+    stops: bool,
+    open: f64,
+    /// The last that it gave, and what is left of it when the voice is taken
+    /// for another note, which does not click then.
+    last: [f64; 2],
+    rest: [f64; 2],
 }
 
 struct Sampler {
@@ -221,6 +228,7 @@ impl Processor for Sampler {
         let slow = self.slow.follow(1, 0.0, g(P::lfo2_rate), cx);
         let kind = g(P::filter) as usize;
         let grit = g(P::grit);
+        let (close, calm) = (pole(0.006, cx.sr), 1.0 - pole(0.0015, cx.sr));
         let mut both = [[0.0; BLOCK]; 2];
         let mut next = 0;
         for from in (0..BLOCK).step_by(PART) {
@@ -260,10 +268,12 @@ impl Processor for Sampler {
                         let same = |l: &Layer| cx.zones.get(l.zone).is_some_and(|z| z.0.choke > 0 && chokes.contains(&z.0.choke));
                         if i != n && v.layers.iter().flatten().any(same) {
                             key.gate = false;
-                            v.amp.level = v.amp.level.min(0.02);
+                            v.stops = true;
                         }
                     }
                     let v = &mut voices[n];
+                    v.rest = [0, 1].map(|s| v.rest[s] + v.last[s]);
+                    (v.stops, v.open) = (false, 1.0);
                     if v.amp.level < 1e-4 {
                         (v.filters, v.loud) = (Default::default(), [0.0; 2]);
                     }
@@ -276,12 +286,25 @@ impl Processor for Sampler {
             }
             self.keys.slide(g(P::glide), cx.sr);
             for (n, (key, v)) in self.keys.keys.iter().zip(&mut self.voices).enumerate() {
+                if v.rest != [0.0; 2] {
+                    for i in from..from + PART {
+                        for s in 0..2 {
+                            both[s][i] += v.rest[s];
+                            v.rest[s] *= calm;
+                        }
+                    }
+                    if v.rest[0].abs() + v.rest[1].abs() < 1e-7 {
+                        v.rest = [0.0; 2];
+                    }
+                }
                 if v.layers.iter().all(Option::is_none) {
+                    v.last = [0.0; 2];
                     v.amp.level = 0.0;
                     continue;
                 }
-                if !key.gate && v.amp.level < 1e-5 {
-                    v.layers = [None; LAYERS];
+                if !key.gate && (v.amp.level < 1e-5 || v.open < 1e-4) {
+                    (v.layers, v.last) = ([None; LAYERS], [0.0; 2]);
+                    v.amp.level = 0.0;
                     continue;
                 }
                 let deep = 1.0 - g(P::w_lfo) * (1.0 - cx.wheel);
@@ -322,7 +345,10 @@ impl Processor for Sampler {
                 let hold = grit * grit * 6.0 + 1.0;
                 let bits = 2f64.powf(15.0 - 9.0 * grit);
                 for i in 0..PART {
-                    let env = v.amp.tick(key.gate, &amp);
+                    if v.stops {
+                        v.open -= v.open * close;
+                    }
+                    let env = v.amp.tick(key.gate, &amp) * v.open;
                     v.env.tick(key.gate, &shape);
                     let mut y = [x[0][i], x[1][i]];
                     if grit > 0.0 {
@@ -354,7 +380,8 @@ impl Processor for Sampler {
                             }
                         };
                         v.loud[s] += steps[s];
-                        both[s][from + i] += y * env * v.loud[s];
+                        v.last[s] = y * env * v.loud[s];
+                        both[s][from + i] += v.last[s];
                     }
                 }
             }

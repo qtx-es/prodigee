@@ -18,7 +18,7 @@
 - [x] Hybrid synth with six engines (`prism`)
 - [x] Piano by calculation (`piano`)
 - [x] Tuned percussion, world instruments, voices (`mallets`, `world`, `choir`)
-- [x] Sampler with zones of keys and velocities (`sampler`)
+- [x] Sampler with zones of keys and velocities (`sampler`), and a library of recorded instruments for it
 - [x] Loop slicer (`slicer`)
 - [x] Sampler whose time and pitch go apart: tape, grains, spectral and voice (`elastic`)
 - [x] FM with six operators and a free matrix (`operators`)

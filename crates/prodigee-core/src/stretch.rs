@@ -122,7 +122,7 @@ impl Take {
         let times = times.clamp(0.1, 10.0);
         let up = (semitones.clamp(-36.0, 36.0) / 12.0).exp2();
         let k = times * up;
-        let [l, r] = if (k - 1.0).abs() < 1e-9 { [self.left.clone(), self.right.clone()] } else { longer([&self.left, &self.right], k) };
+        let [l, r] = if (k - 1.0).abs() < 1e-9 { [self.left.to_vec(), self.right.to_vec()] } else { longer([&self.left, &self.right], k) };
         if (up - 1.0).abs() < 1e-9 {
             return Take::new(self.sr, l, r);
         }

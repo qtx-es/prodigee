@@ -9,9 +9,9 @@ use crate::crew::{Crew, Needs};
 use crate::dsp::{Delay, pole};
 use crate::modules::channel::{self, OUTS, SENDS, SOURCE};
 use crate::modules::output;
-use crate::project::{Content, Groove, Loop, Note, OUT, Project, Zone};
+use crate::project::{Content, Groove, Loop, Module, Note, OUT, Project, Zone};
 use crate::time::{Bars, Time};
-use crate::take::{Take, Takes};
+use crate::take::{COPIES, Take, Takes};
 use crate::follow::{Follow, Turn};
 use rtrb::{Consumer, Producer};
 use std::marker::PhantomData;
@@ -629,6 +629,18 @@ pub struct Plan {
     latency: usize,
 }
 
+/// How many copies of a take, each with half of its samples, a zone can need:
+/// what is hardly played higher than it was recorded needs none, and that is
+/// less memory for an instrument of many samples.
+pub fn copies(project: &Project, module: &Module, zone: &Zone, take: &Take, sr: f64) -> usize {
+    if module.kind != "sampler" || project.cable_to(&module.id, "pitch_cv").is_some() {
+        return COPIES;
+    }
+    let get = |key: &str| module.spec().param(key).map_or(0.0, |p| module.get(p));
+    let up = (zone.high as f32 - zone.root).max(0.0) + get("semi").max(0.0) + get("range") + get("p_env").abs() + 12.0 * (get("p_lfo").powi(3) + get("lfo2_pitch").powi(3));
+    (up as f64 / 12.0 + (take.sr as f64 / sr).log2() - 0.5).ceil().clamp(0.0, COPIES as f64) as usize
+}
+
 impl Plan {
     pub fn new(project: &Project, takes: &Takes, sr: f64, meter: impl FnMut(&str) -> Meter) -> Plan {
         Plan::of(project, takes, sr, false, meter)
@@ -693,7 +705,7 @@ impl Plan {
                     groove: module.groove,
                     clips: module.clips.iter().filter(|c| !c.mute).map(clip).collect(),
                     sample: module.sample.as_ref().and_then(|s| takes.get(s)).inspect(|t| t.prepare()).cloned(),
-                    zones: module.zones.iter().filter_map(|z| Some((z.clone(), takes.get(&z.take).inspect(|t| t.prepare())?.clone()))).collect(),
+                    zones: module.zones.iter().filter_map(|z| Some((z.clone(), takes.get(&z.take)?.clone()))).inspect(|(z, t)| t.prepare_up_to(copies(project, module, z, t, sr))).collect(),
                     held: Vec::with_capacity(MAX_HELD),
                     notes: Vec::with_capacity(if spec.track == Track::Notes || spec.player() { 5 * MAX_EVENTS } else { 0 }),
                     preview: None,
