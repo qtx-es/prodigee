@@ -74,7 +74,7 @@ pub static SPEC: Spec = Spec {
     latency: |p| if p[P::timing as usize] < 0.5 { LATE } else { 0 },
     plugin: None,
     build: |sr| {
-        crate::voice::voices();
+        crate::voice::load();
         Box::new(Singer::new(sr))
     },
 };
@@ -135,6 +135,7 @@ struct Singer {
     /// When the last note started and when it was let go.
     since: f64,
     ends: f64,
+    /// Its voice, as a place in memory: one made here can take the place of another.
     which: usize,
     pitch: f64,
     speed: f64,
@@ -502,9 +503,10 @@ impl Processor for Singer {
         let o = &mut out[0];
         (o.l, o.r) = ([0.0; BLOCK], [0.0; BLOCK]);
         let Some(voice) = voice(g(P::voice)) else { return };
-        if self.which != g(P::voice) as usize {
+        let which = std::ptr::from_ref(voice) as usize;
+        if self.which != which {
             // each one has its own sounds
-            self.which = g(P::voice) as usize;
+            self.which = which;
             self.legs.clear();
             self.held = None;
             self.mouth = Mouth::default();

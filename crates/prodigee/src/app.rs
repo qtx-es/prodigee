@@ -2,6 +2,7 @@ use crate::audio::{self, Audio, Choice};
 use crate::chat::Chat;
 use crate::desk::Desk;
 use crate::export::{self, Choices, Exporter, Kind};
+use crate::studio::Studio;
 use crate::hand::Hand;
 use crate::keys::{self, Chooser, Do, Keys};
 use crate::midi::Midi;
@@ -139,6 +140,8 @@ pub struct App {
     notice: Option<String>,
     export: Option<Receiver<Result<String, String>>>,
     exporter: Exporter,
+    /// Where one's own voice is made.
+    pub studio: Studio,
 }
 
 /// A file where a plugin is missing should not look like a good one.
@@ -286,6 +289,7 @@ impl App {
             door: None,
             export: None,
             exporter: Exporter::default(),
+            studio: Studio::default(),
         }
     }
 
@@ -341,8 +345,14 @@ impl App {
         self.path = path;
         let lacks = library::lacks(self.document.project(), self.document.takes());
         self.notice = (lacks > 0).then(|| format!("{lacks} recordings of this song are of the library of instruments, which is not in this computer: they are silent"));
-        if self.document.project().modules.iter().any(|m| m.kind == "singer" && prodigee_core::voice::voice(m.params.get("voice").copied().unwrap_or(0.0) as f64).is_none()) {
-            self.notice = Some("The voices of the Singer are in the folder library/voices, which is not in this computer: it is silent".into());
+        for voice in self.document.project().modules.iter().filter(|m| m.kind == "singer").map(|m| m.params.get("voice").copied().unwrap_or(0.0) as f64) {
+            if prodigee_core::voice::voice(voice).is_none() {
+                self.notice = Some(if prodigee_core::voice::which(voice) >= prodigee_core::voice::FILES.len() {
+                    "This song is sung with a voice that somebody made in another computer: choose another one, or make yours in the menu Audio".into()
+                } else {
+                    "The voices of the Singer are in the folder library/voices, which is not in this computer: it is silent".into()
+                });
+            }
         }
     }
 
@@ -1116,6 +1126,7 @@ impl App {
 
     fn shortcuts(&mut self, ui: &Ui) {
         let ctx = ui.ctx();
+        self.studio.keys(ctx);
         self.chooser.listen(ctx, &mut self.keys, self.keep);
         let track = self.sequencer.track(self.document.project()).map(|m| m.id.clone());
         self.piano.keys(ctx, track.as_deref(), &mut self.audio.controller);
@@ -1375,6 +1386,10 @@ impl App {
                 }
             }
         });
+        if ui.button("Your own voice…").on_hover_text("Read some sentences and the Singer sings with your voice").clicked() {
+            self.studio.open();
+            ui.close();
+        }
         ui.horizontal(|ui| {
             ui.label("Click");
             let mut level = 20.0 * self.audio.controller.click_level.max(1e-3).log10();
@@ -1823,6 +1838,16 @@ impl eframe::App for App {
         actions.extend(middle.inner);
         self.tone(ui.ctx(), &mut actions);
         self.chooser.show(ui.ctx(), &mut self.keys, self.keep);
+        if self.studio.rolling() && self.playing() {
+            self.audio.controller.stop();
+        }
+        if let Some(voice) = self.studio.show(ui.ctx(), &self.audio.choice) {
+            self.add("singer");
+            if let Some(m) = self.project().modules.iter().rev().find(|m| m.kind == "singer") {
+                let id = m.id.clone();
+                self.edit("Sing with one's own voice", &[Op::Set { id, params: [("voice".to_string(), prodigee_core::ops::Value::Name(voice.into()))].into_iter().collect() }]);
+            }
+        }
         if let Some((how, stems)) = self.exporter.show(ui.ctx(), self.document.project(), self.export.is_some()) {
             self.export(ui.ctx(), how, stems);
         }

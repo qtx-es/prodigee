@@ -21,6 +21,7 @@ pub mod live;
 pub mod melody;
 pub mod modules;
 pub mod ops;
+pub mod own;
 pub mod perform;
 pub mod project;
 pub mod smf;

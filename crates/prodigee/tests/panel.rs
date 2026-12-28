@@ -2367,3 +2367,60 @@ fn the_menu_to_add_fits() {
         assert!(r.top() > 0.0 && r.bottom() < 900.0 && r.right() < 1440.0, "{name}: {r:?}");
     }
 }
+
+/// Somebody reads the sentences of the window, and gets a Singer with that voice.
+#[test]
+fn a_voice_is_made_in_its_window() {
+    use prodigee_core::{lyrics, own};
+    let folder = std::env::temp_dir().join(format!("prodigee-studio-{}", std::process::id()));
+    // SAFETY: nothing else in these tests writes the environment, and it is only read by this language
+    unsafe { std::env::set_var("PRODIGEE_VOICES", &folder) };
+    let mut h = open(Project::default(), MockHttpClient::new());
+    h.get_by_label("Audio").click();
+    h.run_steps(3);
+    h.get_by_label("Your own voice…").click();
+    h.run_steps(3);
+    shot(&mut h, "studio");
+    // one of the voices reads for us
+    let read = |line: &str| -> Vec<f32> {
+        let words = lyrics::syllables(line, lyrics::Tongue::Spanish).len();
+        let notes: Vec<_> = (0..words).map(|i| json!({"step": 4.0 + i as f32 * 1.6, "pitch": 48 + i * 5 % 4, "len": 1.6, "vel": 0.8})).collect();
+        let mut p = Project::default();
+        p.apply(&serde_json::from_value::<Vec<Op>>(json!([{"op": "add", "kind": "singer", "id": "s"}, {"op": "set", "id": "s", "params": {"voice": "Bruno", "vibrato": 0}}, {"op": "clip", "id": "s", "clip": 1, "start": 0, "len": 64, "notes": notes}, {"op": "sing", "id": "s", "clip": 1, "text": line}])).unwrap()).unwrap();
+        prodigee_core::analysis::render(&p, &Default::default(), 48000.0, 0.0, words as f32 * 1.6 + 8.0, 0.0, &["s"]).tracks["s"][0].iter().map(|x| *x as f32).collect()
+    };
+    let lines = own::lines(lyrics::Tongue::Spanish);
+    let wait = |h: &mut Harness<App>, what: &str| {
+        let limit = Instant::now() + Duration::from_secs(60);
+        while h.query_by_label_contains(what).is_none() {
+            assert!(Instant::now() < limit, "never: {what}");
+            std::thread::sleep(Duration::from_millis(20));
+            h.step();
+        }
+    };
+    // the first one is read badly
+    h.state_mut().studio.take(read(lines[5]), 48000.0);
+    wait(&mut h, "It does not sound like that sentence");
+    shot(&mut h, "studio_wrong");
+    for line in &lines[..own::FEW] {
+        h.state_mut().studio.take(read(line), 48000.0);
+        h.step();
+    }
+    wait(&mut h, "12 read: enough");
+    h.get_by_label("Make the voice").click();
+    h.run_steps(3);
+    shot(&mut h, "studio_makes");
+    wait(&mut h, "Add a Singer with it");
+    h.run_steps(2);
+    shot(&mut h, "studio_done");
+    h.get_by_label("Add a Singer with it").click();
+    h.run_steps(3);
+    assert!(h.state().project().modules.iter().any(|m| m.kind == "singer" && m.params.get("voice") == Some(&4.0)));
+    assert!(folder.join("mine_es/01.wav").exists() && folder.join("mine_es.voice").exists());
+    h.get_by_label("Erase…").click();
+    h.run_steps(2);
+    h.get_by_label("Yes, erase what I read and the voice").click();
+    h.run_steps(2);
+    assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0);
+    std::fs::remove_dir(folder).unwrap();
+}

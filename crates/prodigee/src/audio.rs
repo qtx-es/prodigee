@@ -86,6 +86,27 @@ impl Audio {
     }
 }
 
+/// A microphone that is heard apart from the song, in one channel.
+pub struct Booth {
+    pub sound: rtrb::Consumer<f32>,
+    pub sr: f64,
+    pub lost: Arc<AtomicBool>,
+    #[cfg(feature = "audio")]
+    _stream: cpal::Stream,
+}
+
+impl Booth {
+    pub fn open(choice: &Choice) -> Result<Booth, String> {
+        #[cfg(feature = "audio")]
+        return card::booth(choice);
+        #[cfg(not(feature = "audio"))]
+        {
+            let _ = choice;
+            Err("compiled without audio".into())
+        }
+    }
+}
+
 /// Nothing plays: for a song that has no window.
 pub fn nothing() -> Audio {
     let (controller, _) = live::pair(&Project::default(), &Takes::new(), 48000.0);
@@ -244,11 +265,57 @@ mod card {
         }
     }
 
-    /// The microphone, at the rate of the engine.
-    pub fn listen(controller: &mut Controller, choice: &Choice, lost: Arc<AtomicBool>) -> Result<cpal::Stream, String> {
+    fn microphone(choice: &Choice) -> Result<cpal::Device, String> {
         let host = cpal::default_host();
         let chosen = choice.input.as_ref().and_then(|n| host.input_devices().ok()?.find(|d| name(d).as_ref() == Some(n)));
-        let device = chosen.or_else(|| host.default_input_device()).ok_or("there is no input device")?;
+        chosen.or_else(|| host.default_input_device()).ok_or_else(|| "there is no input device".into())
+    }
+
+    pub fn booth(choice: &Choice) -> Result<Booth, String> {
+        let device = microphone(choice)?;
+        let config = device.default_input_config().map_err(|e| e.to_string())?;
+        let format = config.sample_format();
+        let config: StreamConfig = config.into();
+        let sr = config.sample_rate as f64;
+        // whoever reads it can be late by some seconds
+        let (sink, sound) = rtrb::RingBuffer::new(config.sample_rate as usize * 8);
+        let lost = Arc::new(AtomicBool::new(false));
+        let stream = match format {
+            SampleFormat::F32 => sit::<f32>(&device, config, choice.first, sink, lost.clone()),
+            SampleFormat::F64 => sit::<f64>(&device, config, choice.first, sink, lost.clone()),
+            SampleFormat::I16 => sit::<i16>(&device, config, choice.first, sink, lost.clone()),
+            SampleFormat::U16 => sit::<u16>(&device, config, choice.first, sink, lost.clone()),
+            SampleFormat::I24 => sit::<cpal::I24>(&device, config, choice.first, sink, lost.clone()),
+            SampleFormat::I32 => sit::<i32>(&device, config, choice.first, sink, lost.clone()),
+            other => return Err(format!("the input gives samples of type {other}")),
+        }
+        .map_err(|e| e.to_string())?;
+        Ok(Booth { sound, sr, lost, _stream: stream })
+    }
+
+    fn sit<T: SizedSample>(device: &cpal::Device, config: StreamConfig, first: usize, mut sink: rtrb::Producer<f32>, lost: Arc<AtomicBool>) -> Result<cpal::Stream, cpal::Error>
+    where
+        f32: FromSample<T>,
+    {
+        let channels = config.channels as usize;
+        let first = if first < channels { first } else { 0 };
+        let stream = device.build_input_stream(
+            config,
+            move |data: &[T], _: &cpal::InputCallbackInfo| {
+                for frame in data.chunks_exact(channels) {
+                    let _ = sink.push(f32::from_sample(frame[first]));
+                }
+            },
+            on_error(lost),
+            None,
+        )?;
+        stream.play()?;
+        Ok(stream)
+    }
+
+    /// The microphone, at the rate of the engine.
+    pub fn listen(controller: &mut Controller, choice: &Choice, lost: Arc<AtomicBool>) -> Result<cpal::Stream, String> {
+        let device = microphone(choice)?;
         let config = device.default_input_config().map_err(|e| e.to_string())?;
         let same = device.supported_input_configs().ok().and_then(|mut all| {
             all.find_map(|c| (c.channels() == config.channels() && c.sample_format() == config.sample_format()).then(|| c.try_with_sample_rate(controller.sr as u32)).flatten())

@@ -46,6 +46,7 @@ All that was asked for is done, tested and in `main`. There is nothing half made
 - **A voice is a table of pairs of sounds**, each one with its spectral envelope, its air and whether the cords move, every 5 ms. There is no audio in it, so the joints are made by moving one envelope to the other (`Singer::frame`). A pair that nobody said takes the nearest one.
 - **It declares 0.28 s of delay** and with that it knows what comes: the consonants are placed before the note, and shortened if they do not fit (`Singer::say`).
 - **To make a voice**: sentences read by one person at 48 kHz, and the moment of each sound in them, by the Montreal Forced Aligner (`align/<name>/s/*.wav` with its `.lab`, and `out/<name>/s/*.TextGrid`); then `tools/voices/build.py work out`. Some 400 sentences are enough. `words.py` makes the list of English. When the library of instruments is made again, `library/voices` has to stay.
+- **One's own voice** (`own.rs`, and its window in `studio.rs`) does the same without other programs: pitch, envelope and air of each sentence, and when each sound happens by moving the time of one of our voices that says the same text (`align`), three times, the last ones with the voice that is being made. Against the aligner of `tools/voices`, vowels start within 5 ms half of the times and 20 to 25 ms nine of ten. The pairs that were not read come from the nearest voice with the difference between both throats. The lines that are read are in `lines/`, ordered by how much each one adds.
 - It was checked with a speech recognizer: alone, it writes nearly all of what the four of them sing. Very high or very breathy it understands less.
 
 ## How to check it
@@ -81,7 +82,7 @@ Good to know:
 
 Nothing of this is urgent.
 
-1. **A voice of one's own, and a neural one.** The first would record a list of sentences in the rack and do by itself what `tools/voices` does. The second would be another engine for the same notes, words and knobs.
+1. **A neural voice.** It would be another engine for the same notes, words and knobs.
 1. **Listen.** The sounds were checked by measuring them, not by ear. The drum machines are the ones that most need an opinion, and the digital one was only tried with test tones as recordings. In the library, the joints of the loops of strings and the balance of the demo song are what an ear should judge.
 2. **Try with real machines**: sound cards with more than two outputs, MIDI keyboards and clocks, and the immersive file in a renderer made by others.
 3. **Other programs in the open window** work only where there are Unix sockets; elsewhere, only the way without a window.

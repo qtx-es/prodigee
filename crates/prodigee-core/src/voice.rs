@@ -3,11 +3,13 @@
 //! files are made, and `library/voices/CREDITS.md` for whose they are.
 
 use crate::lyrics::Tongue;
+use std::path::PathBuf;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicPtr, Ordering::{Acquire, Release}};
 
 /// Their files, in the order of the parameter.
 pub const FILES: [&str; 4] = ["alba", "bruno", "skye", "cole"];
-pub const NAMES: &[&str] = &["Alba", "Bruno", "Skye", "Cole"];
+pub const NAMES: &[&str] = &["Alba", "Bruno", "Skye", "Cole", "Mine", "My English"];
 /// Seconds of each frame.
 pub const HOP: f64 = 0.005;
 /// Of the envelope, and of the air.
@@ -108,6 +110,33 @@ impl Voice {
         })
     }
 
+    /// One with the same sounds as another.
+    pub(crate) fn of(other: &Voice, level: f64, table: Vec<u16>, units: Vec<Unit>, env: Vec<u8>, air: Vec<u8>, voiced: Vec<u8>) -> Option<Voice> {
+        let good = units.len() < NONE as usize && units.iter().all(|u| u.len > 0 && u.cut <= u.len && u.at + u.len <= voiced.len());
+        good.then(|| Voice { tongue: other.tongue, about: "made here".into(), sounds: other.sounds.clone(), place: other.place, vowels: other.vowels.clone(), level, table, units, env, air, voiced })
+    }
+
+    /// As a file.
+    pub fn write(&self) -> Vec<u8> {
+        let text = |x: &[u8]| String::from_utf8_lossy(x).into_owned();
+        let head = ["Mine", if self.tongue == Tongue::English { "en" } else { "es" }, &self.about, &text(&self.sounds), &text(&self.vowels)].join("\t");
+        let mut out = b"PRODVOX1".to_vec();
+        for n in [head.len(), POINTS, BANDS, self.units.len()] {
+            out.extend((n as u16).to_le_bytes());
+        }
+        out.extend((self.voiced.len() as u32).to_le_bytes());
+        out.extend(head.as_bytes());
+        out.extend((self.level as f32).to_le_bytes());
+        self.table.iter().for_each(|t| out.extend(t.to_le_bytes()));
+        for u in &self.units {
+            out.extend((u.at as u32).to_le_bytes());
+            out.extend((u.len as u16).to_le_bytes());
+            out.extend((u.cut as u16).to_le_bytes());
+        }
+        [&self.env, &self.air, &self.voiced].iter().for_each(|x| out.extend(*x));
+        out
+    }
+
     pub fn has(&self, sound: u8) -> bool {
         self.place[sound as usize] != u8::MAX
     }
@@ -151,13 +180,72 @@ impl Voice {
     }
 }
 
-/// All of them, or nothing for those that are not in this computer. The first
-/// time it reads files: not in the audio thread.
-pub fn voices() -> &'static [Option<Voice>; 4] {
-    static VOICES: OnceLock<[Option<Voice>; 4]> = OnceLock::new();
-    VOICES.get_or_init(|| FILES.map(|f| Voice::read(&crate::library::file(&format!("voices/{f}.voice"))?)))
+/// The voices that somebody made here, one for each language, after the others.
+pub const MINE: [&str; 2] = ["mine_es", "mine_en"];
+
+/// Which one it is, in order.
+pub fn which(voice: f64) -> usize {
+    (voice.max(0.0) as usize).min(NAMES.len() - 1)
 }
 
-pub fn voice(which: f64) -> Option<&'static Voice> {
-    voices()[(which.max(0.0) as usize).min(FILES.len() - 1)].as_ref()
+/// The language of each one, also of those that are not here.
+pub fn tongue(voice: f64) -> Tongue {
+    if matches!(which(voice), 2 | 3 | 5) { Tongue::English } else { Tongue::Spanish }
+}
+
+/// Where the ones that are made here are kept: only in this computer.
+pub fn folder() -> Option<PathBuf> {
+    if let Some(folder) = std::env::var_os("PRODIGEE_VOICES") {
+        return Some(folder.into());
+    }
+    let home = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/share")))?;
+    Some(home.join("prodigee/voices"))
+}
+
+/// All of them, or nothing for those that are not in this computer. The ones
+/// that are made here can change while they sound: the old one is never freed,
+/// because the audio thread can be looking at it, and they are few.
+fn places() -> &'static [AtomicPtr<Voice>; NAMES.len()] {
+    static VOICES: OnceLock<[AtomicPtr<Voice>; NAMES.len()]> = OnceLock::new();
+    VOICES.get_or_init(|| {
+        let mut all = std::array::from_fn(|_| AtomicPtr::default());
+        let given = FILES.iter().map(|f| crate::library::file(&format!("voices/{f}.voice")));
+        let made = MINE.iter().map(|f| std::fs::read(folder()?.join(format!("{f}.voice"))).ok());
+        for ((i, place), data) in all.iter_mut().enumerate().zip(given.chain(made)) {
+            if let Some(voice) = data.and_then(|d| Voice::read(&d)).filter(|v| v.tongue == tongue(i as f64)) {
+                *place.get_mut() = Box::leak(Box::new(voice));
+            }
+        }
+        all
+    })
+}
+
+/// The first time it reads files: not in the audio thread.
+pub fn load() {
+    places();
+}
+
+pub fn voice(which_one: f64) -> Option<&'static Voice> {
+    // SAFETY: what is put there is leaked, and nobody changes it after
+    unsafe { places()[which(which_one)].load(Acquire).as_ref() }
+}
+
+/// Puts one that was made here in its place, and it sounds from now on.
+pub fn keep(voice: Voice) -> std::io::Result<()> {
+    let k = (voice.tongue == Tongue::English) as usize;
+    let folder = folder().ok_or_else(|| std::io::Error::other("there is no folder for it"))?;
+    std::fs::create_dir_all(&folder)?;
+    // whole or not at all
+    let (new, file) = (folder.join(format!("{}.new", MINE[k])), folder.join(format!("{}.voice", MINE[k])));
+    std::fs::write(&new, voice.write())?;
+    std::fs::rename(&new, &file)?;
+    places()[FILES.len() + k].store(Box::leak(Box::new(voice)), Release);
+    Ok(())
+}
+
+/// Takes away the one that was made here.
+pub fn forget(tongue: Tongue) -> std::io::Result<()> {
+    let k = (tongue == Tongue::English) as usize;
+    places()[FILES.len() + k].store(std::ptr::null_mut(), Release);
+    std::fs::remove_file(folder().ok_or_else(|| std::io::Error::other("there is no folder for it"))?.join(format!("{}.voice", MINE[k])))
 }

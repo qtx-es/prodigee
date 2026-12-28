@@ -167,6 +167,8 @@ It sings words, in Spanish of Spain (Alba and Bruno) or in English of the United
 
 **Force** goes from a murmur to the stage, **Breath** to a whisper, **Throat** makes the singer larger or smaller, **Singers** makes up to six of them, and all of it can move with the song. The vowel comes on the beat and its consonants before, so the rest of the song waits 0.28 s for it; to play it with the keys, **Timing** live. The song *Velvet engine* has one.
 
+**Your own voice**, in the menu Audio, makes a voice from what you read: 40 sentences in Spanish or in English, one by one. With 12 there is a voice, with 30 it is much better; each one is checked as it is read, and in some seconds the Singer has the voice *Mine* or *My English*. What you did not say comes from the voice that is most like yours, with your timbre. The recordings and the voice stay in `~/.local/share/prodigee/voices` of this computer, are not in the songs, and are erased from the same window. Read only with your own voice, or with that of somebody who agrees.
+
 The voices are in `library/voices` (8 MB) and are measurements of people who read for research, not recordings: `library/voices/CREDITS.md` says whose they are, and asks to name them when a song is published. `tools/voices/build.py` makes them.
 
 ### Prism

@@ -112,3 +112,60 @@ fn nothing_breaks_it() {
         }
     });
 }
+
+/// Somebody reads, here one of the voices with another throat and in a low
+/// monotone, and there is a voice that sings what nobody read.
+#[test]
+fn a_voice_is_made_from_what_somebody_reads() {
+    use prodigee_core::{lyrics::Tongue, own, voice};
+    let lines = own::lines(Tongue::Spanish);
+    assert!(lines.len() > own::ENOUGH && own::lines(Tongue::English).len() > own::ENOUGH);
+    let read: Vec<(String, Vec<f32>, f64)> = std::thread::scope(|scope| {
+        let all: Vec<_> = lines[..own::FEW].iter().map(|line| scope.spawn(move || {
+            let many = prodigee_core::lyrics::syllables(line, Tongue::Spanish).len();
+            let notes: Vec<(f32, u8, f32)> = (0..many).map(|i| (4.0 + i as f32 * 1.6, 48 + (i * 5 % 4) as u8, 1.6)).collect();
+            let x = sung(&project(json!({"voice": "Bruno", "size": 1.5, "vibrato": 0, "human": 0.2}), &notes, line), many as f32 * 1.6 + 8.0);
+            (line.to_string(), x.iter().map(|x| *x as f32).collect(), SR)
+        })).collect();
+        all.into_iter().map(|t| t.join().unwrap()).collect()
+    });
+    assert_eq!(own::check(&read[0].1, SR, 0, Tongue::Spanish), Ok(()));
+    // another sentence, silence, and one that breaks
+    assert!(own::check(&read[1].1, SR, 0, Tongue::Spanish).is_err());
+    assert!(own::check(&[0.0; 96000], SR, 0, Tongue::Spanish).is_err());
+    assert!(own::check(&read[0].1.iter().map(|x| (x * 50.0).clamp(-1.0, 1.0)).collect::<Vec<_>>(), SR, 0, Tongue::Spanish).is_err());
+    assert!(own::check(&[f32::NAN; 96000], SR, 0, Tongue::Spanish).is_err());
+
+    let bases = [voice::voice(0.0).unwrap(), voice::voice(1.0).unwrap()];
+    let (made, fits) = own::make(&read, &bases, &|_| ()).unwrap();
+    assert_eq!(fits.len(), read.len());
+    // it knows all of the sounds, also those that were not in what was read
+    for a in bases[0].sounds() {
+        for b in bases[0].sounds() {
+            assert!(made.unit(*a, *b).is_some() || bases[1].unit(*a, *b).is_none() || bases[0].unit(*a, *b).is_none(), "{}{}", *a as char, *b as char);
+        }
+    }
+    let file = made.write();
+    let again = voice::Voice::read(&file).unwrap();
+    assert!(again.write() == file);
+    assert!(voice::Voice::read(&file[..file.len() - 9]).is_none());
+
+    // it is kept in its folder, sings in tune, and goes away
+    let folder = std::env::temp_dir().join(format!("prodigee-voices-{}", std::process::id()));
+    // SAFETY: only this test reads it, and nobody else writes the environment
+    unsafe { std::env::set_var("PRODIGEE_VOICES", &folder) };
+    voice::keep(made).unwrap();
+    let notes = [(4.0, 50, 8.0), (12.0, 55, 8.0), (20.0, 53, 8.0)];
+    let p = project(json!({"voice": "Mine", "vibrato": 0, "human": 0, "level": 0}), &notes, "luna de miel");
+    let x = sung(&p, 40.0);
+    for (step, pitch, _) in [notes[0], notes[1]] {
+        let mid = at(&x, step as f64 + 3.0, step as f64 + 5.0);
+        let want = 440.0 * 2f64.powf((pitch as f64 - 69.0) / 12.0);
+        assert!((hertz(mid, want) / want).log2().abs() * 1200.0 < 20.0 && loud(mid) > 0.01, "{pitch} {}", loud(mid));
+    }
+    assert!(folder.join("mine_es.voice").exists());
+    voice::forget(Tongue::Spanish).unwrap();
+    assert!(voice::voice(4.0).is_none() && !folder.join("mine_es.voice").exists());
+    assert!(loud(&sung(&p, 40.0)) == 0.0);
+    std::fs::remove_dir(folder).unwrap();
+}

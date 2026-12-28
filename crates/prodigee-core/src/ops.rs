@@ -338,7 +338,7 @@ impl Project {
                 let at = self.position(id)?;
                 let module = &mut self.modules[at];
                 let voice = module.params.get("voice").copied().unwrap_or(0.0);
-                let tongue = if module.kind == "singer" && voice > 1.5 { Tongue::English } else { Tongue::Spanish };
+                let tongue = if module.kind == "singer" { crate::voice::tongue(voice as f64) } else { Tongue::Spanish };
                 let have: Vec<_> = module.clips.iter().map(|c| c.clip.to_string()).collect();
                 let Some(Content::Notes(notes)) = module.clips.iter_mut().find(|c| c.clip == *clip).map(|c| &mut c.content) else {
                     return Err(format!("`{id}` has no clip {clip} with notes (it has: {})", have.join(", ")));

@@ -13,6 +13,7 @@ mod piano;
 mod rack;
 mod room;
 mod screen;
+mod studio;
 mod safe;
 pub mod sequencer;
 mod tune;

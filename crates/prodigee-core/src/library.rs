@@ -304,7 +304,12 @@ pub fn credits(project: &Project) -> Vec<String> {
         }
     }
     for m in project.modules.iter().filter(|m| m.kind == "singer") {
-        let line = if m.params.get("voice").copied().unwrap_or(0.0) < 1.5 {
+        let voice = m.params.get("voice").copied().unwrap_or(0.0) as f64;
+        if crate::voice::which(voice) >= crate::voice::FILES.len() {
+            // what it did not say came from one of the others
+            continue;
+        }
+        let line = if crate::voice::tongue(voice) == crate::lyrics::Tongue::Spanish {
             "the Sharvard Corpus by V. Aubanel, M. L. García Lecumberri and M. Cooke (CC BY 4.0)"
         } else {
             "the VCTK Corpus by J. Yamagishi, C. Veaux and K. MacDonald (CC BY 4.0)"
