@@ -1,11 +1,18 @@
 //! What makes space, moves the pitch, turns, and the storm.
 
+use crate::hue;
 use super::*;
 use crate::look;
 
-const SKY: Color32 = Color32::from_rgb(142, 160, 244);
-const FIRE: Color32 = Color32::from_rgb(238, 128, 72);
-const SIDES: [Color32; 2] = [Color32::from_rgb(170, 146, 240), Color32::from_rgb(110, 206, 196)];
+fn sky() -> Color32 {
+    hue::rgb(142, 160, 244)
+}
+fn fire() -> Color32 {
+    hue::rgb(238, 128, 72)
+}
+fn sides() -> [Color32; 2] {
+    [hue::rgb(170, 146, 240), hue::rgb(110, 206, 196)]
+}
 
 fn under(painter: &Painter, curve: &[Pos2], bottom: f32, color: Color32) {
     for w in curve.windows(2) {
@@ -16,7 +23,7 @@ fn under(painter: &Painter, curve: &[Pos2], bottom: f32, color: Color32) {
 /// What is left of a hit, as time goes by.
 pub fn skies(s: &mut Screen) {
     let rect = s.rect;
-    s.painter(rect).rect_filled(rect, 3.0, PIT);
+    s.painter(rect).rect_filled(rect, 3.0, hue::pit());
     let frozen = s.get("freeze") > 0.5;
     let walls = ["gated", "backwards"].contains(&s.module.spec().param("sky").map(|p| p.show(s.module.get(p))).unwrap_or_default().as_str());
     let (decay, before) = (s.get("decay"), s.get("predelay"));
@@ -28,22 +35,22 @@ pub fn skies(s: &mut Screen) {
     let painter = s.painter(rect);
     for n in 0..=4 {
         let t = whole * n as f32 / 4.0;
-        painter.vline(x(t), rect.y_range(), Stroke::new(1.0, GRID));
-        painter.text(pos2(x(t) + 3.0, rect.bottom() - 2.0), Align2::LEFT_BOTTOM, if whole < 2.0 { format!("{:.0} ms", t * 1000.0) } else { format!("{t} s") }, FontId::proportional(9.0), shade(DIM, 0.7));
+        painter.vline(x(t), rect.y_range(), Stroke::new(1.0, hue::grid()));
+        painter.text(pos2(x(t) + 3.0, rect.bottom() - 2.0), Align2::LEFT_BOTTOM, if whole < 2.0 { format!("{:.0} ms", t * 1000.0) } else { format!("{t} s") }, FontId::proportional(9.0), shade(hue::dim(), 0.7));
     }
     let n = (rect.width() / 2.0) as usize;
     let values = s.values.clone();
     let curve: Vec<Pos2> = (0..=n).map(|i| whole * i as f32 / n as f32).map(|t| pos2(x(t), y(draw::sky(&values, t)))).collect();
-    under(&painter, &curve, rect.bottom(), SKY.gamma_multiply(0.12));
+    under(&painter, &curve, rect.bottom(), sky().gamma_multiply(0.12));
     // grains of the tail, always the same ones
     for (i, p) in curve.iter().enumerate().step_by(3) {
         let throw = ((i * 7919) % 101) as f32 / 101.0;
-        painter.vline(p.x, p.y + (rect.bottom() - p.y) * throw * 0.7..=rect.bottom(), Stroke::new(1.0, SKY.gamma_multiply(0.22)));
+        painter.vline(p.x, p.y + (rect.bottom() - p.y) * throw * 0.7..=rect.bottom(), Stroke::new(1.0, sky().gamma_multiply(0.22)));
     }
-    painter.add(Shape::line(curve, Stroke::new(2.0, INK)));
-    painter.vline(x(0.0), y(0.0)..=rect.bottom(), Stroke::new(2.0, LIT));
+    painter.add(Shape::line(curve, Stroke::new(2.0, hue::ink())));
+    painter.vline(x(0.0), y(0.0)..=rect.bottom(), Stroke::new(2.0, hue::lit()));
     if frozen {
-        painter.text(rect.center(), Align2::CENTER_CENTER, "frozen", FontId::proportional(13.0), LIT);
+        painter.text(rect.center(), Align2::CENTER_CENTER, "frozen", FontId::proportional(13.0), hue::lit());
         return;
     }
     // where it is 30 dB lower: it goes with the hand
@@ -54,23 +61,23 @@ pub fn skies(s: &mut Screen) {
         let op = s.set("decay", decay * (1.0 + delta.x / (at.x - x(before)).max(20.0)));
         s.drag("The tail", vec![op]);
     }
-    s.painter(rect).circle(at, 7.0, SKY, Stroke::new(1.5, if r.hovered() || r.dragged() { INK } else { PIT }));
+    s.painter(rect).circle(at, 7.0, sky(), Stroke::new(1.5, if r.hovered() || r.dragged() { hue::ink() } else { hue::pit() }));
     r.on_hover_text(format!("{decay:.2} s: to a side it lasts more or less"));
 }
 
 /// The repeats of both ladders: when they come and at what pitch.
 pub fn ladders(s: &mut Screen) {
     let rect = s.rect;
-    s.painter(rect).rect_filled(rect, 3.0, PIT);
+    s.painter(rect).rect_filled(rect, 3.0, hue::pit());
     let painter = s.painter(rect);
     const LONG: f32 = 2.0;
     let x = |t: f32| rect.left() + 14.0 + t / LONG * (rect.width() - 28.0);
     let y = |semi: f32| rect.center().y - semi / 30.0 * (rect.height() / 2.0 - 8.0);
     for octave in -2..=2 {
-        painter.hline(rect.x_range(), y(octave as f32 * 12.0), Stroke::new(1.0, if octave == 0 { Color32::from_gray(74) } else { GRID }));
+        painter.hline(rect.x_range(), y(octave as f32 * 12.0), Stroke::new(1.0, if octave == 0 { hue::gray(74) } else { hue::grid() }));
     }
     for n in 0..=4 {
-        painter.text(pos2(x(n as f32 * 0.5), rect.bottom() - 2.0), Align2::CENTER_BOTTOM, format!("{} s", n as f32 * 0.5), FontId::proportional(9.0), shade(DIM, 0.7));
+        painter.text(pos2(x(n as f32 * 0.5), rect.bottom() - 2.0), Align2::CENTER_BOTTOM, format!("{} s", n as f32 * 0.5), FontId::proportional(9.0), shade(hue::dim(), 0.7));
     }
     for (k, name) in ["a", "b"].into_iter().enumerate() {
         let key = |what: &str| format!("{name}_{what}");
@@ -86,8 +93,8 @@ pub fn ladders(s: &mut Screen) {
             if have < 0.06 || at.x > rect.right() || !rect.y_range().contains(at.y) {
                 break;
             }
-            painter.line_segment([last, at], Stroke::new(1.5, SIDES[k].gamma_multiply(0.25 + 0.35 * have)));
-            painter.circle_filled(at, 2.0 + 4.0 * have, SIDES[k].gamma_multiply(0.3 + 0.6 * have.min(1.0)));
+            painter.line_segment([last, at], Stroke::new(1.5, sides()[k].gamma_multiply(0.25 + 0.35 * have)));
+            painter.circle_filled(at, 2.0 + 4.0 * have, sides()[k].gamma_multiply(0.3 + 0.6 * have.min(1.0)));
             last = at;
             have *= climb;
         }
@@ -112,27 +119,27 @@ pub fn ladders(s: &mut Screen) {
         if r.drag_stopped() {
             s.ui.data_mut(|d| d.remove::<f32>(waits));
         }
-        s.painter(rect).circle(at, 8.5, SIDES[k], Stroke::new(1.5, if r.hovered() || r.dragged() { INK } else { PIT }));
-        s.painter(rect).text(at, Align2::CENTER_CENTER, name.to_uppercase(), FontId::proportional(10.0), PIT);
+        s.painter(rect).circle(at, 8.5, sides()[k], Stroke::new(1.5, if r.hovered() || r.dragged() { hue::ink() } else { hue::pit() }));
+        s.painter(rect).text(at, Align2::CENTER_CENTER, name.to_uppercase(), FontId::proportional(10.0), hue::pit());
         r.on_hover_text(format!("{step:+.2} semitones, {time:.3} s: up its pitch, to a side its delay"));
     }
-    s.painter(rect).circle_filled(pos2(x(0.0), y(0.0)), 4.0, LIT);
+    s.painter(rect).circle_filled(pos2(x(0.0), y(0.0)), 4.0, hue::lit());
 }
 
 /// The horn and the drum from above, as they turn now.
 pub fn merry(s: &mut Screen) {
     let rect = s.rect;
     let painter = s.painter(rect);
-    painter.rect_filled(rect, 3.0, PIT);
+    painter.rect_filled(rect, 3.0, hue::pit());
     let said = s.controller.said(s.id);
     let far = s.get("far");
     let angle = s.get("angle").to_radians();
-    for (k, (name, color)) in [("Horn", Color32::from_rgb(226, 172, 96)), ("Drum", Color32::from_rgb(178, 112, 76))].into_iter().enumerate() {
+    for (k, (name, color)) in [("Horn", hue::rgb(226, 172, 96)), ("Drum", hue::rgb(178, 112, 76))].into_iter().enumerate() {
         let middle = pos2(rect.left() + rect.width() * (0.3 + 0.4 * k as f32), rect.center().y - 4.0);
         let r = rect.height() * 0.33;
         let (turn, speed) = (said[2 * k] * std::f32::consts::TAU, said[2 * k + 1]);
-        painter.rect(Rect::from_center_size(middle, Vec2::splat(r * 2.3)), 5.0, look::mix(PIT, color, 0.1), Stroke::new(1.0, look::mix(PIT, color, 0.35)), StrokeKind::Inside);
-        painter.circle(middle, r, look::mix(PIT, color, 0.16), Stroke::new(1.0, color.gamma_multiply(0.5)));
+        painter.rect(Rect::from_center_size(middle, Vec2::splat(r * 2.3)), 5.0, look::mix(hue::pit(), color, 0.1), Stroke::new(1.0, look::mix(hue::pit(), color, 0.35)), StrokeKind::Inside);
+        painter.circle(middle, r, look::mix(hue::pit(), color, 0.16), Stroke::new(1.0, color.gamma_multiply(0.5)));
         // the mouth opens towards the front
         let to = |a: f32, d: f32| middle + vec2(a.sin(), -a.cos()) * d;
         let open = if k == 0 { 0.32 } else { 0.6 };
@@ -144,9 +151,9 @@ pub fn merry(s: &mut Screen) {
         painter.circle_filled(middle, r * 0.14, color);
         for side in [-0.5, 0.5] {
             let at = to(side * angle, r * (1.25 + 0.35 * far));
-            painter.circle(at, 4.5, INK, Stroke::new(1.5, PIT));
+            painter.circle(at, 4.5, hue::ink(), Stroke::new(1.5, hue::pit()));
         }
-        painter.text(pos2(middle.x, rect.bottom() - 3.0), Align2::CENTER_BOTTOM, format!("{name}  {speed:.1} Hz"), FontId::proportional(11.0), DIM);
+        painter.text(pos2(middle.x, rect.bottom() - 3.0), Align2::CENTER_BOTTOM, format!("{name}  {speed:.1} Hz"), FontId::proportional(11.0), hue::dim());
     }
     // the speed is what one plays: it is changed here too
     let now = s.get("speed") as usize;
@@ -158,8 +165,8 @@ pub fn merry(s: &mut Screen) {
             s.drag("The speed", vec![op]);
         }
         let on = now == i;
-        s.painter(rect).rect_filled(r.rect, 5.0, if on { LIT } else if r.hovered() { Color32::from_gray(58) } else { Color32::from_gray(38) });
-        s.painter(rect).text(at, Align2::CENTER_CENTER, name, look::strong(12.0), if on { look::ink_on(LIT) } else { INK });
+        s.painter(rect).rect_filled(r.rect, 5.0, if on { hue::full() } else if r.hovered() { hue::gray(58) } else { hue::gray(38) });
+        s.painter(rect).text(at, Align2::CENTER_CENTER, name, look::strong(12.0), if on { look::ink_on(hue::lit()) } else { hue::ink() });
     }
 }
 
@@ -176,11 +183,11 @@ pub fn weather(s: &mut Screen) {
         let one = Rect::from_min_size(pos2(rect.left() + k as f32 * (wide + gap), rect.top()), vec2(wide, rect.height()));
         let name = ["a", "b", "c"][k];
         let painter = s.painter(one);
-        painter.rect_filled(one, 3.0, PIT);
+        painter.rect_filled(one, 3.0, hue::pit());
         let (cx, cy) = (one.center().x, one.center().y + 4.0);
         let (kx, ky) = (one.width() / 2.0 - 8.0, one.height() / 2.0 - 18.0);
-        painter.hline(one.x_range(), cy, Stroke::new(1.0, GRID));
-        painter.vline(cx, one.y_range(), Stroke::new(1.0, GRID));
+        painter.hline(one.x_range(), cy, Stroke::new(1.0, hue::grid()));
+        painter.vline(cx, one.y_range(), Stroke::new(1.0, hue::grid()));
         let n = (one.width() / 2.0) as usize;
         let xs: Vec<f32> = (0..=n).map(|i| i as f32 / n as f32 * 2.0 - 1.0).collect();
         let ys = draw::bent(&values, k, &xs);
@@ -188,13 +195,13 @@ pub fn weather(s: &mut Screen) {
         let curve: Vec<Pos2> = xs.iter().zip(&ys).map(|(x, y)| pos2(cx + x * kx, cy - y / most * ky)).collect();
         // what is used of it now
         let used: Vec<Pos2> = curve.iter().zip(&xs).filter(|(_, x)| x.abs() <= loud).map(|(p, _)| *p).collect();
-        painter.add(Shape::line(curve, Stroke::new(1.5, look::mix(PIT, INK, 0.6))));
+        painter.add(Shape::line(curve, Stroke::new(1.5, look::mix(hue::pit(), hue::ink(), 0.6))));
         if used.len() > 1 {
-            painter.add(Shape::line(used, Stroke::new(3.0, FIRE)));
+            painter.add(Shape::line(used, Stroke::new(3.0, fire())));
         }
         let shown = s.module.spec().param(&format!("{name}_bend")).map(|p| p.show(s.module.get(p))).unwrap_or_default();
-        painter.text(one.left_top() + vec2(7.0, 5.0), Align2::LEFT_TOP, parts[k], look::strong(11.0), DIM);
-        painter.text(one.right_top() + vec2(-7.0, 5.0), Align2::RIGHT_TOP, shown, FontId::proportional(11.0), INK);
+        painter.text(one.left_top() + vec2(7.0, 5.0), Align2::LEFT_TOP, parts[k], look::strong(11.0), hue::dim());
+        painter.text(one.right_top() + vec2(-7.0, 5.0), Align2::RIGHT_TOP, shown, FontId::proportional(11.0), hue::ink());
         let key = format!("{name}_drive");
         let r = s.handle(one.center(), one.size(), &key);
         if let Some(delta) = s.moved(&r) {
@@ -202,8 +209,8 @@ pub fn weather(s: &mut Screen) {
             s.drag(&format!("Stage {}", k + 1), vec![op]);
         }
         if r.hovered() || r.dragged() {
-            s.painter(one).rect_stroke(one, 3.0, Stroke::new(1.0, FIRE.gamma_multiply(0.7)), StrokeKind::Inside);
-            s.painter(one).text(one.left_bottom() + vec2(7.0, -5.0), Align2::LEFT_BOTTOM, format!("{:.1} dB", s.get(&key)), FontId::proportional(11.0), FIRE);
+            s.painter(one).rect_stroke(one, 3.0, Stroke::new(1.0, fire().gamma_multiply(0.7)), StrokeKind::Inside);
+            s.painter(one).text(one.left_bottom() + vec2(7.0, -5.0), Align2::LEFT_BOTTOM, format!("{:.1} dB", s.get(&key)), FontId::proportional(11.0), fire());
         }
     }
 }

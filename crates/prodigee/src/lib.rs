@@ -4,6 +4,7 @@ pub mod desk;
 pub mod export;
 mod grid;
 mod hand;
+mod hue;
 mod keys;
 mod look;
 pub mod mcp;

@@ -1,11 +1,14 @@
 //! The screens of what goes before an instrument: steps, a scale, a map of
 //! drums, and the keys that go in and come out.
 
+use crate::hue;
 use super::samples::button;
 use super::*;
 use prodigee_core::modules::player::{arp, beat, chords, drummer, four_minds, lanes, lit, low_line, mutator, progress, stacked, steps};
 
-const IN: Color32 = Color32::from_rgb(104, 170, 236);
+fn coming() -> Color32 {
+    hue::rgb(104, 170, 236)
+}
 const KEYS_TALL: f32 = 40.0;
 
 pub fn height(kind: &str) -> f32 {
@@ -67,19 +70,19 @@ fn keys(s: &mut Screen, rect: Rect) {
     places.sort_by_key(|(p, _)| black(*p));
     for (pitch, key) in places {
         let (out, held) = (lit(&said, pitch), lit(&said[8..], pitch));
-        let plain = if black(pitch) { Color32::from_gray(34) } else { Color32::from_gray(196) };
-        painter.rect_filled(key, 1.0, if out { LIT } else { plain });
+        let plain = if black(pitch) { hue::gray(34) } else { hue::gray(196) };
+        painter.rect_filled(key, 1.0, if out { hue::lit() } else { plain });
         if held {
-            painter.rect_filled(key.with_min_y(key.bottom() - 9.0), 1.0, IN);
+            painter.rect_filled(key.with_min_y(key.bottom() - 9.0), 1.0, coming());
         }
         if pitch % 12 == 0 {
-            painter.text(key.center_bottom() - vec2(0.0, 1.0), Align2::CENTER_BOTTOM, pitch / 12 - 1, FontId::proportional(8.0), Color32::from_gray(90));
+            painter.text(key.center_bottom() - vec2(0.0, 1.0), Align2::CENTER_BOTTOM, pitch / 12 - 1, FontId::proportional(8.0), hue::gray(90));
         }
     }
 }
 
 fn arpeggio(s: &mut Screen, rect: Rect) {
-    s.painter(rect).rect_filled(rect, 3.0, PIT);
+    s.painter(rect).rect_filled(rect, 3.0, hue::pit());
     let length = s.get("length") as usize;
     let pattern = s.get("order") as usize == 6;
     let now = s.controller.said(s.id)[16] as usize;
@@ -89,7 +92,7 @@ fn arpeggio(s: &mut Screen, rect: Rect) {
     let row = (rect.height() - bars - 4.0) / 4.0;
     for (i, name) in ["Velocity", "Notes", "Move", "Tie"].into_iter().enumerate() {
         let y = if i == 0 { rect.top() + bars / 2.0 } else { rect.top() + bars + [0.0, 0.5 * row, 1.5 * row + 5.0, 2.5 * row + 5.0][i] };
-        text(s.ui, pos2(rect.left() + 6.0, y), Align2::LEFT_CENTER, name, 9.5, if i == 0 || pattern || i == 3 { DIM } else { Color32::from_gray(84) });
+        text(s.ui, pos2(rect.left() + 6.0, y), Align2::LEFT_CENTER, name, 9.5, if i == 0 || pattern || i == 3 { hue::dim() } else { hue::gray(84) });
     }
     for step in 0..arp::STEPS {
         let at = arp::FIRST + step * arp::EACH;
@@ -99,9 +102,9 @@ fn arpeggio(s: &mut Screen, rect: Rect) {
         let column = Rect::from_min_size(pos2(rect.left() + names + step as f32 * wide, rect.top()), vec2(wide - 2.0, rect.height())).shrink2(vec2(0.0, 2.0));
         let faint = |c: Color32| if inside { c } else { shade(c, 0.35) };
         if now == step + 1 {
-            s.painter(rect).rect_filled(column, 2.0, Color32::from_gray(54));
+            s.painter(rect).rect_filled(column, 2.0, hue::gray(54));
         } else if step % 4 == 0 {
-            s.painter(rect).rect_filled(column, 2.0, Color32::from_gray(32));
+            s.painter(rect).rect_filled(column, 2.0, hue::gray(32));
         }
         // a click turns it on or off; up and down, its velocity
         let bar = column.with_max_y(column.top() + bars - 6.0).shrink2(vec2(3.0, 0.0));
@@ -117,9 +120,9 @@ fn arpeggio(s: &mut Screen, rect: Rect) {
             s.drag(&format!("Velocity of step {}", step + 1), ops);
         }
         let painter = s.painter(rect);
-        painter.rect_stroke(bar, 2.0, Stroke::new(1.0, if r.hovered() { LIT } else { faint(Color32::from_gray(76)) }), StrokeKind::Inside);
+        painter.rect_stroke(bar, 2.0, Stroke::new(1.0, if r.hovered() { hue::lit() } else { faint(hue::gray(76)) }), StrokeKind::Inside);
         if on {
-            painter.rect_filled(bar.with_min_y(bar.bottom() - bar.height() * values[1]).shrink(2.0), 1.0, faint(LIT));
+            painter.rect_filled(bar.with_min_y(bar.bottom() - bar.height() * values[1]).shrink(2.0), 1.0, faint(hue::full()));
         }
         // which of the held keys: the lowest, the second…
         let mut y = column.top() + bars;
@@ -134,10 +137,10 @@ fn arpeggio(s: &mut Screen, rect: Rect) {
                     let op = s.set(key(3), (mask ^ 1 << note) as f32);
                     s.actions.push(Action::Edit(format!("Notes of step {} of {}", step + 1, s.id), vec![op]));
                 }
-                let color = if set { Color32::from_rgb(96, 190, 150) } else { Color32::from_gray(50) };
+                let color = if set { hue::rgb(96, 190, 150) } else { hue::gray(50) };
                 let color = if pattern { faint(color) } else { shade(color, 0.5) };
                 s.painter(rect).rect_filled(cell.shrink(0.5), 1.0, if r.hovered() { shade(color, 1.4) } else { color });
-                s.painter(rect).text(cell.center(), Align2::CENTER_CENTER, note + 1, FontId::proportional(8.0), if set { PIT } else { DIM });
+                s.painter(rect).text(cell.center(), Align2::CENTER_CENTER, note + 1, FontId::proportional(8.0), if set { hue::pit() } else { hue::dim() });
             }
         }
         y += row + 6.0;
@@ -157,7 +160,7 @@ fn arpeggio(s: &mut Screen, rect: Rect) {
             }
         }
         let shown = if values[4] == 0.0 { "0".to_string() } else { format!("{:+}", values[4]) };
-        let color = if values[4] == 0.0 { DIM } else { LIT };
+        let color = if values[4] == 0.0 { hue::dim() } else { hue::lit() };
         s.painter(rect).text(cell.center(), Align2::CENTER_CENTER, shown, FontId::proportional(10.0), if pattern { faint(color) } else { shade(color, 0.5) });
         let tie = cell.translate(vec2(0.0, row));
         let r = s.handle(tie.center(), tie.size(), &format!("step {} tie", step + 1));
@@ -165,7 +168,7 @@ fn arpeggio(s: &mut Screen, rect: Rect) {
             let op = s.set(key(2), 1.0 - values[2]);
             s.actions.push(Action::Edit(format!("Tie of step {} of {}", step + 1, s.id), vec![op]));
         }
-        let color = if values[2] > 0.5 { Color32::from_rgb(178, 132, 236) } else { Color32::from_gray(50) };
+        let color = if values[2] > 0.5 { hue::rgb(178, 132, 236) } else { hue::gray(50) };
         s.painter(rect).rect_filled(tie.shrink2(vec2(0.0, 2.0)), 2.0, if r.hovered() { shade(color, 1.4) } else { faint(color) });
     }
 }
@@ -194,10 +197,10 @@ fn bars(s: &mut Screen, row: Rect, name: &str, first: usize, length: usize, now:
         let on = step < length;
         let here = on && now == step && s.controller.playing();
         let painter = s.painter(row);
-        painter.rect_filled(cell, 1.0, Color32::from_gray(if here { 58 } else { 34 }));
-        painter.rect_filled(bar, 1.0, if on { shade(color, if here { 1.3 } else { 0.9 }) } else { Color32::from_gray(54) });
+        painter.rect_filled(cell, 1.0, hue::gray(if here { 58 } else { 34 }));
+        painter.rect_filled(bar, 1.0, if on { shade(color, if here { 1.3 } else { 0.9 }) } else { hue::gray(54) });
         if p.min < 0.0 && on {
-            painter.text(cell.center_top() + vec2(0.0, 1.0), Align2::CENTER_TOP, format!("{:+}", s.values[first + step]), FontId::proportional(8.0), INK);
+            painter.text(cell.center_top() + vec2(0.0, 1.0), Align2::CENTER_TOP, format!("{:+}", s.values[first + step]), FontId::proportional(8.0), hue::ink());
         }
     }
 }
@@ -224,7 +227,7 @@ fn letters(s: &mut Screen, bar: Rect, many: usize, length: usize) -> (usize, Opt
         // those that will sound have a line, and the one that does, a brighter one
         if (0..row).any(|k| (first + k) % many == i) {
             let line = Rect::from_min_size(r.left_bottom() + vec2(3.0, 1.0), vec2(r.width() - 6.0, 2.0));
-            s.painter(bar.expand(4.0)).rect_filled(line, 1.0, if sounds == Some(i) { INK } else { shade(LIT, 0.6) });
+            s.painter(bar.expand(4.0)).rect_filled(line, 1.0, if sounds == Some(i) { hue::ink() } else { shade(hue::lit(), 0.6) });
         }
     }
     (page, sounds)
@@ -267,7 +270,9 @@ fn whole(s: &mut Screen, bar: Rect, first: usize, count: usize, turn: impl Fn(&[
     }
 }
 
-const HITS: [Color32; 3] = [LIT, Color32::from_rgb(226, 92, 70), Color32::from_rgb(150, 124, 74)];
+fn hits() -> [Color32; 3] {
+    [hue::full(), hue::rgb(226, 92, 70), hue::rgb(150, 124, 74)]
+}
 
 /// The buttons of a drum machine: a row for each drum.
 fn buttons(s: &mut Screen, rect: Rect) {
@@ -309,7 +314,7 @@ fn buttons(s: &mut Screen, rect: Rect) {
     };
     whole(s, bar, first, beat::ROWS * 4, turn, chance);
 
-    s.painter(body).rect_filled(body, 3.0, PIT);
+    s.painter(body).rect_filled(body, 3.0, hue::pit());
     let names = 62.0;
     let wide = (body.width() - names - 4.0) / beat::STEPS as f32;
     let tall = body.height() / beat::ROWS as f32;
@@ -365,19 +370,19 @@ fn buttons(s: &mut Screen, rect: Rect) {
         if r.clicked() {
             s.actions.push(Action::Preview(s.id.into(), note as u8));
         }
-        s.painter(label).rect_filled(label, 2.0, Color32::from_gray(if r.hovered() { 60 } else { 40 }));
-        s.painter(label).text(label.left_center() + vec2(4.0, 0.0), Align2::LEFT_CENTER, s.module.spec().params[beat::NOTES + row].label, FontId::proportional(9.5), INK);
+        s.painter(label).rect_filled(label, 2.0, hue::gray(if r.hovered() { 60 } else { 40 }));
+        s.painter(label).text(label.left_center() + vec2(4.0, 0.0), Align2::LEFT_CENTER, s.module.spec().params[beat::NOTES + row].label, FontId::proportional(9.5), hue::ink());
         r.on_hover_text(format!("{}: a click plays it", note_name(note)));
         for step in 0..beat::STEPS {
             let cell = Rect::from_min_size(pos2(field.left() + step as f32 * wide, y), vec2(wide, tall)).shrink(1.5);
             let (hit, flam) = state(s, row, step);
-            let base = Color32::from_gray(if now == Some(step) { 74 } else if step / 4 % 2 == 0 { 48 } else { 38 });
-            let color = hit.map_or(base, |h| HITS[h]);
+            let base = hue::gray(if now == Some(step) { 74 } else if step / 4 % 2 == 0 { 48 } else { 38 });
+            let color = hit.map_or(base, |h| hits()[h]);
             let color = if step < length { color } else { shade(color, 0.4) };
             let painter = s.painter(body);
             painter.rect_filled(cell, 2.0, if now == Some(step) && hit.is_some() { shade(color, 1.3) } else { color });
             if flam {
-                painter.circle_filled(cell.right_top() + vec2(-6.0, 6.0), 2.5, if hit.is_some() { PIT } else { DIM });
+                painter.circle_filled(cell.right_top() + vec2(-6.0, 6.0), 2.5, if hit.is_some() { hue::pit() } else { hue::dim() });
             }
         }
     }
@@ -411,18 +416,18 @@ fn sequence(s: &mut Screen, rect: Rect) {
     };
     whole(s, bar, first, steps::STEPS * steps::LANES, turn, chance);
 
-    s.painter(body).rect_filled(body, 3.0, PIT);
+    s.painter(body).rect_filled(body, 3.0, hue::pit());
     let shown = s.controller.said(s.id)[16] as usize;
     let now = if sounds == Some(page) && shown > 0 { (shown - 1) % length.max(1) } else { usize::MAX };
     let names = 62.0;
     let ties = 16.0;
     let part = (body.height() - ties) / 10.0;
     let mut y = body.top();
-    let colors = [Color32::from_rgb(96, 190, 150), LIT, Color32::from_rgb(178, 132, 236), IN];
+    let colors = [hue::rgb(96, 190, 150), hue::lit(), hue::rgb(178, 132, 236), coming()];
     for (lane, (name, tall)) in [("Note", part * 4.4), ("Velocity", part * 2.6), ("Tie", ties), ("Curve", part * 3.0)].into_iter().enumerate() {
         let row = Rect::from_min_size(pos2(body.left() + names, y), vec2(body.width() - names - 4.0, tall)).shrink2(vec2(0.0, 2.0));
         y += tall;
-        text(s.ui, pos2(body.left() + 6.0, row.center().y), Align2::LEFT_CENTER, name, 9.5, DIM);
+        text(s.ui, pos2(body.left() + 6.0, row.center().y), Align2::LEFT_CENTER, name, 9.5, hue::dim());
         let first = first + lane * steps::STEPS;
         if lane != 2 {
             bars(s, row, name, first, length, now, colors[lane]);
@@ -437,7 +442,7 @@ fn sequence(s: &mut Screen, rect: Rect) {
                 let op = s.set(s.module.spec().params[first + step].key, if on { 0.0 } else { 1.0 });
                 s.actions.push(Action::Edit(format!("Tie of {}", s.id), vec![op]));
             }
-            let color = if on { colors[2] } else { Color32::from_gray(if r.hovered() { 66 } else { 44 }) };
+            let color = if on { colors[2] } else { hue::gray(if r.hovered() { 66 } else { 44 }) };
             s.painter(row).rect_filled(cell, 2.0, if step < length { color } else { shade(color, 0.5) });
         }
     }
@@ -446,20 +451,20 @@ fn sequence(s: &mut Screen, rect: Rect) {
 /// Four lanes that turn by themselves: bars that are drawn with the mouse, and at
 /// the end of each one, where it goes back to its start.
 fn polymeter(s: &mut Screen, rect: Rect) {
-    s.painter(rect).rect_filled(rect, 3.0, PIT);
+    s.painter(rect).rect_filled(rect, 3.0, hue::pit());
     let now = s.controller.said(s.id)[16] as i64;
     let names = 62.0;
     let wide = (rect.width() - names) / lanes::STEPS as f32;
     let tall = rect.height() / lanes::LANES as f32;
-    let colors = [Color32::from_rgb(96, 190, 150), LIT, Color32::from_rgb(178, 132, 236), IN];
+    let colors = [hue::rgb(96, 190, 150), hue::lit(), hue::rgb(178, 132, 236), coming()];
     for (lane, (name, key)) in [("Move", 'n'), ("Velocity", 'v'), ("Length", 'g'), ("Chance", 'c')].into_iter().enumerate() {
         let row = Rect::from_min_size(rect.min + vec2(names, lane as f32 * tall), vec2(rect.width() - names, tall)).shrink2(vec2(0.0, 2.0));
-        text(s.ui, pos2(rect.left() + 6.0, row.center().y), Align2::LEFT_CENTER, name, 9.5, DIM);
+        text(s.ui, pos2(rect.left() + 6.0, row.center().y), Align2::LEFT_CENTER, name, 9.5, hue::dim());
         let length = s.get(&format!("{key}_len")) as usize;
         bars(s, row, name, lanes::FIRST + lane * lanes::STEPS, length, now.rem_euclid(length as i64) as usize, colors[lane]);
         let end = row.left() + length as f32 * wide;
         let r = s.handle(pos2(end, row.center().y), vec2(9.0, row.height()), &format!("end of {name}"));
-        s.painter(rect.expand(3.0)).vline(end, row.y_range(), Stroke::new(if r.hovered() || r.dragged() { 3.0 } else { 2.0 }, INK));
+        s.painter(rect.expand(3.0)).vline(end, row.y_range(), Stroke::new(if r.hovered() || r.dragged() { 3.0 } else { 2.0 }, hue::ink()));
         if r.dragged() && let Some(p) = r.interact_pointer_pos() {
             let new = ((p.x - row.left()) / wide).round().clamp(1.0, lanes::STEPS as f32);
             if new as usize != length {
@@ -488,9 +493,9 @@ fn scale(s: &mut Screen, rect: Rect) {
             ops.extend((0..12).map(|k| s.set(&format!("c{k}"), ((mask >> ((root + k) % 12) & 1 == 1) != (k == i)) as u8 as f32)));
             s.actions.push(Action::Edit(format!("Scale of {}", s.id), ops));
         }
-        let color = if on { LIT } else { Color32::from_gray(46) };
+        let color = if on { hue::lit() } else { hue::gray(46) };
         s.painter(rect).rect_filled(cell, 3.0, if r.hovered() { shade(color, 1.2) } else { color });
-        s.painter(rect).text(cell.center(), Align2::CENTER_CENTER, prodigee_core::catalog::KEYS[pitch], FontId::proportional(11.0), if on { PIT } else { DIM });
+        s.painter(rect).text(cell.center(), Align2::CENTER_CENTER, prodigee_core::catalog::KEYS[pitch], FontId::proportional(11.0), if on { hue::pit() } else { hue::dim() });
         r.on_hover_text(if custom { "In the scale or not" } else { "Make a scale of one's own from this one" });
     }
 }
@@ -499,15 +504,15 @@ fn map(s: &mut Screen, rect: Rect) {
     let side = rect.height();
     let pad = Rect::from_min_size(rect.min, vec2(side * 1.5, side));
     let painter = s.painter(rect);
-    painter.rect_filled(pad, 3.0, PIT);
+    painter.rect_filled(pad, 3.0, hue::pit());
     for (name, x) in [("four on the floor", 0.03), ("hip hop, funk", 0.5), ("breaks", 0.97)] {
         let align = if x < 0.1 { Align2::LEFT_BOTTOM } else if x > 0.9 { Align2::RIGHT_BOTTOM } else { Align2::CENTER_BOTTOM };
-        painter.text(pos2(pad.left() + x * pad.width(), pad.bottom() - 3.0), align, name, FontId::proportional(9.0), DIM);
+        painter.text(pos2(pad.left() + x * pad.width(), pad.bottom() - 3.0), align, name, FontId::proportional(9.0), hue::dim());
     }
-    painter.text(pad.left_top() + vec2(5.0, 3.0), Align2::LEFT_TOP, "busy", FontId::proportional(9.0), DIM);
+    painter.text(pad.left_top() + vec2(5.0, 3.0), Align2::LEFT_TOP, "busy", FontId::proportional(9.0), hue::dim());
     for i in 1..4 {
-        painter.vline(pad.left() + pad.width() * i as f32 / 4.0, pad.y_range(), Stroke::new(1.0, GRID));
-        painter.hline(pad.x_range(), pad.top() + pad.height() * i as f32 / 4.0, Stroke::new(1.0, GRID));
+        painter.vline(pad.left() + pad.width() * i as f32 / 4.0, pad.y_range(), Stroke::new(1.0, hue::grid()));
+        painter.hline(pad.x_range(), pad.top() + pad.height() * i as f32 / 4.0, Stroke::new(1.0, hue::grid()));
     }
     let r = s.handle(pad.center(), pad.size(), "map");
     if (r.dragged() || r.clicked())
@@ -517,10 +522,10 @@ fn map(s: &mut Screen, rect: Rect) {
         s.drag("Style", ops);
     }
     let at = pos2(pad.left() + s.get("x") * pad.width(), pad.bottom() - s.get("y") * pad.height());
-    s.painter(pad).circle(at, 7.0, LIT, Stroke::new(1.5, INK));
+    s.painter(pad).circle(at, 7.0, hue::lit(), Stroke::new(1.5, hue::ink()));
 
     let grid = rect.with_min_x(pad.right() + 8.0);
-    s.painter(rect).rect_filled(grid, 3.0, PIT);
+    s.painter(rect).rect_filled(grid, 3.0, hue::pit());
     let values: Vec<f64> = s.values.iter().map(|x| *x as f64).collect();
     let now = s.controller.said(s.id)[16] as usize;
     let row = grid.height() / 4.0;
@@ -528,21 +533,25 @@ fn map(s: &mut Screen, rect: Rect) {
         let hits = drummer::pattern(&values, drum);
         let line = Rect::from_min_size(grid.min + vec2(0.0, drum as f32 * row), vec2(grid.width(), row)).shrink2(vec2(4.0, 3.0));
         let painter = s.painter(grid);
-        painter.text(line.left_center(), Align2::LEFT_CENTER, name, FontId::proportional(10.0), INK);
+        painter.text(line.left_center(), Align2::LEFT_CENTER, name, FontId::proportional(10.0), hue::ink());
         let field = line.with_min_x(line.left() + 36.0);
         let wide = field.width() / hits.len() as f32;
         for (i, vel) in hits.iter().enumerate() {
             let cell = Rect::from_min_size(pos2(field.left() + i as f32 * wide, field.top()), vec2(wide - 1.5, field.height()));
-            painter.rect_filled(cell, 2.0, if now == i + 1 { Color32::from_gray(80) } else { Color32::from_gray(if i % 4 == 0 { 46 } else { 36 }) });
+            painter.rect_filled(cell, 2.0, if now == i + 1 { hue::gray(80) } else { hue::gray(if i % 4 == 0 { 46 } else { 36 }) });
             if *vel > 0.0 {
-                painter.rect_filled(cell.with_min_y(cell.bottom() - cell.height() * *vel as f32), 2.0, LIT);
+                painter.rect_filled(cell.with_min_y(cell.bottom() - cell.height() * *vel as f32), 2.0, hue::full());
             }
         }
     }
 }
 
-const GREEN: Color32 = Color32::from_rgb(96, 190, 150);
-const VIOLET: Color32 = Color32::from_rgb(178, 132, 236);
+fn green() -> Color32 {
+    hue::rgb(96, 190, 150)
+}
+fn violet() -> Color32 {
+    hue::rgb(178, 132, 236)
+}
 
 fn doubles(s: &Screen) -> Vec<f64> {
     s.values.iter().map(|x| *x as f64).collect()
@@ -581,7 +590,7 @@ fn stack(s: &mut Screen, rect: Rect) {
     };
     whole(s, bar, first, stacked::STEPS * (stacked::LANES + 1), turn, chance);
 
-    s.painter(body).rect_filled(body, 3.0, PIT);
+    s.painter(body).rect_filled(body, 3.0, hue::pit());
     let names = 62.0;
     let lane = 23.0;
     let grid = Rect::from_min_max(body.min + vec2(names, 2.0), body.max - vec2(4.0, lane * stacked::LANES as f32 + 4.0));
@@ -624,24 +633,24 @@ fn stack(s: &mut Screen, rect: Rect) {
         let root = pitch.rem_euclid(12) == s.get("key") as i32;
         let y = grid.bottom() - (row + 1) as f32 * tall;
         if root || over.is_some_and(|o| o.0 == row) {
-            let color = if over.is_some_and(|o| o.0 == row) { INK } else { DIM };
+            let color = if over.is_some_and(|o| o.0 == row) { hue::ink() } else { hue::dim() };
             painter.text(pos2(body.left() + 6.0, y + tall / 2.0), Align2::LEFT_CENTER, note_name(pitch as f32), FontId::proportional(9.0), color);
         }
         for step in 0..stacked::STEPS {
             let cell = Rect::from_min_size(pos2(grid.left() + step as f32 * wide, y), vec2(wide, tall)).shrink2(vec2(1.5, 0.75));
             let on = s.values[first + step] as u32 >> row & 1 == 1;
             let here = now == step;
-            let gray = Color32::from_gray(if here { 70 } else if root { 50 } else if step / 4 % 2 == 0 { 40 } else { 33 });
+            let gray = hue::gray(if here { 70 } else if root { 50 } else if step / 4 % 2 == 0 { 40 } else { 33 });
             // what is likely to sound is brighter
             let strong = 0.45 + 0.55 * s.values[first + stacked::STEPS + step] * s.values[first + 3 * stacked::STEPS + step];
-            let color = if on { shade(LIT, if here { 1.25 } else { strong }) } else { gray };
+            let color = if on { shade(hue::lit(), if here { 1.25 } else { strong }) } else { gray };
             painter.rect_filled(cell, 1.5, if step < length { color } else { shade(color, 0.45) });
         }
     }
-    let colors = [LIT, GREEN, IN, VIOLET];
+    let colors = [hue::full(), green(), coming(), violet()];
     for (i, name) in ["Velocity", "Length", "Chance", "Repeats"].into_iter().enumerate() {
         let row = Rect::from_min_size(pos2(grid.left(), grid.bottom() + 4.0 + i as f32 * lane), vec2(grid.width(), lane)).shrink2(vec2(0.0, 1.5));
-        text(s.ui, pos2(body.left() + 6.0, row.center().y), Align2::LEFT_CENTER, name, 9.5, DIM);
+        text(s.ui, pos2(body.left() + 6.0, row.center().y), Align2::LEFT_CENTER, name, 9.5, hue::dim());
         bars(s, row, name, first + (i + 1) * stacked::STEPS, length, now, colors[i]);
     }
 }
@@ -692,9 +701,9 @@ fn cards(s: &mut Screen, rect: Rect) {
         }
         let (chosen, sounds) = (slot == page, shown == slot + 1);
         let painter = s.painter(rect);
-        painter.rect_filled(card, 5.0, if sounds { shade(LIT, 0.75) } else { Color32::from_gray(if r.hovered() { 56 } else { 40 }) });
-        painter.rect_stroke(card, 5.0, Stroke::new(if chosen { 2.0 } else { 1.0 }, if chosen { LIT } else { Color32::from_gray(66) }), StrokeKind::Inside);
-        let (ink, dim) = if sounds { (PIT, PIT) } else { (INK, DIM) };
+        painter.rect_filled(card, 5.0, if sounds { shade(hue::full(), 0.75) } else { hue::gray(if r.hovered() { 56 } else { 40 }) });
+        painter.rect_stroke(card, 5.0, Stroke::new(if chosen { 2.0 } else { 1.0 }, if chosen { hue::lit() } else { hue::gray(66) }), StrokeKind::Inside);
+        let (ink, dim) = if sounds { (hue::pit(), hue::pit()) } else { (hue::ink(), hue::dim()) };
         let name = progress::name(&values, slot);
         let size = (card.width() / name.chars().count().max(2) as f32 * 1.5).clamp(9.0, 19.0);
         let inside = s.painter(card.shrink(2.0));
@@ -708,14 +717,14 @@ fn cards(s: &mut Screen, rect: Rect) {
         }
     }
 
-    s.painter(below).rect_filled(below, 3.0, PIT);
+    s.painter(below).rect_filled(below, 3.0, hue::pit());
     // what goes well after the one before
     let before = (page + many - 1) % many;
     let from = of(s, before, "") as usize;
     let goes = if from == 0 || many == 1 { [0.5; 7] } else { progress::next(scale, mood, from - 1) };
     let said = if from == 0 || many == 1 { "Which one".to_string() } else { format!("After {}", progress::name(&values, before)) };
-    text(s.ui, below.left_top() + vec2(8.0, 28.0), Align2::LEFT_CENTER, &said, 10.0, INK);
-    text(s.ui, below.left_top() + vec2(8.0, 43.0), Align2::LEFT_CENTER, "fuller, better", 9.0, DIM);
+    text(s.ui, below.left_top() + vec2(8.0, 28.0), Align2::LEFT_CENTER, &said, 10.0, hue::ink());
+    text(s.ui, below.left_top() + vec2(8.0, 43.0), Align2::LEFT_CENTER, "fuller, better", 9.0, hue::dim());
     let field = Rect::from_min_max(below.min + vec2(94.0, 6.0), pos2(below.right() - 6.0, below.top() + 54.0));
     let wide = field.width() / 8.0;
     for degree in 0..8usize {
@@ -732,18 +741,18 @@ fn cards(s: &mut Screen, rect: Rect) {
         other[index + 2] = 0.0;
         let chosen = of(s, page, "") as usize == degree;
         let painter = s.painter(field.expand(2.0));
-        painter.rect_filled(cell, 3.0, Color32::from_gray(if r.hovered() { 58 } else { 38 }));
+        painter.rect_filled(cell, 3.0, hue::gray(if r.hovered() { 58 } else { 38 }));
         if degree > 0 {
             let good = goes[degree - 1] as f32;
-            painter.rect_filled(cell.with_min_y(cell.bottom() - cell.height() * good), 3.0, shade(LIT, 0.22 + 0.3 * good));
+            painter.rect_filled(cell.with_min_y(cell.bottom() - cell.height() * good), 3.0, shade(hue::lit(), 0.22 + 0.3 * good));
         }
-        painter.rect_stroke(cell, 3.0, Stroke::new(if chosen { 2.0 } else { 1.0 }, if chosen { LIT } else { Color32::from_gray(62) }), StrokeKind::Inside);
+        painter.rect_stroke(cell, 3.0, Stroke::new(if chosen { 2.0 } else { 1.0 }, if chosen { hue::lit() } else { hue::gray(62) }), StrokeKind::Inside);
         let name = if degree == 0 { "silence".into() } else { progress::name(&other, page) };
-        painter.text(cell.center() + vec2(0.0, 6.0), Align2::CENTER_CENTER, name, FontId::proportional(12.0), INK);
-        painter.text(cell.left_top() + vec2(5.0, 4.0), Align2::LEFT_TOP, ROMAN[degree], FontId::proportional(9.0), DIM);
+        painter.text(cell.center() + vec2(0.0, 6.0), Align2::CENTER_CENTER, name, FontId::proportional(12.0), hue::ink());
+        painter.text(cell.left_top() + vec2(5.0, 4.0), Align2::LEFT_TOP, ROMAN[degree], FontId::proportional(9.0), hue::dim());
     }
     let kinds = Rect::from_min_max(pos2(field.left(), field.bottom() + 6.0), pos2(field.right(), below.bottom() - 5.0));
-    text(s.ui, pos2(below.left() + 8.0, kinds.center().y), Align2::LEFT_CENTER, "Kind", 10.0, INK);
+    text(s.ui, pos2(below.left() + 8.0, kinds.center().y), Align2::LEFT_CENTER, "Kind", 10.0, hue::ink());
     let wide = kinds.width() / progress::KINDS.len() as f32;
     for (i, name) in progress::KINDS.iter().enumerate() {
         let cell = Rect::from_min_size(pos2(kinds.left() + i as f32 * wide, kinds.top()), vec2(wide - 4.0, kinds.height()));
@@ -775,18 +784,18 @@ fn line(s: &mut Screen, rect: Rect) {
     let pitches = || line.iter().flatten().map(|n| n.0);
     let (low, high) = (pitches().min().unwrap_or(36) - 1, pitches().max().unwrap_or(48) + 1);
     let painter = s.painter(body);
-    painter.rect_filled(body, 3.0, PIT);
+    painter.rect_filled(body, 3.0, hue::pit());
     let field = body.shrink2(vec2(6.0, 6.0)).with_min_x(body.left() + 28.0);
     let wide = field.width() / every as f32;
     let row = field.height() / (high - low + 1) as f32;
     let root = chord.first().map_or(s.get("key") as i32, |k| *k as i32 % 12);
     for pitch in (low..=high).filter(|p| p.rem_euclid(12) == root) {
         let y = field.bottom() - (pitch - low) as f32 * row;
-        painter.rect_filled(Rect::from_min_max(pos2(field.left(), y - row), pos2(field.right(), y)), 0.0, Color32::from_gray(34));
-        painter.text(pos2(body.left() + 6.0, y - row / 2.0), Align2::LEFT_CENTER, note_name(pitch as f32), FontId::proportional(8.5), DIM);
+        painter.rect_filled(Rect::from_min_max(pos2(field.left(), y - row), pos2(field.right(), y)), 0.0, hue::gray(34));
+        painter.text(pos2(body.left() + 6.0, y - row / 2.0), Align2::LEFT_CENTER, note_name(pitch as f32), FontId::proportional(8.5), hue::dim());
     }
     for beat in 0..=16 {
-        painter.vline(field.left() + beat as f32 * 4.0 * wide, field.y_range(), Stroke::new(if beat % 4 == 0 { 1.5 } else { 0.5 }, GRID));
+        painter.vline(field.left() + beat as f32 * 4.0 * wide, field.y_range(), Stroke::new(if beat % 4 == 0 { 1.5 } else { 0.5 }, hue::grid()));
     }
     let now = said[16] as i64 - 1;
     let every_fill = [0, 2, 4, 8][s.get("fill") as usize];
@@ -796,17 +805,19 @@ fn line(s: &mut Screen, rect: Rect) {
         let long = if *vel <= 0.21 { 0.4 } else if *tied { 1.0 } else { s.get("gate") };
         let cell = Rect::from_min_size(pos2(field.left() + step as f32 * wide, y), vec2((wide * long).max(2.0), row)).shrink2(vec2(0.0, (row * 0.12).min(2.0)));
         let fills = every_fill > 0 && (step / 16 + 1) % every_fill == 0 && step % 16 >= 12;
-        let color = if fills { VIOLET } else if *vel <= 0.21 { DIM } else { LIT };
+        let color = if fills { violet() } else if *vel <= 0.21 { hue::dim() } else { hue::lit() };
         let here = now == step as i64 % 16 && s.controller.playing();
         painter.rect_filled(cell, 1.5, shade(color, if here { 1.3 } else { 0.45 + 0.55 * *vel as f32 }));
     }
 }
 
-const MINDS: [Color32; 4] = [LIT, GREEN, IN, VIOLET];
+fn minds() -> [Color32; 4] {
+    [hue::full(), green(), coming(), violet()]
+}
 
 /// Each mind is a wheel: its steps around, and the hits as full ones.
 fn rings(s: &mut Screen, rect: Rect) {
-    s.painter(rect).rect_filled(rect, 3.0, PIT);
+    s.painter(rect).rect_filled(rect, 3.0, hue::pit());
     let values = doubles(s);
     let said = s.controller.said(s.id).to_vec();
     let wide = rect.width() / four_minds::MINDS as f32;
@@ -836,15 +847,15 @@ fn rings(s: &mut Screen, rect: Rect) {
                 s.drag(&format!("Mind {}", mind + 1), vec![op]);
             }
         }
-        let color = if on { MINDS[mind] } else { Color32::from_gray(92) };
+        let color = if on { minds()[mind] } else { hue::gray(92) };
         let painter = s.painter(rect);
-        painter.rect_filled(cell, 5.0, Color32::from_gray(if page == mind { 38 } else if r.hovered() { 32 } else { 25 }));
+        painter.rect_filled(cell, 5.0, hue::gray(if page == mind { 38 } else if r.hovered() { 32 } else { 25 }));
         if page == mind {
             painter.rect_stroke(cell, 5.0, Stroke::new(1.5, shade(color, 0.8)), StrokeKind::Inside);
         }
         let center = cell.center() + vec2(0.0, 4.0);
         let radius = (cell.width().min(cell.height() - 26.0)) / 2.0 - 10.0;
-        painter.circle_stroke(center, radius, Stroke::new(1.0, Color32::from_gray(58)));
+        painter.circle_stroke(center, radius, Stroke::new(1.0, hue::gray(58)));
         let now = said[16 + mind] as i64 - 1;
         let at = |step: i64| {
             let angle = (step as f32 / steps as f32 - 0.25) * std::f32::consts::TAU;
@@ -859,9 +870,9 @@ fn rings(s: &mut Screen, rect: Rect) {
         for step in 0..steps {
             let full = four_minds::hit(&values, mind, step).is_some();
             let here = now == step;
-            painter.circle_filled(at(step), if here { size * 1.35 } else if full { size } else { size * 0.5 }, if here && full { INK } else if full { color } else { Color32::from_gray(if here { 150 } else { 76 }) });
+            painter.circle_filled(at(step), if here { size * 1.35 } else if full { size } else { size * 0.5 }, if here && full { hue::ink() } else if full { color } else { hue::gray(if here { 150 } else { 76 }) });
         }
-        painter.text(center, Align2::CENTER_CENTER, format!("{} / {steps}", hits.min(steps as f32)), FontId::proportional(13.0), if on { INK } else { DIM });
+        painter.text(center, Align2::CENTER_CENTER, format!("{} / {steps}", hits.min(steps as f32)), FontId::proportional(13.0), if on { hue::ink() } else { hue::dim() });
         let light = Rect::from_min_size(cell.min + vec2(6.0, 5.0), vec2(30.0, 15.0));
         if button(s, light, if on { "on" } else { "off" }, &format!("switch of mind {}", mind + 1), on) {
             let op = s.set(&key("on"), if on { 0.0 } else { 1.0 });
@@ -881,7 +892,7 @@ fn thoughts(s: &mut Screen, rect: Rect, project: &Project) {
     let bar = bar.with_max_y(bar.bottom() - 5.0);
     // while it plays it is seen as it sounds, and stopped, the turn that is chosen
     let turn = if playing { sounds } else { s.page.min(back - 1) };
-    text(s.ui, bar.left_center() + vec2(2.0, 0.0), Align2::LEFT_CENTER, "Turn", 10.0, DIM);
+    text(s.ui, bar.left_center() + vec2(2.0, 0.0), Align2::LEFT_CENTER, "Turn", 10.0, hue::dim());
     for i in 0..back {
         let cell = Rect::from_min_size(bar.min + vec2(36.0 + i as f32 * 29.0, 0.0), vec2(26.0, bar.height()));
         if button(s, cell, &(i + 1).to_string(), &format!("turn {}", i + 1), i == turn % back) {
@@ -889,7 +900,7 @@ fn thoughts(s: &mut Screen, rect: Rect, project: &Project) {
         }
     }
     let painter = s.painter(body);
-    painter.rect_filled(body, 3.0, PIT);
+    painter.rect_filled(body, 3.0, hue::pit());
     let field = body.shrink(6.0);
     let long = [8.0, 16.0, 32.0, 64.0][s.get("long") as usize] as f32;
     let owner = project.modules.iter().find(|m| project.players(&m.id).iter().any(|p| p.id == s.id));
@@ -901,7 +912,7 @@ fn thoughts(s: &mut Screen, rect: Rect, project: &Project) {
         .map(|notes| notes.iter().filter(|n| n.step < long).cloned().collect())
         .unwrap_or_default();
     if notes.is_empty() {
-        painter.text(body.center(), Align2::CENTER_CENTER, "Here is seen what the notes of its first clip become", FontId::proportional(11.0), DIM);
+        painter.text(body.center(), Align2::CENTER_CENTER, "Here is seen what the notes of its first clip become", FontId::proportional(11.0), hue::dim());
         return;
     }
     let values = doubles(s);
@@ -915,7 +926,7 @@ fn thoughts(s: &mut Screen, rect: Rect, project: &Project) {
     let row = field.height() / (high - low + 1) as f32;
     let wide = field.width() / long;
     for beat in 0..=(long / 4.0) as usize {
-        painter.vline(field.left() + beat as f32 * 4.0 * wide, field.y_range(), Stroke::new(if beat % 4 == 0 { 1.5 } else { 0.5 }, GRID));
+        painter.vline(field.left() + beat as f32 * 4.0 * wide, field.y_range(), Stroke::new(if beat % 4 == 0 { 1.5 } else { 0.5 }, hue::grid()));
     }
     let place = |step: f32, pitch: i32, len: f32| {
         let y = field.bottom() - (pitch - low + 1) as f32 * row;
@@ -926,17 +937,17 @@ fn thoughts(s: &mut Screen, rect: Rect, project: &Project) {
         let was = place(step, n.pitch as i32, len.min(long - step));
         let changed = pitch != n.pitch as i32;
         if is.gone || changed {
-            painter.rect_stroke(was, 1.5, Stroke::new(1.0, Color32::from_gray(84)), StrokeKind::Inside);
+            painter.rect_stroke(was, 1.5, Stroke::new(1.0, hue::gray(84)), StrokeKind::Inside);
         }
         if is.gone {
             continue;
         }
         let vel = (n.vel * is.louder as f32).clamp(0.05, 1.0);
-        painter.rect_filled(place(step, pitch, len.min(long - step)), 1.5, shade(if changed { LIT } else { GREEN }, 0.4 + 0.6 * vel));
+        painter.rect_filled(place(step, pitch, len.min(long - step)), 1.5, shade(if changed { hue::full() } else { green() }, 0.4 + 0.6 * vel));
         for (yes, after) in [(is.twice, 0.5), (is.more, 1.0)] {
             if yes && step + after < long {
                 let up = if is.more && after == 1.0 && s.get("pitch") > 0.0 { chords::climb(mask, pitch, 2) } else { pitch };
-                painter.rect_filled(place(step + after, up.min(high), 0.4), 1.0, VIOLET);
+                painter.rect_filled(place(step + after, up.min(high), 0.4), 1.0, violet());
             }
         }
     }

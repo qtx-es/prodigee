@@ -37,6 +37,10 @@ Next to the meter of the master, **load** says how much of its time the sound ta
 
 **Buffer**, in the menu **Audio**, is what the sound card asks for each time. The smaller, the sooner a key or a microphone is heard; if the sound breaks up, choose a larger one. Over it the menu says how long it takes in all: what is of the card, and what is of the song, which is what its effects need to look ahead (some 4 to 13 ms in the demo songs, most of it of the limiters and amplifiers). In Linux the threads of the sound go before all others if the user is allowed to (`rtprio` in `/etc/security/limits.d`, as in the group `audio` or `realtime` of many systems). For the last 15 % of speed, compile it for your processor: `RUSTFLAGS="-C target-cpu=native" cargo run --release`.
 
+### Themes
+
+View, Theme: **Default**, dark metal and amber, or **Aphelion**, dark glass and thin lines with light only where something is. Others can be written in text files: [docs/themes.md](docs/themes.md).
+
 ### Blocks
 
 A block is a part of the song that is written once and placed many times. **Blocks**, over the tracks, makes one, empty or from what is between the marks of the loop. While a block is open the tracks show what it has, and everything works as in the song: clips, automation, recording. Drag its end to change its length. **Song** goes back.

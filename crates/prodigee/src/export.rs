@@ -1,5 +1,6 @@
 //! What is written out: which part, in which kind of file and how loud.
 
+use crate::hue;
 use crate::app::whole;
 use crate::look;
 use crate::widgets::*;
@@ -155,7 +156,7 @@ impl Exporter {
             let row = |ui: &mut Ui, name: &str, add: &mut dyn FnMut(&mut Ui)| {
                 ui.horizontal_top(|ui| {
                     let (r, _) = ui.allocate_exact_size(vec2(64.0, 28.0), Sense::hover());
-                    text(ui, r.left_center(), Align2::LEFT_CENTER, name, 12.0, DIM);
+                    text(ui, r.left_center(), Align2::LEFT_CENTER, name, 12.0, hue::dim());
                     ui.vertical(add);
                 });
                 ui.add_space(6.0);
@@ -192,7 +193,7 @@ impl Exporter {
             row(ui, "Rate", &mut |ui| {
                 ui.horizontal(|ui| {
                     look::segments(ui, &mut self.how.sr, &[("44.1", 44100), ("48", 48000), ("88.2", 88200), ("96", 96000)]);
-                    ui.label(RichText::new("kHz").color(DIM));
+                    ui.label(RichText::new("kHz").color(hue::dim()));
                 });
             });
             row(ui, "Level", &mut |ui| {
@@ -212,7 +213,7 @@ impl Exporter {
             // some of the recorded instruments are free, but ask for it
             let credits = prodigee_core::library::credits(project);
             if !credits.is_empty() {
-                Frame::new().fill(look::GLOW.gamma_multiply(0.5)).corner_radius(6).inner_margin(10).show(ui, |ui| {
+                Frame::new().fill(hue::glow().gamma_multiply(0.5)).corner_radius(6).inner_margin(10).show(ui, |ui| {
                     ui.set_width(450.0);
                     look::hint(ui, format!("If you publish it, say: with samples of {}", credits.join(" and ")));
                 });
@@ -227,7 +228,7 @@ impl Exporter {
                         asked = Some((Choices { part: self.looped.then_some((part.start, part.end)), ..self.how }, self.stems));
                     }
                     let says = if to <= from { "The song is empty".into() } else { format!("{}, {}", if files == 1 { "1 file".into() } else { format!("{files} files") }, self.how.size(long(from, to) * files as f64, files)) };
-                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| ui.label(RichText::new(says).color(DIM)));
+                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| ui.label(RichText::new(says).color(hue::dim())));
                 });
             });
         });

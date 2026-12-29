@@ -2,6 +2,7 @@
 //! it stays in this computer: the recordings too, so that it can go on another
 //! day, until they are erased here.
 
+use crate::hue;
 use crate::audio::{Booth, Choice};
 use crate::look;
 use crate::widgets::*;
@@ -250,17 +251,17 @@ impl Studio {
             let lines = own::lines(tongue(k));
             let read = self.reads[k].get(self.at).and_then(|r| r.as_ref()).map(|r| r.verdict);
             let rolling = self.rolling.is_some();
-            let edge = if rolling { look::RED } else { look::EDGE };
-            Frame::new().fill(look::DEEP).stroke(Stroke::new(1.0, edge)).corner_radius(10).inner_margin(20).show(ui, |ui| {
+            let edge = if rolling { hue::red() } else { hue::edge() };
+            Frame::new().fill(hue::deep()).stroke(Stroke::new(1.0, edge)).corner_radius(10).inner_margin(20).show(ui, |ui| {
                 ui.set_width(WIDE - 42.0);
                 ui.horizontal(|ui| {
                     look::caption(ui, &format!("SENTENCE {} OF {}", self.at + 1, lines.len()));
                     let (says, color) = match read {
-                        _ if rolling => ("reading", look::RED),
-                        Some(None) => ("listening to it…", LIT),
-                        Some(Some(Ok(()))) => ("read", look::GREEN),
-                        Some(Some(Err(_))) => ("again, please", look::RED),
-                        None => ("", DIM),
+                        _ if rolling => ("reading", hue::red()),
+                        Some(None) => ("listening to it…", hue::lit()),
+                        Some(Some(Ok(()))) => ("read", hue::green()),
+                        Some(Some(Err(_))) => ("again, please", hue::red()),
+                        None => ("", hue::dim()),
                     };
                     ui.label(RichText::new(says).size(11.0).color(color));
                 });
@@ -268,7 +269,7 @@ impl Studio {
                 // the same height for all of them, so that nothing jumps
                 ui.allocate_ui(vec2(ui.available_width(), 84.0), |ui| {
                     ui.set_min_height(84.0);
-                    ui.label(RichText::new(lines[self.at]).size(23.0).line_height(Some(31.0)).color(if rolling { LIT } else { Color32::WHITE }));
+                    ui.label(RichText::new(lines[self.at]).size(23.0).line_height(Some(31.0)).color(if rolling { hue::lit() } else { hue::bright() }));
                 });
                 let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 6.0), Sense::hover());
                 meter(ui, r, if self.booth.is_some() { self.level } else { 0.0 });
@@ -276,7 +277,7 @@ impl Studio {
             ui.horizontal(|ui| {
                 ui.add_enabled_ui(self.making.is_none(), |ui| {
                     let name = if rolling { "Stop (space)" } else { "Record (space)" };
-                    let (fill, ink) = if rolling { (look::RED, Color32::WHITE) } else { (Color32::from_rgb(116, 40, 34), Color32::WHITE) };
+                    let (fill, ink) = if rolling { (hue::red(), hue::bright()) } else { (hue::rgb(116, 40, 34), hue::bright()) };
                     if ui.add(Button::new(RichText::new(name).font(look::strong(13.0)).color(ink)).min_size(vec2(150.0, 34.0)).fill(fill)).clicked() {
                         self.press();
                     }
@@ -296,7 +297,7 @@ impl Studio {
                     (_, Some(Some(Ok(())))) => "Record it again if you want".into(),
                     _ => String::new(),
                 };
-                ui.add(Label::new(RichText::new(told).color(LIT)).wrap());
+                ui.add(Label::new(RichText::new(told).color(hue::lit())).wrap());
             });
             ui.add_space(4.0);
             // one mark for each: read, wrong, or not yet
@@ -306,14 +307,14 @@ impl Studio {
             for i in 0..lines.len() {
                 let cell = Rect::from_min_size(r.min + vec2(i as f32 * wide, 0.0), vec2(wide - 1.5, 16.0));
                 let color = match self.reads[k].get(i).and_then(|r| r.as_ref()).map(|r| r.verdict) {
-                    Some(Some(Ok(()))) => look::mix(look::GREEN, look::DEEP, 0.3),
-                    Some(Some(Err(_))) => look::mix(look::RED, look::DEEP, 0.2),
-                    Some(None) => look::mix(LIT, look::DEEP, 0.4),
-                    None => look::HOT,
+                    Some(Some(Ok(()))) => look::mix(hue::green(), hue::deep(), 0.3),
+                    Some(Some(Err(_))) => look::mix(hue::red(), hue::deep(), 0.2),
+                    Some(None) => look::mix(hue::lit(), hue::deep(), 0.4),
+                    None => hue::hot(),
                 };
                 ui.painter().rect_filled(cell, 2.0, color);
                 if i == self.at {
-                    ui.painter().rect_stroke(cell.expand(1.0), 2.0, Stroke::new(1.5, Color32::WHITE), StrokeKind::Outside);
+                    ui.painter().rect_stroke(cell.expand(1.0), 2.0, Stroke::new(1.5, hue::bright()), StrokeKind::Outside);
                 }
             }
             if let Some(p) = response.interact_pointer_pos().filter(|_| response.clicked() && !busy) {
@@ -324,8 +325,8 @@ impl Studio {
             ui.separator();
             ui.horizontal(|ui| {
                 if self.making.is_some() {
-                    ui.add(ProgressBar::new(f32::from_bits(self.done.load(Relaxed))).desired_width(WIDE - 120.0).fill(LIT));
-                    ui.label(RichText::new("Making it…").color(DIM));
+                    ui.add(ProgressBar::new(f32::from_bits(self.done.load(Relaxed))).desired_width(WIDE - 120.0).fill(hue::lit()));
+                    ui.label(RichText::new("Making it…").color(hue::dim()));
                     return;
                 }
                 if look::primary(ui, "Make the voice", good >= own::FEW && !busy && self.checking.is_empty()).clicked() {
@@ -340,7 +341,7 @@ impl Studio {
                         if ui.button("No").clicked() {
                             self.sure = false;
                         }
-                        if ui.button(RichText::new("Yes, erase what I read and the voice").color(look::RED)).clicked() {
+                        if ui.button(RichText::new("Yes, erase what I read and the voice").color(hue::red())).clicked() {
                             self.sure = false;
                             self.erase();
                         }

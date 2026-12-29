@@ -1,3 +1,4 @@
+use crate::hue;
 use crate::audio::{self, Audio, Choice};
 use crate::desk::Desk;
 use crate::export::{self, Choices, Exporter, Kind};
@@ -147,6 +148,8 @@ pub struct App {
     plugins_moved: Option<Instant>,
     plugins_kept: Instant,
     taste: bar::Taste,
+    themes: Vec<&'static crate::hue::Theme>,
+    theme: &'static crate::hue::Theme,
     /// The browser is open, or somebody asked for it, and what is written in it.
     adding: bool,
     adds: bool,
@@ -238,6 +241,10 @@ impl App {
         app.keys.share(ctx);
         app.taste = bar::Taste::kept();
         ctx.set_zoom_factor(app.taste.size.clamp(0.6, 2.5));
+        let wrong = app.read_themes(ctx);
+        if !wrong.is_empty() {
+            app.notice = Some(format!("Themes: {}", wrong.join("; ")));
+        }
         if app.taste.buffer.is_some() {
             app.audio.choice.buffer = app.taste.buffer;
             app.audio.lost.store(true, Relaxed);
@@ -265,7 +272,7 @@ impl App {
     }
 
     fn with(ctx: &Context, project: Project, takes: Takes, path: Option<PathBuf>) -> Self {
-        crate::look::dress(ctx);
+        crate::look::letters(ctx);
         let project = disarmed(project);
         let audio = audio::start(&project, &takes, &Choice::default());
         Self::on(ctx, audio, project, takes, path)
@@ -283,6 +290,9 @@ impl App {
     fn on(ctx: &Context, mut audio: Audio, project: Project, takes: Takes, path: Option<PathBuf>) -> Self {
         let mut midi = Midi::new(ctx);
         midi.attach(&mut audio.controller);
+        let themes = crate::hue::all(None).0;
+        crate::hue::wear(themes[0]);
+        crate::look::dress(ctx);
         App {
             notice: audio.problem.clone(),
             audio,
@@ -323,6 +333,8 @@ impl App {
             plugins_moved: None,
             plugins_kept: Instant::now(),
             taste: bar::Taste::default(),
+            theme: themes[0],
+            themes,
             adding: false,
             adds: false,
             wanted: String::new(),
@@ -1082,9 +1094,9 @@ impl App {
         Window::new(title).id(Id::unique("what is heard")).open(&mut open).collapsible(false).resizable(false).default_width(420.0).show(ctx, |ui| {
             let say = |ui: &mut Ui, name: &str, big: String, small: String| {
                 ui.vertical(|ui| {
-                    ui.label(RichText::new(name).size(10.0).color(DIM));
-                    ui.label(RichText::new(big).size(22.0).color(LIT));
-                    ui.label(RichText::new(small).size(10.0).color(DIM));
+                    ui.label(RichText::new(name).size(10.0).color(hue::dim()));
+                    ui.label(RichText::new(big).size(22.0).color(hue::lit()));
+                    ui.label(RichText::new(small).size(10.0).color(hue::dim()));
                 });
             };
             ui.horizontal(|ui| {
@@ -1095,14 +1107,14 @@ impl App {
                 say(ui, "Tuning", format!("{:+.0}", h.cents), "cents".into());
             });
             ui.add_space(8.0);
-            ui.label(RichText::new("Chords").size(10.0).color(DIM));
+            ui.label(RichText::new("Chords").size(10.0).color(hue::dim()));
             ScrollArea::vertical().max_height(120.0).show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     if h.chords.is_empty() {
-                        ui.label(RichText::new("None is clear").color(DIM));
+                        ui.label(RichText::new("None is clear").color(hue::dim()));
                     }
                     for c in &h.chords {
-                        ui.add(Label::new(RichText::new(c.name()).size(14.0).color(INK))).on_hover_text(format!("From {:.1} to {:.1} s", c.from, c.to));
+                        ui.add(Label::new(RichText::new(c.name()).size(14.0).color(hue::ink()))).on_hover_text(format!("From {:.1} to {:.1} s", c.from, c.to));
                         ui.add_space(4.0);
                     }
                 });
@@ -1459,15 +1471,15 @@ impl App {
             look::hint(ui, "The program ended before this was saved. If you close this window, it will be offered again the next time");
             ui.add_space(6.0);
             for (i, left) in self.left.iter().enumerate() {
-                Frame::new().fill(look::RAISED).corner_radius(8).inner_margin(12).show(ui, |ui| {
+                Frame::new().fill(hue::raised()).corner_radius(8).inner_margin(12).show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.set_width(456.0);
                         let says = left.says();
                         let (name, ago) = says.rsplit_once(", ").unwrap_or((&says, ""));
                         let r = ui.vertical(|ui| {
                             ui.set_max_width(210.0);
-                            ui.add(Label::new(RichText::new(name).font(look::strong(13.0)).color(INK)).truncate());
-                            ui.label(RichText::new(ago).size(11.0).color(DIM));
+                            ui.add(Label::new(RichText::new(name).font(look::strong(13.0)).color(hue::ink())).truncate());
+                            ui.label(RichText::new(ago).size(11.0).color(hue::dim()));
                         }).response;
                         if let Some(path) = &left.path {
                             r.on_hover_text(path.display().to_string());
@@ -1521,7 +1533,7 @@ impl App {
             let r = ui.add(TextEdit::singleline(&mut self.wanted_plugin).hint_text("Name or maker").desired_width(200.0));
             r.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, "Look for a plugin"));
             if prodigee_plugins::looking() {
-                ui.label(RichText::new("looking…").color(DIM));
+                ui.label(RichText::new("looking…").color(hue::dim()));
             } else if ui.button("Look again").on_hover_text("In the folders where plugins go, also for those that did not open before").clicked()
                 && self.keep
                 && let Ok(program) = std::env::current_exe()
@@ -1533,7 +1545,7 @@ impl App {
         let says = |s: &Spec| format!("{} {} {}", s.title, s.about, s.kind.split(':').next().unwrap_or("")).to_lowercase();
         all.retain(|s| words.iter().all(|w| says(s).contains(w)));
         if all.is_empty() {
-            ui.label(RichText::new(if words.is_empty() { "There are none. They are looked for in ~/.clap, ~/.vst3, ~/.vst, ~/.lv2, ~/.ladspa and the same in /usr/lib" } else { "None is like that" }).color(DIM));
+            ui.label(RichText::new(if words.is_empty() { "There are none. They are looked for in ~/.clap, ~/.vst3, ~/.vst, ~/.lv2, ~/.ladspa and the same in /usr/lib" } else { "None is like that" }).color(hue::dim()));
         }
         let mut chosen = None;
         ScrollArea::vertical().max_height(460.0).show(ui, |ui| {
@@ -1541,7 +1553,7 @@ impl App {
             for (title, which) in [("Instruments", 0), ("Before the chosen instrument", 1), ("Effects, to what is chosen below", 2)] {
                 let mut these = all.iter().filter(|s| sort(s) == which).peekable();
                 if these.peek().is_some() {
-                    ui.label(RichText::new(title).color(DIM).size(11.0));
+                    ui.label(RichText::new(title).color(hue::dim()).size(11.0));
                 }
                 for spec in these {
                     let format = spec.kind.split(':').next().unwrap_or("").to_uppercase();
@@ -1554,7 +1566,7 @@ impl App {
         let broken = prodigee_plugins::broken();
         if !broken.is_empty() {
             let list: Vec<_> = broken.iter().map(|(path, e)| format!("{}: {e}", path.file_name().unwrap_or_default().to_string_lossy())).collect();
-            ui.label(RichText::new(format!("{} could not be opened", broken.len())).color(DIM).size(11.0)).on_hover_text(list.join("\n"));
+            ui.label(RichText::new(format!("{} could not be opened", broken.len())).color(hue::dim()).size(11.0)).on_hover_text(list.join("\n"));
         }
         if let Some(kind) = chosen {
             self.add(kind);
@@ -1627,7 +1639,7 @@ impl App {
         let problem = self.audio.problem.clone();
         let (rect, _) = ui.allocate_exact_size(vec2(WIDE, 48.0), Sense::hover());
         look::well(ui, rect);
-        ui.painter().circle_filled(rect.left_center() + vec2(16.0, 0.0), 4.5, if problem.is_some() { look::RED } else { look::GREEN });
+        ui.painter().circle_filled(rect.left_center() + vec2(16.0, 0.0), 4.5, if problem.is_some() { hue::red() } else { hue::green() });
         let late = f32::from_bits(self.audio.controller.shared.output_delay.load(Relaxed)) * 1000.0;
         let (title, about) = match &problem {
             Some(why) => ("There is no sound".to_string(), why.trim_start_matches("No sound: ").to_string()),
@@ -1638,10 +1650,10 @@ impl App {
             }
         };
         let words = ui.painter().with_clip_rect(rect.with_max_x(rect.right() - 92.0));
-        words.text(rect.left_top() + vec2(32.0, 9.0), Align2::LEFT_TOP, title, look::strong(12.5), INK);
-        let line = ui.painter().layout_no_wrap(about.clone(), FontId::proportional(10.5), DIM);
+        words.text(rect.left_top() + vec2(32.0, 9.0), Align2::LEFT_TOP, title, look::strong(12.5), hue::ink());
+        let line = ui.painter().layout_no_wrap(about.clone(), FontId::proportional(10.5), hue::dim());
         let cut = line.size().x > rect.width() - 130.0;
-        words.galley(rect.left_top() + vec2(32.0, 26.0), line, DIM);
+        words.galley(rect.left_top() + vec2(32.0, 26.0), line, hue::dim());
         if cut {
             ui.interact(rect.with_max_x(rect.right() - 92.0), Id::unique("why no sound"), Sense::hover()).on_hover_text(about);
         }
@@ -1699,14 +1711,14 @@ impl App {
         look::caption(ui, "MIDI");
         beside(ui, "Keyboards", "All those that are plugged in play in the chosen track", |ui| {
             if self.midi.names.is_empty() {
-                ui.label(RichText::new("None is plugged in").color(look::FAINT));
+                ui.label(RichText::new("None is plugged in").color(hue::faint()));
                 return;
             }
             ui.vertical(|ui| {
                 for name in &self.midi.names {
                     ui.horizontal(|ui| {
                         let (dot, _) = ui.allocate_exact_size(vec2(8.0, 18.0), Sense::hover());
-                        ui.painter().circle_filled(dot.center(), 3.0, look::GREEN);
+                        ui.painter().circle_filled(dot.center(), 3.0, hue::green());
                         ui.add(Label::new(name).truncate());
                     });
                 }
@@ -1781,7 +1793,7 @@ impl App {
         ui.menu_button("New from", |ui| {
             let all = templates();
             if all.is_empty() {
-                ui.label(RichText::new("What is kept as a template is here").color(DIM));
+                ui.label(RichText::new("What is kept as a template is here").color(hue::dim()));
             }
             for path in all {
                 let name = path.file_stem().unwrap_or_default().to_string_lossy().to_string();
@@ -1807,7 +1819,7 @@ impl App {
         ui.menu_button("Open again", |ui| {
             let all = if self.keep { recent() } else { Vec::new() };
             if all.is_empty() {
-                ui.label(RichText::new("The last songs that were open are here").color(DIM));
+                ui.label(RichText::new("The last songs that were open are here").color(hue::dim()));
             }
             for path in all {
                 let name = path.file_stem().unwrap_or_default().to_string_lossy().to_string();
@@ -1875,6 +1887,7 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
+        crate::hue::wear(self.theme);
         self.shortcuts(ui);
         if let Some(Ok(result)) = self.export.as_ref().map(|e| e.try_recv()) {
             self.notice = Some(result.unwrap_or_else(|e| format!("Not exported: {e}")));
@@ -1966,21 +1979,21 @@ impl eframe::App for App {
         }
 
         self.watch_size(ui.ctx());
-        Panel::top("bar").frame(Frame::new().fill(look::PANEL).inner_margin(Margin::symmetric(8, 5))).show(ui, |ui| self.bar(ui));
+        Panel::top("bar").frame(Frame::new().fill(hue::panel()).inner_margin(Margin::symmetric(8, 5))).show(ui, |ui| self.bar(ui));
         // always there, so that nothing moves when there is something to tell
-        Panel::bottom("notice").exact_size(24.0).resizable(false).frame(Frame::new().fill(look::DEEP).inner_margin(Margin::symmetric(10, 2))).show(ui, |ui| self.news(ui));
+        Panel::bottom("notice").exact_size(24.0).resizable(false).frame(Frame::new().fill(hue::deep()).inner_margin(Margin::symmetric(10, 2))).show(ui, |ui| self.news(ui));
         let mut actions = Vec::new();
         if !self.mixing || self.toned.is_some() {
             screen::keys(ui.ctx(), self.document.project(), &mut actions);
         }
-        let dark = Frame::new().fill(look::DEEP);
+        let dark = Frame::new().fill(hue::deep());
         if self.arranging {
             let tall = ui.available_height();
             let ask = Panel::bottom("sequencer")
                 .default_size((ui.ctx().content_rect().height() * 0.36).min(320.0))
                 .size_range(120.0..=(tall - 160.0).max(140.0))
                 .resizable(true)
-                .frame(Frame::new().fill(look::PANEL).inner_margin(Margin { left: 6, right: 6, top: 6, bottom: 4 }))
+                .frame(Frame::new().fill(hue::panel()).inner_margin(Margin { left: 6, right: 6, top: 6, bottom: 4 }))
                 .show(ui, |ui| self.sequencer.show(ui, self.document.project(), self.document.takes(), &self.audio.controller, &mut actions))
                 .inner;
             if let Some(Ask::Seek(step)) = ask {
@@ -1988,7 +2001,7 @@ impl eframe::App for App {
             }
         }
         if self.piano.open {
-            Panel::bottom("piano").exact_size(piano::TALL).resizable(false).frame(Frame::new().fill(look::PANEL).inner_margin(6)).show(ui, |ui| {
+            Panel::bottom("piano").exact_size(piano::TALL).resizable(false).frame(Frame::new().fill(hue::panel()).inner_margin(6)).show(ui, |ui| {
                 self.piano.show(ui, self.sequencer.track(self.document.project()), &mut self.audio.controller);
             });
         }
@@ -2129,7 +2142,7 @@ fn beside<R>(ui: &mut Ui, title: &str, about: &str, value: impl FnOnce(&mut Ui) 
     ui.horizontal(|ui| {
         ui.set_min_height(26.0);
         let (rect, r) = ui.allocate_exact_size(vec2(104.0, 26.0), Sense::hover());
-        text(ui, rect.left_center(), Align2::LEFT_CENTER, title, 12.0, DIM);
+        text(ui, rect.left_center(), Align2::LEFT_CENTER, title, 12.0, hue::dim());
         r.on_hover_text(about);
         value(ui)
     }).inner
@@ -2144,7 +2157,7 @@ fn field(ui: &mut Ui, title: &str, about: &str, now: &str, all: impl FnOnce(&mut
         let most = ((wide - 34.0) / 6.4) as usize;
         let shown = if now.chars().count() > most { format!("{}…", now.chars().take(most - 1).collect::<String>()) } else { now.to_string() };
         let config = containers::menu::MenuConfig::new().close_behavior(PopupCloseBehavior::CloseOnClickOutside);
-        let (r, _) = containers::menu::SubMenuButton::from_button(Button::new((shown, Atom::grow(), containers::menu::SubMenuButton::arrow_atom(Some(DIM)))).min_size(vec2(wide, 26.0)).fill(look::DEEP).stroke(Stroke::new(1.0, look::EDGE))).config(config).ui(ui, all);
+        let (r, _) = containers::menu::SubMenuButton::from_button(Button::new((shown, Atom::grow(), containers::menu::SubMenuButton::arrow_atom(Some(hue::dim())))).min_size(vec2(wide, 26.0)).fill(hue::deep()).stroke(Stroke::new(1.0, hue::edge()))).config(config).ui(ui, all);
         called(r, &format!("{title}: {now}"));
     });
 }

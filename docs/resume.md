@@ -79,7 +79,8 @@ All that was asked for is done, tested and in `main`. There is nothing half made
 
 ### The window
 
-- **`look.rs` has the letters, the colors and the icons**, and `widgets.rs` the knobs, faders and meters. What is on is amber and the rest is grey: the colors left are those of the modules. No icon is a file: they are lines in a square of 16.
+- **Every color comes from `hue.rs`**, by what it is for (`hue::lit()`, `hue::pit()`), or through `hue::rgb`, `hue::gray` and `hue::own` for those that belong to one drawing: a theme changes all of them. `hue::light()` says if things are drawn as light (Aphelion) or solid (Default). `PRODIGEE_THEME=Aphelion` makes the tests of the panel use another theme; the pictures of Default must not change. See `docs/themes.md`.
+- **`look.rs` has the letters and the icons**, and `widgets.rs` the knobs, faders and meters. What is on has the light of the theme and the rest is quiet: the colors left are those of the modules. No icon is a file: they are lines in a square of 16.
 - **`app/bar.rs`** has the bar, the browser of what can be added (`SHELVES`), the line of news and what is seen in an empty song. The bar drops things by their importance as the window gets narrower; the test `the_bar_fits` looks at it.
 - **The rack is as wide as there is room**, from 860 to 1200 points, and each row of knobs fills it: never write places in points from the left without asking for the width. The back has only its connectors.
 - **Windows** are made with `look::window`, with one `look::primary` button and `look::segments` for what has few options.

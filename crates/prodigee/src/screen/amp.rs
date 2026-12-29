@@ -1,10 +1,13 @@
 //! The loudspeaker from above with its two microphones, that are dragged, and what
 //! they hear.
 
+use crate::hue;
 use super::*;
 use crate::look;
 
-const TWO: [Color32; 2] = [Color32::from_rgb(240, 178, 74), Color32::from_rgb(98, 190, 214)];
+fn two() -> [Color32; 2] {
+    [hue::rgb(240, 178, 74), hue::rgb(98, 190, 214)]
+}
 /// From the middle of the cone to its edge, in centimetres, and as far as they go.
 const CONE: f32 = 13.0;
 const AWAY: f32 = 45.0;
@@ -19,24 +22,24 @@ pub fn show(s: &mut Screen) {
 
 fn speaker(s: &mut Screen, rect: Rect, none: bool) {
     let painter = s.painter(rect);
-    painter.rect_filled(rect, 4.0, PIT);
+    painter.rect_filled(rect, 4.0, hue::pit());
     if none {
-        painter.text(rect.center(), Align2::CENTER_CENTER, "No cabinet: it goes out as it is", FontId::proportional(12.0), DIM);
+        painter.text(rect.center(), Align2::CENTER_CENTER, "No cabinet: it goes out as it is", FontId::proportional(12.0), hue::dim());
         return;
     }
     // the box, cut in two, with its cone inside
     let front = rect.left() + 58.0;
     let (middle, half) = (rect.center().y, rect.height() / 2.0 - 14.0);
-    let wood = Color32::from_rgb(74, 52, 36);
-    painter.rect_filled(Rect::from_min_max(rect.min, pos2(front, rect.bottom())), 4.0, look::mix(PIT, wood, 0.55));
+    let wood = hue::rgb(74, 52, 36);
+    painter.rect_filled(Rect::from_min_max(rect.min, pos2(front, rect.bottom())), 4.0, look::mix(hue::pit(), wood, 0.55));
     for y in [rect.top() + 7.0, rect.bottom() - 7.0] {
         painter.line_segment([pos2(rect.left() + 4.0, y), pos2(front, y)], Stroke::new(5.0, wood));
     }
     let back = front - 32.0;
-    painter.rect_filled(Rect::from_center_size(pos2(back - 9.0, middle), vec2(18.0, half * 0.62)), 2.0, Color32::from_gray(64));
+    painter.rect_filled(Rect::from_center_size(pos2(back - 9.0, middle), vec2(18.0, half * 0.62)), 2.0, hue::gray(64));
     for up in [-1.0, 1.0] {
         let cone = [pos2(front - 2.0, middle + up * half), pos2(front - 7.0, middle + up * half * 0.94), pos2(back + 4.0, middle + up * half * 0.26)];
-        painter.line(cone.to_vec(), Stroke::new(3.0, Color32::from_rgb(142, 128, 108)));
+        painter.line(cone.to_vec(), Stroke::new(3.0, hue::rgb(142, 128, 108)));
     }
     // it moves with what sounds
     let push = s.controller.sound(s.id).iter().rev().take(512).fold(0.0f32, |m, x| m.max(x.abs())).min(1.0) * 4.0;
@@ -44,18 +47,18 @@ fn speaker(s: &mut Screen, rect: Rect, none: bool) {
         let t = i as f32 / 6.0 - 1.0;
         pos2(back + 4.0 + (9.0 + push) * (1.0 - t * t).max(0.0).sqrt(), middle + t * half * 0.26)
     }).collect();
-    painter.line(cap, Stroke::new(2.5, Color32::from_rgb(196, 178, 150)));
-    painter.vline(front, rect.y_range(), Stroke::new(1.0, Color32::from_gray(96)));
+    painter.line(cap, Stroke::new(2.5, hue::rgb(196, 178, 150)));
+    painter.vline(front, rect.y_range(), Stroke::new(1.0, hue::gray(96)));
 
     // how far they are
     let long = rect.right() - 26.0 - (front + 14.0);
     let x = |far: f32| front + 14.0 + far * long;
     for cm in [0.0, 10.0, 20.0, 30.0, 40.0] {
         let at = x(cm / AWAY);
-        painter.vline(at, rect.y_range(), Stroke::new(1.0, GRID));
-        painter.text(pos2(at + 3.0, rect.bottom() - 2.0), Align2::LEFT_BOTTOM, format!("{cm:.0}{}", if cm == 0.0 { "" } else { " cm" }), FontId::proportional(9.0), shade(DIM, 0.7));
+        painter.vline(at, rect.y_range(), Stroke::new(1.0, hue::grid()));
+        painter.text(pos2(at + 3.0, rect.bottom() - 2.0), Align2::LEFT_BOTTOM, format!("{cm:.0}{}", if cm == 0.0 { "" } else { " cm" }), FontId::proportional(9.0), shade(hue::dim(), 0.7));
     }
-    painter.hline(front..=rect.right(), middle, Stroke::new(1.0, GRID));
+    painter.hline(front..=rect.right(), middle, Stroke::new(1.0, hue::grid()));
 
     let blend = s.get("second");
     // the first one is above the middle of the cone, and the second below, so that
@@ -73,7 +76,7 @@ fn speaker(s: &mut Screen, rect: Rect, none: bool) {
             s.drag(name, ops);
         }
         let lit = r.hovered() || r.dragged();
-        let color = TWO[n].gamma_multiply(if lit { 1.0 } else { 0.35 + 0.65 * much });
+        let color = two()[n].gamma_multiply(if lit { 1.0 } else { 0.35 + 0.65 * much });
         let painter = s.painter(rect);
         // where it looks
         painter.line_segment([pos2(front - 1.0, at.y), at], Stroke::new(1.0, color.gamma_multiply(0.45)));
@@ -85,7 +88,7 @@ fn speaker(s: &mut Screen, rect: Rect, none: bool) {
 
 /// Each kind has its shape.
 fn microphone(painter: &Painter, at: Pos2, kind: usize, color: Color32, lit: bool) {
-    let edge = Stroke::new(1.2, if lit { INK } else { shade(color, 0.5) });
+    let edge = Stroke::new(1.2, if lit { hue::ink() } else { shade(color, 0.5) });
     let body = |from: f32, long: f32, tall: f32, round: f32| {
         painter.rect(Rect::from_min_size(at + vec2(from, -tall / 2.0), vec2(long, tall)), round, color, edge, StrokeKind::Inside);
     };
@@ -125,10 +128,10 @@ fn curves(s: &mut Screen, rect: Rect, none: bool) {
     let line = |c: &[f32]| xs.iter().zip(c).map(|(x, db)| pos2(*x, y(*db).min(rect.bottom() + 5.0))).collect::<Vec<_>>();
     if blend > 0.0 {
         for (n, much) in [1.0 - blend, blend].into_iter().enumerate() {
-            painter.line(line(&curves[n]), Stroke::new(1.2, TWO[n].gamma_multiply(0.25 + 0.45 * much)));
+            painter.line(line(&curves[n]), Stroke::new(1.2, two()[n].gamma_multiply(0.25 + 0.45 * much)));
         }
     }
-    painter.line(line(&curves[2]), Stroke::new(2.0, if blend > 0.0 { INK } else { TWO[0] }));
-    let (says, color) = if blend > 0.0 { ("Both together", INK) } else { ("Microphone 1", TWO[0]) };
+    painter.line(line(&curves[2]), Stroke::new(2.0, if blend > 0.0 { hue::ink() } else { two()[0] }));
+    let (says, color) = if blend > 0.0 { ("Both together", hue::ink()) } else { ("Microphone 1", two()[0]) };
     painter.text(rect.right_top() + vec2(-6.0, 5.0), Align2::RIGHT_TOP, says, FontId::proportional(10.0), color);
 }

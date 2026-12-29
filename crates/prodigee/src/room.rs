@@ -1,6 +1,7 @@
 //! The room seen from above and from behind: each channel is a point, or two,
 //! that is taken with the mouse to its place among the loudspeakers.
 
+use crate::hue;
 use crate::hand::{self, Now};
 use crate::rack::Action;
 use crate::sequencer::color_of;
@@ -55,8 +56,8 @@ fn plan(area: Rect, x: f32, y: f32) -> Pos2 {
 fn speaker(ui: &Ui, center: Pos2, s: &Speaker, level: f32) {
     let rect = Rect::from_center_size(center, vec2(30.0, 17.0));
     let lit = (level.max(1e-4).log10() * 20.0 / 48.0 + 1.0).clamp(0.0, 1.0);
-    ui.painter().rect_filled(rect, 3.0, Color32::from_rgb(52, 55, 62).lerp_to_gamma(LIT, lit));
-    text(ui, center, Align2::CENTER_CENTER, s.name, 10.0, if lit > 0.6 { PIT } else { INK });
+    ui.painter().rect_filled(rect, 3.0, hue::rgb(52, 55, 62).lerp_to_gamma(hue::lit(), lit));
+    text(ui, center, Align2::CENTER_CENTER, s.name, 10.0, if lit > 0.6 { hue::pit() } else { hue::ink() });
 }
 
 impl Room {
@@ -68,7 +69,7 @@ impl Room {
             self.chosen = channels.first().map(|m| m.id.clone());
         }
         let now = Now::new(project, controller);
-        Panel::right("place").exact_size(SIDE).resizable(false).frame(Frame::new().fill(crate::look::PANEL).inner_margin(10)).show(ui, |ui| {
+        Panel::right("place").exact_size(SIDE).resizable(false).frame(Frame::new().fill(hue::panel()).inner_margin(10)).show(ui, |ui| {
             let knobs = |ui: &mut Ui, module: &Module, keys: &[&str], actions: &mut Vec<Action>| {
                 let (space, _) = ui.allocate_exact_size(vec2(SIDE - 16.0, 62.0 * keys.len().div_ceil(4) as f32), Sense::hover());
                 for (i, key) in keys.iter().enumerate() {
@@ -94,9 +95,9 @@ impl Room {
             });
             ui.separator();
             let Some(module) = self.chosen.as_ref().and_then(|id| project.module(id)) else { return };
-            ui.label(RichText::new(title(project, module)).size(16.0).color(INK));
+            ui.label(RichText::new(title(project, module)).size(16.0).color(hue::ink()));
             if let Some(to) = &module.route {
-                ui.label(RichText::new(format!("It goes to {to}, which is what has a place")).color(DIM));
+                ui.label(RichText::new(format!("It goes to {to}, which is what has a place")).color(hue::dim()));
                 return;
             }
             choices(ui, module, "object", &mut actions);
@@ -113,7 +114,7 @@ impl Room {
                 }
             });
             ui.add_space(6.0);
-            ui.label(RichText::new("Drag a point to move it. With Shift, up and down is its height. The wheel changes its size. While Write is on, what moves stays in the song.").size(11.0).color(DIM));
+            ui.label(RichText::new("Drag a point to move it. With Shift, up and down is its height. The wheel changes its size. While Write is on, what moves stays in the song.").size(11.0).color(hue::dim()));
         });
         let format = format(project);
         let area = ui.available_rect_before_wrap().shrink(28.0);
@@ -122,16 +123,16 @@ impl Room {
         let side = (area.height() - low - 40.0).min(area.width()).max(120.0);
         let floor = Rect::from_center_size(pos2(area.center().x, area.top() + side / 2.0), Vec2::splat(side));
         let back = Rect::from_min_max(pos2(floor.left(), floor.bottom() + 40.0), pos2(floor.right(), floor.bottom() + 40.0 + low));
-        ui.painter().rect_filled(floor.expand(16.0), 8.0, Color32::from_rgb(27, 29, 33));
-        ui.painter().rect_filled(back.expand2(vec2(16.0, 12.0)), 8.0, Color32::from_rgb(27, 29, 33));
+        ui.painter().rect_filled(floor.expand(16.0), 8.0, hue::rgb(27, 29, 33));
+        ui.painter().rect_filled(back.expand2(vec2(16.0, 12.0)), 8.0, hue::rgb(27, 29, 33));
         for i in 1..4 {
             let k = i as f32 / 4.0;
-            let line = Stroke::new(1.0, Color32::from_gray(44));
+            let line = Stroke::new(1.0, hue::gray(44));
             ui.painter().hline(floor.x_range(), lerp(floor.y_range(), k), line);
             ui.painter().vline(lerp(floor.x_range(), k), floor.y_range(), line);
         }
-        ui.painter().circle_stroke(floor.center(), 13.0, Stroke::new(1.5, DIM));
-        text(ui, floor.center(), Align2::CENTER_CENTER, "you", 9.0, DIM);
+        ui.painter().circle_stroke(floor.center(), 13.0, Stroke::new(1.5, hue::dim()));
+        text(ui, floor.center(), Align2::CENTER_CENTER, "you", 9.0, hue::dim());
         let levels = controller.said(OUT);
         for s in surround::speakers(format) {
             // the ceiling a little inside, so that nothing covers another
@@ -139,9 +140,9 @@ impl Room {
             let place = if s.feed == surround::LFE { plan(floor, 0.45, 1.0) } else { plan(floor, s.x as f32 * k, s.y as f32 * k) };
             speaker(ui, place, s, levels[s.feed]);
         }
-        text(ui, back.left_top() + vec2(-8.0, -10.0), Align2::LEFT_TOP, "height", 10.0, DIM);
+        text(ui, back.left_top() + vec2(-8.0, -10.0), Align2::LEFT_TOP, "height", 10.0, hue::dim());
         if format == 0 {
-            text(ui, floor.center() + vec2(0.0, side * 0.3), Align2::CENTER_CENTER, "In stereo only left and right count: choose a format", 13.0, LIT);
+            text(ui, floor.center() + vec2(0.0, side * 0.3), Align2::CENTER_CENTER, "In stereo only left and right count: choose a format", 13.0, hue::lit());
         }
         // the chosen one goes over the others
         let mut written: Vec<Rect> = Vec::new();
@@ -170,18 +171,18 @@ impl Room {
                     }
                     ui.painter().circle_filled(center, BALL * (0.8 + 0.5 * loud), shade(paint, 0.8 + loud));
                     if chosen || r.hovered() {
-                        ui.painter().circle_stroke(center, BALL * 1.3, Stroke::new(2.0, INK));
+                        ui.painter().circle_stroke(center, BALL * 1.3, Stroke::new(2.0, hue::ink()));
                     }
                     if side == 0 || chosen {
-                        let words = ui.painter().layout_no_wrap(title(project, module), FontId::proportional(10.5), if chosen { INK } else { DIM });
+                        let words = ui.painter().layout_no_wrap(title(project, module), FontId::proportional(10.5), if chosen { hue::ink() } else { hue::dim() });
                         let place = Rect::from_min_size(center + vec2(-words.size().x / 2.0, BALL + 4.0), words.size());
                         // where many are together, only that of the chosen one
                         if chosen || r.hovered() || !written.iter().any(|w| w.intersects(place)) {
                             if chosen || r.hovered() {
-                                ui.painter().rect_filled(place.expand2(vec2(5.0, 2.0)), 4.0, crate::look::DEEP);
+                                ui.painter().rect_filled(place.expand2(vec2(5.0, 2.0)), 4.0, hue::deep());
                             }
                             written.push(place);
-                            ui.painter().galley(place.min, words, INK);
+                            ui.painter().galley(place.min, words, hue::ink());
                         }
                     }
                     if r.clicked() || r.drag_started() {
@@ -225,7 +226,7 @@ impl Room {
 fn dial(ui: &mut Ui, cell: Rect, module: &Module, p: &Param, now: Now, actions: &mut Vec<Action>) {
     let id = Id::unique(("place", &module.id, p.key));
     let value = hand::shown(ui, id, module, p, now);
-    let new = knob(ui, cell, id, &format!("{} {}", module.id, p.key), p, value, CAP);
+    let new = knob(ui, cell, id, &format!("{} {}", module.id, p.key), p, value, hue::cap());
     actions.extend(new.map(|v| Action::Drag(format!("{} of {}", p.label, module.id), vec![Op::set(&module.id, p.key, v)])));
     hand::menu(ui, id, cell, module, p, now, new, actions);
 }

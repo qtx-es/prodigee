@@ -1,6 +1,7 @@
 //! The sound seen: its spectrum with others over it, how wide it is, how loud,
 //! and its notes.
 
+use crate::hue;
 use super::samples::button;
 use super::*;
 use eframe::egui::Shape;
@@ -10,9 +11,15 @@ use prodigee_core::hearing::{self, Chroma};
 use prodigee_core::modules::daylight::ALIKE;
 
 /// Those that go over it.
-const OTHERS: [Color32; 4] = [Color32::from_rgb(96, 190, 150), Color32::from_rgb(178, 132, 236), Color32::from_rgb(104, 170, 236), Color32::from_rgb(236, 120, 150)];
-const SIDES: Color32 = Color32::from_rgb(104, 170, 236);
-const RED: Color32 = Color32::from_rgb(226, 72, 52);
+fn other_inks() -> [Color32; 4] {
+    [hue::rgb(96, 190, 150), hue::rgb(178, 132, 236), hue::rgb(104, 170, 236), hue::rgb(236, 120, 150)]
+}
+fn side_ink() -> Color32 {
+    hue::rgb(104, 170, 236)
+}
+fn red() -> Color32 {
+    hue::rgb(226, 72, 52)
+}
 
 /// What is kept of a line from one moment to the next.
 #[derive(Clone, Default)]
@@ -83,7 +90,7 @@ fn compare(s: &mut Screen, bar: Rect, project: &Project) -> Vec<String> {
     let kept = Id::unique(("over", s.id));
     let mut others: Vec<String> = s.ui.data(|d| d.get_temp(kept)).unwrap_or_default();
     others.retain(|o| project.module(o).is_some());
-    text(s.ui, bar.left_center(), Align2::LEFT_CENTER, "Over it", 10.0, DIM);
+    text(s.ui, bar.left_center(), Align2::LEFT_CENTER, "Over it", 10.0, hue::dim());
     let mut x = bar.left() + 44.0;
     let mut gone = None;
     for (i, id) in others.iter().enumerate() {
@@ -94,15 +101,15 @@ fn compare(s: &mut Screen, bar: Rect, project: &Project) -> Vec<String> {
             gone = Some(i);
         }
         let painter = s.painter(r);
-        painter.circle_filled(r.left_center() + vec2(9.0, 0.0), 3.5, OTHERS[i % OTHERS.len()]);
-        painter.text(r.left_center() + vec2(17.0, 0.0), Align2::LEFT_CENTER, name.chars().take(16).collect::<String>(), FontId::proportional(10.0), INK);
+        painter.circle_filled(r.left_center() + vec2(9.0, 0.0), 3.5, other_inks()[i % other_inks().len()]);
+        painter.text(r.left_center() + vec2(17.0, 0.0), Align2::LEFT_CENTER, name.chars().take(16).collect::<String>(), FontId::proportional(10.0), hue::ink());
         x += wide + 4.0;
     }
     if let Some(i) = gone {
         others.remove(i);
     }
     let add = Rect::from_min_size(pos2(x, bar.top()), vec2(78.0, bar.height()));
-    if others.len() < OTHERS.len() {
+    if others.len() < other_inks().len() {
         let mut ui = s.ui.new_child(UiBuilder::new().max_rect(add).layout(Layout::left_to_right(Align::Center)));
         ui.spacing_mut().interact_size.y = add.height();
         ui.spacing_mut().button_padding = vec2(6.0, 0.0);
@@ -137,8 +144,8 @@ fn spectra(s: &mut Screen, rect: Rect, mid: &[f32], sides: &[f32], others: &[Str
     let painter = s.painter(rect);
     let every = if floor < -90.0 { 24 } else { 12 };
     for db in (0..=120).step_by(every).map(|d| -(d as f32)).filter(|d| *d > floor) {
-        painter.hline(rect.x_range(), y(db), Stroke::new(1.0, if db == 0.0 { Color32::from_gray(74) } else { GRID }));
-        painter.text(pos2(rect.right() - 3.0, y(db) + 1.0), Align2::RIGHT_TOP, format!("{}", db as i32), FontId::proportional(8.5), shade(DIM, 0.7));
+        painter.hline(rect.x_range(), y(db), Stroke::new(1.0, if db == 0.0 { hue::gray(74) } else { hue::grid() }));
+        painter.text(pos2(rect.right() - 3.0, y(db) + 1.0), Align2::RIGHT_TOP, format!("{}", db as i32), FontId::proportional(8.5), shade(hue::dim(), 0.7));
     }
     let n = (rect.width() / 2.0) as usize;
     let xs: Vec<f32> = (0..=n).map(|i| rect.left() + i as f32 * rect.width() / n as f32).collect();
@@ -182,12 +189,12 @@ fn spectra(s: &mut Screen, rect: Rect, mid: &[f32], sides: &[f32], others: &[Str
         _ => (mid.to_vec(), None),
     };
     let own = follow(s, "own", &first);
-    fill(&own.now, SOUND);
+    fill(&own.now, hue::sound());
     let second = second.map(|x| follow(s, "sides", &x));
     if let Some(line) = &second {
-        fill(&line.now, SIDES.gamma_multiply(0.22));
+        fill(&line.now, side_ink().gamma_multiply(0.22));
     }
-    for (line, color) in [Some(&own), second.as_ref()].into_iter().flatten().zip([LIT, SIDES]) {
+    for (line, color) in [Some(&own), second.as_ref()].into_iter().flatten().zip([hue::lit(), side_ink()]) {
         if s.get("average") > 0.5 {
             painter.add(Shape::line(path(&line.mean), Stroke::new(1.6, color)));
         }
@@ -197,7 +204,7 @@ fn spectra(s: &mut Screen, rect: Rect, mid: &[f32], sides: &[f32], others: &[Str
     }
     if second.is_some() {
         let names = if s.get("show") == 1.0 { ["middle", "sides"] } else { ["left", "right"] };
-        for (i, (name, color)) in names.into_iter().zip([LIT, SIDES]).enumerate() {
+        for (i, (name, color)) in names.into_iter().zip([hue::lit(), side_ink()]).enumerate() {
             painter.text(rect.left_top() + vec2(8.0, 6.0 + i as f32 * 13.0), Align2::LEFT_TOP, name, FontId::proportional(10.0), color);
         }
     }
@@ -222,15 +229,15 @@ fn spectra(s: &mut Screen, rect: Rect, mid: &[f32], sides: &[f32], others: &[Str
         }
     }
     for (x, (clash, db)) in xs.windows(2).zip(&cover).filter(|c| c.1.0 > 0.02) {
-        painter.rect_filled(Rect::from_min_max(pos2(x[0], y(*db)), pos2(x[1], rect.bottom())), 0.0, RED.gamma_multiply(clash * 0.6));
+        painter.rect_filled(Rect::from_min_max(pos2(x[0], y(*db)), pos2(x[1], rect.bottom())), 0.0, red().gamma_multiply(clash * 0.6));
     }
     for (i, line) in lines.iter().enumerate() {
-        painter.add(Shape::line(path(&line.now), Stroke::new(1.4, OTHERS[i])));
+        painter.add(Shape::line(path(&line.now), Stroke::new(1.4, other_inks()[i])));
     }
     if let Some((_, a, b, i)) = worst {
         let label = format!("{} and {} cover each other at {}", others[a], others[b], hertz(freqs[i]));
-        painter.text(pos2(rect.center().x, rect.top() + 6.0), Align2::CENTER_TOP, label, FontId::proportional(11.0), RED.lerp_to_gamma(Color32::WHITE, 0.3));
-        painter.vline(xs[i], rect.y_range(), Stroke::new(1.0, RED.gamma_multiply(0.5)));
+        painter.text(pos2(rect.center().x, rect.top() + 6.0), Align2::CENTER_TOP, label, FontId::proportional(11.0), red().lerp_to_gamma(hue::bright(), 0.3));
+        painter.vline(xs[i], rect.y_range(), Stroke::new(1.0, red().gamma_multiply(0.5)));
     }
 
     let r = s.handle(rect.center(), rect.size(), "spectrum");
@@ -238,12 +245,12 @@ fn spectra(s: &mut Screen, rect: Rect, mid: &[f32], sides: &[f32], others: &[Str
         let freq = width.freq(p.x);
         let i = xs.partition_point(|x| *x < p.x).min(xs.len() - 1);
         let painter = s.painter(rect);
-        painter.vline(p.x, rect.y_range(), Stroke::new(1.0, Color32::from_white_alpha(50)));
+        painter.vline(p.x, rect.y_range(), Stroke::new(1.0, hue::veil(50)));
         let pitch = 69.0 + 12.0 * (freq / 440.0).log2();
         let side = if p.x > rect.right() - 150.0 { Align2::RIGHT_BOTTOM } else { Align2::LEFT_BOTTOM };
         let by = if p.x > rect.right() - 150.0 { -8.0 } else { 8.0 };
         let label = format!("{}   {} {:+.0} c   {:.1} dB", hertz(freq), note_name(pitch.round()), (pitch - pitch.round()) * 100.0, own.now[i]);
-        painter.text(pos2(p.x + by, (p.y - 4.0).max(rect.top() + 16.0)), side, label, FontId::proportional(11.0), INK);
+        painter.text(pos2(p.x + by, (p.y - 4.0).max(rect.top() + 16.0)), side, label, FontId::proportional(11.0), hue::ink());
     }
 }
 
@@ -252,37 +259,37 @@ fn stage(s: &mut Screen, rect: Rect, mid: &[f32], sides: &[f32]) {
     let (field, bars) = rect.split_left_right_at_x(rect.left() + rect.height() * 1.02);
     let bars = bars.with_min_x(bars.left() + 6.0);
     let painter = s.painter(field);
-    painter.rect_filled(field, 3.0, PIT);
+    painter.rect_filled(field, 3.0, hue::pit());
     let (center, half) = (field.center(), field.height() / 2.0 - 5.0);
     for turn in [-1.0, 1.0] {
-        painter.line_segment([center + vec2(-half * turn, -half) * 0.7, center + vec2(half * turn, half) * 0.7], Stroke::new(1.0, GRID));
+        painter.line_segment([center + vec2(-half * turn, -half) * 0.7, center + vec2(half * turn, half) * 0.7], Stroke::new(1.0, hue::grid()));
     }
-    painter.vline(center.x, field.y_range(), Stroke::new(1.0, GRID));
-    painter.hline(field.x_range(), center.y, Stroke::new(1.0, GRID));
+    painter.vline(center.x, field.y_range(), Stroke::new(1.0, hue::grid()));
+    painter.hline(field.x_range(), center.y, Stroke::new(1.0, hue::grid()));
     let last = mid.len().saturating_sub(2048);
     let most = mid[last..].iter().zip(&sides[last..]).map(|(m, x)| m.abs().max(x.abs())).fold(0.02f32, f32::max);
     // it grows with what is quiet, but not all the way
     let k = half / most.powf(0.75);
     for (m, x) in mid[last..].iter().zip(&sides[last..]).step_by(3) {
-        painter.circle_filled(center + vec2(-x * k, -m * k), 0.9, LIT.gamma_multiply(0.45));
+        painter.circle_filled(center + vec2(-x * k, -m * k), 0.9, hue::lit().gamma_multiply(0.45));
     }
-    painter.text(field.left_top() + vec2(4.0, 3.0), Align2::LEFT_TOP, "L", FontId::proportional(9.0), DIM);
-    painter.text(field.right_top() + vec2(-4.0, 3.0), Align2::RIGHT_TOP, "R", FontId::proportional(9.0), DIM);
+    painter.text(field.left_top() + vec2(4.0, 3.0), Align2::LEFT_TOP, "L", FontId::proportional(9.0), hue::dim());
+    painter.text(field.right_top() + vec2(-4.0, 3.0), Align2::RIGHT_TOP, "R", FontId::proportional(9.0), hue::dim());
     let said = s.controller.said(s.id);
     let painter = s.painter(bars);
-    painter.rect_filled(bars, 3.0, PIT);
-    painter.text(bars.left_top() + vec2(7.0, 6.0), Align2::LEFT_TOP, "In mono", FontId::proportional(9.5), DIM);
+    painter.rect_filled(bars, 3.0, hue::pit());
+    painter.text(bars.left_top() + vec2(7.0, 6.0), Align2::LEFT_TOP, "In mono", FontId::proportional(9.5), hue::dim());
     for (i, name) in ["All", "Low", "Mid", "High"].into_iter().enumerate() {
         let alike = said[ALIKE + i];
         let y = bars.top() + 24.0 + i as f32 * 21.0;
-        painter.text(pos2(bars.left() + 7.0, y), Align2::LEFT_TOP, name, FontId::proportional(9.5), INK);
+        painter.text(pos2(bars.left() + 7.0, y), Align2::LEFT_TOP, name, FontId::proportional(9.5), hue::ink());
         let line = Rect::from_min_size(pos2(bars.left() + 34.0, y + 3.0), vec2(bars.width() - 42.0, 6.0));
-        painter.rect_filled(line, 2.0, Color32::from_gray(44));
+        painter.rect_filled(line, 2.0, hue::gray(44));
         let zero = line.center().x;
         let at = zero + alike * line.width() / 2.0;
-        let color = if alike < 0.0 { RED } else if alike < 0.25 { Color32::from_rgb(226, 190, 80) } else { OTHERS[0] };
+        let color = if alike < 0.0 { red() } else if alike < 0.25 { hue::rgb(226, 190, 80) } else { other_inks()[0] };
         painter.rect_filled(Rect::from_x_y_ranges(zero.min(at)..=zero.max(at), line.y_range()), 2.0, color);
-        painter.vline(zero, line.y_range(), Stroke::new(1.0, DIM));
+        painter.vline(zero, line.y_range(), Stroke::new(1.0, hue::dim()));
     }
     let r = s.handle(bars.center(), bars.size(), "mono");
     r.on_hover_text("To the right both sides go together; to the left, in red, one takes away from the other and in mono it is lost");
@@ -291,7 +298,7 @@ fn stage(s: &mut Screen, rect: Rect, mid: &[f32], sides: &[f32]) {
 /// The twelve notes, the chord of now and the key of the last seconds.
 fn keys(s: &mut Screen, rect: Rect, mid: &[f32]) {
     let painter = s.painter(rect);
-    painter.rect_filled(rect, 3.0, PIT);
+    painter.rect_filled(rect, 3.0, hue::pit());
     let now: Chroma = if mid.len() == LONG && mid.iter().any(|x| x.abs() > 1e-4) {
         hearing::chroma_of(&mid.iter().map(|x| *x as f64).collect::<Vec<_>>(), s.controller.sr as f64)
     } else {
@@ -309,17 +316,17 @@ fn keys(s: &mut Screen, rect: Rect, mid: &[f32]) {
     let key = hearing::key(&all, &[]);
     let chord = hearing::chord(&now, &now).filter(|c| c.2 > 0.6);
     let name = key.map_or("—".into(), |k| k.name());
-    painter.text(rect.left_top() + vec2(8.0, 7.0), Align2::LEFT_TOP, name, FontId::proportional(13.0), if key.is_some_and(|k| k.sure > 0.3) { LIT } else { DIM });
+    painter.text(rect.left_top() + vec2(8.0, 7.0), Align2::LEFT_TOP, name, FontId::proportional(13.0), if key.is_some_and(|k| k.sure > 0.3) { hue::lit() } else { hue::dim() });
     let name = chord.map_or(String::new(), |(root, kind, _)| format!("{}{}", KEYS[root as usize], hearing::KINDS[kind].0));
-    painter.text(rect.center_top() + vec2(4.0, 7.0), Align2::CENTER_TOP, name, FontId::proportional(13.0), INK);
+    painter.text(rect.center_top() + vec2(4.0, 7.0), Align2::CENTER_TOP, name, FontId::proportional(13.0), hue::ink());
     let field = Rect::from_min_max(rect.min + vec2(6.0, 28.0), rect.max - vec2(6.0, 16.0));
     let wide = field.width() / 12.0;
     for (i, x) in now.iter().enumerate() {
         let cell = Rect::from_min_size(pos2(field.left() + i as f32 * wide, field.top()), vec2(wide - 2.0, field.height()));
         let black = KEYS[i].len() > 1;
-        painter.rect_filled(cell, 1.5, Color32::from_gray(if black { 32 } else { 42 }));
-        painter.rect_filled(cell.with_min_y(cell.bottom() - cell.height() * (x / most) as f32), 1.5, shade(LIT, if black { 0.65 } else { 0.9 }));
-        painter.text(pos2(cell.center().x, field.bottom() + 2.0), Align2::CENTER_TOP, KEYS[i], FontId::proportional(8.5), DIM);
+        painter.rect_filled(cell, 1.5, hue::gray(if black { 32 } else { 42 }));
+        painter.rect_filled(cell.with_min_y(cell.bottom() - cell.height() * (x / most) as f32), 1.5, shade(hue::lit(), if black { 0.65 } else { 0.9 }));
+        painter.text(pos2(cell.center().x, field.bottom() + 2.0), Align2::CENTER_TOP, KEYS[i], FontId::proportional(8.5), hue::dim());
     }
     let ask = Rect::from_min_size(rect.right_top() + vec2(-72.0, 5.0), vec2(66.0, 18.0));
     if button(s, ask, "Whole song", "hear the song", false) {

@@ -1,6 +1,7 @@
 //! The rack: knobs on the front, cables on the back. Everything is drawn from
 //! the catalog, so a new module needs nothing here.
 
+use crate::hue;
 use crate::picture;
 use crate::hand::{self, Now};
 use crate::look;
@@ -118,7 +119,7 @@ pub fn library_menu(ui: &mut Ui, now: Option<&str>, fits: impl Fn(&library::Soun
         });
     }
     if library::library().sounds.is_empty() {
-        ui.label(RichText::new("Its folder `library` goes beside the program").color(DIM));
+        ui.label(RichText::new("Its folder `library` goes beside the program").color(hue::dim()));
     }
     chosen
 }
@@ -295,17 +296,17 @@ fn height(module: &Module, back: bool, wide: f32) -> f32 {
 }
 
 fn cable_color(from: &PortRef, signal: SignalKind) -> Color32 {
-    const AUDIO: [Color32; 5] = [
-        Color32::from_rgb(214, 72, 58),
-        Color32::from_rgb(226, 148, 48),
-        Color32::from_rgb(208, 92, 140),
-        Color32::from_rgb(190, 110, 66),
-        Color32::from_rgb(228, 196, 92),
+    let audio = [
+        hue::rgb(214, 72, 58),
+        hue::rgb(226, 148, 48),
+        hue::rgb(208, 92, 140),
+        hue::rgb(190, 110, 66),
+        hue::rgb(228, 196, 92),
     ];
     match signal {
-        SignalKind::Audio => AUDIO[from.module.bytes().map(|b| b as usize).sum::<usize>() % AUDIO.len()],
-        SignalKind::Cv => Color32::from_rgb(158, 112, 220),
-        SignalKind::Notes => Color32::from_rgb(96, 190, 150),
+        SignalKind::Audio => audio[from.module.bytes().map(|b| b as usize).sum::<usize>() % audio.len()],
+        SignalKind::Cv => hue::rgb(158, 112, 220),
+        SignalKind::Notes => hue::rgb(96, 190, 150),
     }
 }
 
@@ -321,7 +322,7 @@ impl Rack {
             let room = (ui.available_height() - 16.0) / shown.len().max(1) as f32 - 4.0;
             let heights: Vec<f32> = shown.iter().map(|i| if self.folds(&project.modules[*i]) { HEAD } else { height(&project.modules[*i], self.back, wide) }).map(|h| if self.equalizers { room.clamp(h, 1.8 * h) } else { h }).collect();
             if shown.is_empty() {
-                ui.centered_and_justified(|ui| ui.label(RichText::new("There is no equalizer in the rack: choose a track and add one").color(DIM)));
+                ui.centered_and_justified(|ui| ui.label(RichText::new("There is no equalizer in the rack: choose a track and add one").color(hue::dim())));
                 return;
             }
             let total = heights.iter().sum::<f32>() + 4.0 * heights.len() as f32 + 40.0;
@@ -386,13 +387,13 @@ impl Rack {
             return;
         }
         ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
-        ui.painter().rect_filled(places[at], 6.0, look::DEEP.gamma_multiply(0.6));
+        ui.painter().rect_filled(places[at], 6.0, hue::deep().gamma_multiply(0.6));
         if goes {
             let y = places.get(gap).map_or(places[places.len() - 1].bottom() + 2.0, |r| r.top() - 2.0);
             let (left, right) = (places[at].left(), places[at].right());
-            ui.painter().hline(left..=right, y, Stroke::new(3.0, LIT));
+            ui.painter().hline(left..=right, y, Stroke::new(3.0, hue::lit()));
             for x in [left, right] {
-                ui.painter().circle_filled(pos2(x, y), 5.0, LIT);
+                ui.painter().circle_filled(pos2(x, y), 5.0, hue::lit());
             }
         }
         // near the edges, the rest of the rack comes
@@ -405,10 +406,10 @@ impl Rack {
         let module = &project.modules[at];
         let [r, g, b] = module.spec().color;
         let above = ui.ctx().layer_painter(LayerId::new(Order::Tooltip, Id::unique("moving")));
-        let words = above.layout_no_wrap(module.title().to_string(), look::strong(13.0), Color32::WHITE);
+        let words = above.layout_no_wrap(module.title().to_string(), look::strong(13.0), hue::bright());
         let card = Rect::from_min_size(pointer + vec2(12.0, -HEAD / 2.0), vec2(words.size().x + 28.0, HEAD));
-        above.rect(card, 5.0, look::mix(Color32::from_rgb(r, g, b), Color32::from_rgb(40, 42, 47), 0.3), Stroke::new(1.0, LIT), StrokeKind::Inside);
-        above.galley(pos2(card.left() + 14.0, card.center().y - words.size().y / 2.0), words, Color32::WHITE);
+        above.rect(card, 5.0, look::mix(hue::own(r, g, b), hue::rgb(40, 42, 47), 0.3), Stroke::new(1.0, hue::lit()), StrokeKind::Inside);
+        above.galley(pos2(card.left() + 14.0, card.center().y - words.size().y / 2.0), words, hue::bright());
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -418,24 +419,33 @@ impl Rack {
         let spec = module.spec();
         let id = &module.id;
         let [r, g, b] = spec.color;
-        let own = Color32::from_rgb(r, g, b);
+        let own = hue::own(r, g, b);
         // quiet, so that the eye goes to what is lit
-        let color = if self.back { Color32::from_rgb(44, 46, 50) } else { look::mix(own, Color32::from_rgb(40, 42, 46), 0.8) };
+        let color = if self.back { hue::rgb(44, 46, 50) } else { look::mix(own, hue::rgb(40, 42, 46), 0.8) };
         let folds = !self.back && !self.equalizers && spec.place != Place::Desk;
-        ui.painter().rect_filled(rect, 6.0, Color32::from_rgb(30, 31, 34));
-        for x in [rect.left() + EAR / 2.0, rect.right() - EAR / 2.0] {
+        let light = hue::light();
+        if light {
+            pane(ui, rect, own, HEAD, chosen);
+        } else {
+            ui.painter().rect_filled(rect, 6.0, hue::case());
+        }
+        for x in if light { Vec::new() } else { vec![rect.left() + EAR / 2.0, rect.right() - EAR / 2.0] } {
             for y in if rect.height() < 50.0 { vec![rect.center().y] } else { vec![rect.top() + 14.0, rect.bottom() - 14.0] } {
-                ui.painter().rect_filled(Rect::from_center_size(pos2(x, y), vec2(5.0, 9.0)), 2.5, look::DEEP);
+                ui.painter().rect_filled(Rect::from_center_size(pos2(x, y), vec2(5.0, 9.0)), 2.5, hue::deep());
             }
         }
         let plate = rect.shrink2(vec2(EAR, 0.0));
-        ui.painter().rect_filled(plate, 4.0, color);
+        if !light {
+            ui.painter().rect_filled(plate, 4.0, color);
+        }
         let (head, face) = plate.split_top_bottom_at_y(plate.top() + HEAD);
         let round = CornerRadius { nw: 4, ne: 4, sw: 0, se: 0 };
-        ui.painter().rect_filled(head, if face.height() < 4.0 { CornerRadius::same(4) } else { round }, if self.back { shade(color, 0.7) } else { look::mix(own, Color32::from_rgb(26, 27, 31), 0.5) });
-        ui.painter().rect_filled(Rect::from_min_size(head.min, vec2(4.0, plate.height())), CornerRadius { nw: 4, sw: 4, ne: 0, se: 0 }, look::mix(own, Color32::WHITE, 0.2));
-        if chosen {
-            ui.painter().rect_stroke(rect, 6.0, Stroke::new(1.5, LIT.gamma_multiply(0.8)), StrokeKind::Outside);
+        if !light {
+            ui.painter().rect_filled(head, if face.height() < 4.0 { CornerRadius::same(4) } else { round }, if self.back { shade(color, 0.7) } else { look::mix(own, hue::rgb(26, 27, 31), 0.5) });
+            ui.painter().rect_filled(Rect::from_min_size(head.min, vec2(4.0, plate.height())), CornerRadius { nw: 4, sw: 4, ne: 0, se: 0 }, look::mix(own, hue::bright(), 0.2));
+        }
+        if chosen && !light {
+            ui.painter().rect_stroke(rect, 6.0, Stroke::new(1.5, hue::lit().gamma_multiply(0.8)), StrokeKind::Outside);
         }
         if !self.equalizers {
             // under its buttons, which are asked first
@@ -451,17 +461,17 @@ impl Rack {
             let folded = self.folded.contains(id);
             let r = ui.interact(spot, Id::unique(("case fold", id)), Sense::click());
             r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{} {id}", if folded { "Unfold" } else { "Fold" })));
-            look::icon(ui.painter(), spot.shrink(2.0), if folded { look::Icon::Right } else { look::Icon::Down }, if r.hovered() { LIT } else { DIM });
+            look::icon(ui.painter(), spot.shrink(2.0), if folded { look::Icon::Right } else { look::Icon::Down }, if r.hovered() { hue::lit() } else { hue::dim() });
             if r.on_hover_text(if folded { "Unfold" } else { "Fold" }).clicked() && !self.folded.remove(id) {
                 self.folded.insert(id.clone());
             }
         }
         let start = if folds { 28.0 } else { 14.0 };
-        let words = ui.painter().layout_no_wrap(module.title().to_string(), look::strong(13.0), Color32::WHITE);
+        let words = ui.painter().layout_no_wrap(module.title().to_string(), look::strong(13.0), hue::bright());
         let x = start + words.size().x.min(150.0) + 8.0;
         let inside = ui.painter().with_clip_rect(head.with_max_x(head.left() + 246.0).intersect(ui.clip_rect()));
-        inside.with_clip_rect(head.with_max_x(head.left() + start + 150.0).intersect(ui.clip_rect())).galley(pos2(head.left() + start, head.center().y - words.size().y / 2.0), words, Color32::WHITE);
-        inside.text(head.left_center() + vec2(x, 0.5), Align2::LEFT_CENTER, spec.title, FontId::proportional(11.0), Color32::from_white_alpha(130));
+        inside.with_clip_rect(head.with_max_x(head.left() + start + 150.0).intersect(ui.clip_rect())).galley(pos2(head.left() + start, head.center().y - words.size().y / 2.0), words, hue::bright());
+        inside.text(head.left_center() + vec2(x, 0.5), Align2::LEFT_CENTER, spec.title, FontId::proportional(11.0), hue::veil(130));
 
         let r = ui.interact(head.with_min_x(head.left() + start - 2.0).with_max_x(head.left() + x), Id::unique(("case name", id)), Sense::click());
         r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{id} name")));
@@ -507,21 +517,21 @@ impl Rack {
         r.on_hover_text("Drag to move it. Right click: name, fold, duplicate, keep in a file");
 
         if spec.place == Place::Desk && !self.back {
-            text(ui, head.left_center() + vec2(250.0, 0.5), Align2::LEFT_CENTER, "its controls are in the mixer", 10.5, look::FAINT);
+            text(ui, head.left_center() + vec2(250.0, 0.5), Align2::LEFT_CENTER, "its controls are in the mixer", 10.5, hue::faint());
         }
         if spec.outputs.first().is_none_or(|p| p.signal == SignalKind::Audio) {
             meter(ui, Rect::from_center_size(head.right_center() - vec2(150.0, 0.0), vec2(110.0, 6.0)), controller.level(id));
             // what a compressor is taking away
             let down = controller.reduction(id);
             if down > 0.1 {
-                text(ui, head.right_center() - vec2(216.0, 0.0), Align2::RIGHT_CENTER, format!("−{down:.1} dB"), 10.0, LIT);
+                text(ui, head.right_center() - vec2(216.0, 0.0), Align2::RIGHT_CENTER, format!("−{down:.1} dB"), 10.0, hue::lit());
             }
         }
         let button = |n: f32, which: look::Icon, name: &str, enabled: bool| {
             let rect = Rect::from_center_size(head.right_center() - vec2(14.0 + n * 22.0, 0.0), Vec2::splat(18.0));
             let r = ui.interact(rect, Id::unique(("case", id, name)), if enabled { Sense::click() } else { Sense::hover() });
             r.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, format!("{name} {id}")));
-            let color = if !enabled { Color32::from_white_alpha(30) } else if r.hovered() { LIT } else { DIM };
+            let color = if !enabled { hue::veil(30) } else if r.hovered() { hue::lit() } else { hue::dim() };
             look::icon(ui.painter(), rect.shrink(2.0), which, color);
             r.on_hover_text(name).clicked()
         };
@@ -559,11 +569,21 @@ impl Rack {
         for group in groups {
             let rect = group.rect.translate(face.min.to_vec2());
             let params: &[Param] = &spec.params[group.params];
-            ui.painter().rect_filled(rect, 5.0, Color32::from_black_alpha(58));
-            if group.even.is_none() {
-                text(ui, rect.center_top() + vec2(0.0, 2.0), Align2::CENTER_TOP, params[0].group.to_uppercase(), 9.5, Color32::from_white_alpha(120));
+            let light = hue::light();
+            if light {
+                // a line over them, that starts with the color of the module
+                let [r, g, b] = spec.color;
+                ui.painter().hline(rect.x_range(), rect.top() + 0.5, Stroke::new(1.0, hue::veil(20)));
+                ui.painter().hline(rect.left()..=rect.left() + 14.0, rect.top() + 0.5, Stroke::new(1.0, hue::own(r, g, b)));
             } else {
-                ui.painter().with_clip_rect(rect).text(rect.left_top() + vec2(5.0, 2.0), Align2::LEFT_TOP, params[0].group.to_uppercase(), FontId::proportional(9.0), DIM);
+                ui.painter().rect_filled(rect, 5.0, Color32::from_black_alpha(58));
+            }
+            if light && group.even.is_none() {
+                ui.painter().with_clip_rect(rect.intersect(ui.clip_rect())).text(rect.left_top() + vec2(1.0, 4.0), Align2::LEFT_TOP, params[0].group, look::strong(10.0), hue::faint());
+            } else if group.even.is_none() {
+                text(ui, rect.center_top() + vec2(0.0, 2.0), Align2::CENTER_TOP, params[0].group.to_uppercase(), 9.5, hue::veil(120));
+            } else {
+                ui.painter().with_clip_rect(rect).text(rect.left_top() + vec2(5.0, 2.0), Align2::LEFT_TOP, params[0].group.to_uppercase(), FontId::proportional(9.0), hue::dim());
             }
             let mut x = rect.left() + 4.0;
             let cells = params.iter().map(cell_wide).sum::<f32>();
@@ -609,7 +629,7 @@ impl Rack {
             if let Some((held, held_output, signal)) = &self.cable {
                 let fits = *signal == jack.signal && held_output != output && held.module != port.module;
                 if fits {
-                    ui.painter().circle_stroke(jack.pos, 12.0, Stroke::new(2.0, LIT));
+                    ui.painter().circle_stroke(jack.pos, 12.0, Stroke::new(2.0, hue::lit()));
                     if ui.input(|i| i.pointer.latest_pos()).is_some_and(|p| p.distance(jack.pos) < 16.0) {
                         target = Some(port.clone());
                     }
@@ -650,7 +670,7 @@ pub fn control(ui: &mut Ui, cell: Rect, module: &Module, p: &Param, now: Now, ac
         actions.extend(new.map(|v| Action::Edit(format!("{} of {}", p.label, module.id), op(v))));
         new
     } else {
-        let new = knob(ui, cell, id, &name, p, value, CAP);
+        let new = knob(ui, cell, id, &name, p, value, hue::cap());
         actions.extend(new.map(|v| Action::Drag(format!("{} of {}", p.label, module.id), op(v))));
         new
     };
@@ -671,8 +691,8 @@ fn targets(ui: &Ui, face: Rect, module: &Module, project: &Project) {
     }
     let say = if all.is_empty() { "Right click on any knob of the rack to move it with these".to_string() } else { all.join("   ·   ") };
     let area = face.with_max_y(face.top() + 28.0);
-    let lines = ui.painter().layout(say, FontId::proportional(10.5), if all.is_empty() { DIM } else { INK }, area.width() - 8.0);
-    ui.painter().with_clip_rect(area).galley(area.min + vec2(4.0, 2.0), lines, INK);
+    let lines = ui.painter().layout(say, FontId::proportional(10.5), if all.is_empty() { hue::dim() } else { hue::ink() }, area.width() - 8.0);
+    ui.painter().with_clip_rect(area).galley(area.min + vec2(4.0, 2.0), lines, hue::ink());
 }
 
 /// In the head of a module, what it can start from: its presets and its sample.
@@ -687,7 +707,7 @@ fn menus(ui: &mut Ui, rect: Rect, module: &Module, project: &Project, takes: &Ta
             let response = ui.interact(r, Id::unique((label, id)), if enabled { Sense::click() } else { Sense::hover() });
             response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, format!("{id} {label}")));
             ui.painter().rect_filled(r, 3.0, Color32::from_black_alpha(if enabled { 130 } else { 50 }));
-            text(ui, r.center(), Align2::CENTER_CENTER, label, 10.0, if !enabled { Color32::from_white_alpha(60) } else if response.hovered() { LIT } else { INK });
+            text(ui, r.center(), Align2::CENTER_CENTER, label, 10.0, if !enabled { hue::veil(60) } else if response.hovered() { hue::lit() } else { hue::ink() });
             response.on_hover_text(about).clicked()
         };
         if button(440.0, 52.0, "Sooner", !first, "Before the player that it comes after") {
@@ -708,10 +728,10 @@ fn menus(ui: &mut Ui, rect: Rect, module: &Module, project: &Project, takes: &Ta
         let r = Rect::from_center_size(pos2(rect.left() + x + wide / 2.0, rect.top() + HEAD / 2.0), vec2(wide, 18.0));
         let response = ui.interact(r, Id::unique((key, id)), Sense::click());
         response.widget_info(|| WidgetInfo::labeled(Role::ComboBox, true, format!("{id} {key}")));
-        ui.painter().rect_filled(r, 4.0, PIT);
-        ui.painter().rect_stroke(r, 4.0, Stroke::new(1.0, if response.hovered() { LIT } else { Color32::from_white_alpha(28) }), StrokeKind::Inside);
-        text(ui, r.left_center() + vec2(7.0, 0.0), Align2::LEFT_CENTER, label, 9.5, look::FAINT);
-        ui.painter().with_clip_rect(r.shrink(2.0).with_max_x(r.right() - if key == "preset" { 19.0 } else { 2.0 }).intersect(ui.clip_rect())).text(r.left_center() + vec2(48.0, 0.0), Align2::LEFT_CENTER, shown, FontId::proportional(11.0), LIT);
+        ui.painter().rect_filled(r, round(), hue::pit());
+        ui.painter().rect_stroke(r, round(), Stroke::new(1.0, if response.hovered() { hue::lit() } else { hue::veil(28) }), StrokeKind::Inside);
+        text(ui, r.left_center() + vec2(7.0, 0.0), Align2::LEFT_CENTER, label, 9.5, hue::faint());
+        ui.painter().with_clip_rect(r.shrink(2.0).with_max_x(r.right() - if key == "preset" { 19.0 } else { 2.0 }).intersect(ui.clip_rect())).text(r.left_center() + vec2(48.0, 0.0), Align2::LEFT_CENTER, shown, FontId::proportional(11.0), hue::lit());
         response
     };
     if module.kind == "audio" {
@@ -751,7 +771,7 @@ fn menus(ui: &mut Ui, rect: Rect, module: &Module, project: &Project, takes: &Ta
             let spot = Rect::from_min_size(pos2(rect.left() + 417.0, rect.top() + HEAD / 2.0 - 9.0 + n as f32 * 9.0), vec2(17.0, 9.0));
             let r = ui.interact(spot, Id::unique((name, id)), Sense::click());
             r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{id} {name}")));
-            look::icon(ui.painter(), Rect::from_center_size(spot.center(), Vec2::splat(11.0)), which, if r.hovered() { LIT } else { DIM });
+            look::icon(ui.painter(), Rect::from_center_size(spot.center(), Vec2::splat(11.0)), which, if r.hovered() { hue::lit() } else { hue::dim() });
             if r.clicked() {
                 let name = spec.presets()[to].name;
                 actions.push(Action::Edit(format!("Preset {name} in {id}"), vec![Op::Preset { id: id.clone(), name: name.into() }]));
@@ -815,6 +835,33 @@ fn menus(ui: &mut Ui, rect: Rect, module: &Module, project: &Project, takes: &Ta
     }
 }
 
+/// A module of light: a pane of dark glass, a little lit from above, with a thin
+/// edge, and a lamp of its color beside its name.
+fn pane(ui: &Ui, rect: Rect, own: Color32, head: f32, chosen: bool) {
+    let painter = ui.painter();
+    if chosen {
+        for (more, k) in [(5.0, 0.06), (2.5, 0.12)] {
+            painter.rect_filled(rect.expand(more), 12.0 + more, hue::halo().gamma_multiply(k));
+        }
+    }
+    painter.rect_filled(rect, 12.0, hue::case());
+    // the light comes from above, and ends soon
+    let lit = rect.shrink2(vec2(12.0, 1.0)).with_max_y(rect.bottom().min(rect.top() + 90.0) - 1.0);
+    let (top, none) = (hue::veil(9), Color32::TRANSPARENT);
+    let mut mesh = Mesh::default();
+    for (x, y, color) in [(lit.left(), lit.top(), none), (lit.center().x, lit.top(), top), (lit.right(), lit.top(), none), (lit.left(), lit.bottom(), none), (lit.center().x, lit.bottom(), none), (lit.right(), lit.bottom(), none)] {
+        mesh.colored_vertex(pos2(x, y), color);
+    }
+    for [a, b, c] in [[0, 1, 3], [1, 4, 3], [1, 2, 4], [2, 5, 4]] {
+        mesh.add_triangle(a, b, c);
+    }
+    painter.add(mesh);
+    painter.rect_stroke(rect, 12.0, Stroke::new(1.0, if chosen { hue::lit().gamma_multiply(0.75) } else { hue::veil(22) }), StrokeKind::Inside);
+    let lamp = Rect::from_center_size(pos2(rect.left() + 10.0, rect.top() + head / 2.0), vec2(2.5, 12.0));
+    painter.rect_filled(lamp.expand(3.0), 4.0, own.gamma_multiply(0.18));
+    painter.rect_filled(lamp, 1.2, own);
+}
+
 struct Jack {
     pos: Pos2,
     signal: SignalKind,
@@ -832,17 +879,22 @@ fn jacks_of(ui: &Ui, face: Rect, module: &Module, jacks: &mut HashMap<(PortRef, 
         let y = face.top() + 30.0;
         let frame = Rect::from_min_size(pos2(left, y - 30.0), vec2(wide, 58.0));
         ui.painter().rect_filled(frame, 3.0, Color32::from_black_alpha(if output { 110 } else { 50 }));
-        text(ui, frame.center_bottom() - vec2(0.0, 1.0), Align2::CENTER_BOTTOM, if output { "OUT" } else { "IN" }, 8.0, DIM);
+        text(ui, frame.center_bottom() - vec2(0.0, 1.0), Align2::CENTER_BOTTOM, if output { "OUT" } else { "IN" }, 8.0, hue::dim());
         for (i, p) in ports.iter().enumerate() {
             let pos = pos2(left + (i as f32 + 0.5) * step, y);
             let ring = match p.signal {
-                SignalKind::Audio => Color32::from_gray(190),
-                SignalKind::Cv => Color32::from_rgb(158, 112, 220),
-                SignalKind::Notes => Color32::from_rgb(96, 190, 150),
+                SignalKind::Audio => hue::gray(190),
+                SignalKind::Cv => hue::rgb(158, 112, 220),
+                SignalKind::Notes => hue::rgb(96, 190, 150),
             };
-            ui.painter().circle(pos, 9.0, ring, Stroke::new(1.0, Color32::BLACK));
-            ui.painter().circle_filled(pos, 5.0, Color32::BLACK);
-            text(ui, pos - vec2(0.0, 13.0), Align2::CENTER_BOTTOM, p.key.replace('_', " "), 9.5, INK);
+            if hue::light() {
+                ui.painter().circle(pos, 8.0, hue::pit(), Stroke::new(1.4, ring));
+                ui.painter().circle_filled(pos, 2.0, ring);
+            } else {
+                ui.painter().circle(pos, 9.0, ring, Stroke::new(1.0, Color32::BLACK));
+                ui.painter().circle_filled(pos, 5.0, Color32::BLACK);
+            }
+            text(ui, pos - vec2(0.0, 13.0), Align2::CENTER_BOTTOM, p.key.replace('_', " "), 9.5, hue::ink());
             jacks.insert((PortRef::new(&module.id, p.key), output), Jack { pos, signal: p.signal });
         }
     };
@@ -856,6 +908,18 @@ fn hang(ui: &Ui, a: Pos2, b: Pos2, color: Color32) {
     let curve = |offset: Vec2, stroke: Stroke| {
         ui.painter().add(CubicBezierShape::from_points_stroke([a + offset, a + sag + offset, b + sag + offset, b + offset], false, Color32::TRANSPARENT, stroke));
     };
+    if hue::light() {
+        // a fibre with its light inside
+        for (wide, k) in [(9.0, 0.09), (4.5, 0.22)] {
+            curve(Vec2::ZERO, Stroke::new(wide, color.gamma_multiply(k)));
+        }
+        curve(Vec2::ZERO, Stroke::new(1.6, look::mix(color, hue::bright(), 0.25)));
+        for p in [a, b] {
+            ui.painter().circle_filled(p, 6.5, color.gamma_multiply(0.25));
+            ui.painter().circle_filled(p, 3.4, look::mix(color, hue::bright(), 0.25));
+        }
+        return;
+    }
     curve(vec2(2.0, 4.0), Stroke::new(5.0, Color32::from_black_alpha(80)));
     curve(Vec2::ZERO, Stroke::new(5.0, shade(color, 0.6)));
     curve(vec2(0.0, -0.8), Stroke::new(2.5, color));

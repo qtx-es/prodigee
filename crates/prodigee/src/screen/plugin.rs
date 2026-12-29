@@ -1,8 +1,9 @@
 //! Over the knobs of a plugin: its window, and which of them are seen.
 
+use crate::hue;
 use super::{Action, Screen};
 use crate::rack::PAGE;
-use crate::widgets::{DIM, INK, LIT, PIT, text};
+use crate::widgets::text;
 use eframe::egui::*;
 
 pub fn show(s: &mut Screen) {
@@ -14,9 +15,9 @@ pub fn show(s: &mut Screen) {
     let button = |ui: &mut Ui, rect: Rect, label: &str, name: String, on: bool| {
         let r = ui.interact(rect, Id::unique(("plugin", id, &name)), Sense::click());
         r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
-        ui.painter().rect_filled(rect, 3.0, if on { LIT } else { PIT });
-        ui.painter().rect_stroke(rect, 3.0, Stroke::new(1.0, if r.hovered() { LIT } else { Color32::from_gray(80) }), StrokeKind::Inside);
-        text(ui, rect.center(), Align2::CENTER_CENTER, label, 11.0, if on { PIT } else { INK });
+        ui.painter().rect_filled(rect, 3.0, if on { hue::lit() } else { hue::pit() });
+        ui.painter().rect_stroke(rect, 3.0, Stroke::new(1.0, if r.hovered() { hue::lit() } else { hue::gray(80) }), StrokeKind::Inside);
+        text(ui, rect.center(), Align2::CENTER_CENTER, label, 11.0, if on { hue::pit() } else { hue::ink() });
         r.clicked()
     };
     let mut x = row.left() + 4.0;
@@ -36,7 +37,7 @@ pub fn show(s: &mut Screen) {
     let what = module_kind(&s.module.kind);
     let by = if plugin.vendor.is_empty() { what.to_string() } else { format!("{}  ·  {what}", plugin.vendor) };
     let say = if missing { format!("{by}  ·  It is not in this computer. The sound goes through, and what it had is kept in the song") } else if broken { format!("{by}  ·  It is not running. The sound goes through, and what it had is kept in the song") } else { by };
-    text(s.ui, pos2(x, row.center().y), Align2::LEFT_CENTER, say, 11.0, DIM);
+    text(s.ui, pos2(x, row.center().y), Align2::LEFT_CENTER, say, 11.0, hue::dim());
 
     let pages = spec.params.len().div_ceil(PAGE);
     if pages > 1 {
@@ -49,7 +50,7 @@ pub fn show(s: &mut Screen) {
         if button(s.ui, at(130.0), "<", format!("{id} knobs before"), false) {
             s.choose((page + pages - 1) % pages);
         }
-        text(s.ui, pos2(right - 65.0, row.center().y), Align2::CENTER_CENTER, format!("{} of {pages}", page + 1), 11.0, INK);
+        text(s.ui, pos2(right - 65.0, row.center().y), Align2::CENTER_CENTER, format!("{} of {pages}", page + 1), 11.0, hue::ink());
     }
 }
 

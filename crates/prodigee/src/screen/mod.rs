@@ -18,6 +18,7 @@ mod synths;
 
 pub use equalizer::keys;
 
+use crate::hue;
 use crate::rack::Action;
 use crate::widgets::*;
 use eframe::egui::*;
@@ -144,8 +145,6 @@ pub fn show(ui: &mut Ui, rect: Rect, module: &Module, project: &Project, takes: 
     }
 }
 
-const GRID: Color32 = Color32::from_rgb(40, 42, 46);
-const SOUND: Color32 = Color32::from_rgb(46, 70, 90);
 
 struct Screen<'a> {
     ui: &'a mut Ui,
@@ -222,11 +221,11 @@ impl Screen<'_> {
     fn grid(&self, rect: Rect) -> Width {
         let width = Width(rect);
         let painter = self.painter(rect);
-        painter.rect_filled(rect, 3.0, PIT);
+        painter.rect_filled(rect, 3.0, hue::pit());
         for freq in [50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0] {
-            painter.vline(width.x(freq), rect.y_range(), Stroke::new(1.0, GRID));
+            painter.vline(width.x(freq), rect.y_range(), Stroke::new(1.0, hue::grid()));
             let name = if freq < 1000.0 { format!("{freq}") } else { format!("{}k", freq / 1000.0) };
-            painter.text(pos2(width.x(freq) + 3.0, rect.bottom() - 2.0), Align2::LEFT_BOTTOM, name, FontId::proportional(9.0), shade(DIM, 0.7));
+            painter.text(pos2(width.x(freq) + 3.0, rect.bottom() - 2.0), Align2::LEFT_BOTTOM, name, FontId::proportional(9.0), shade(hue::dim(), 0.7));
         }
         width
     }
@@ -301,9 +300,9 @@ impl Screen<'_> {
             self.ui.data_mut(|d| d.insert_temp(key, down));
             self.actions.push(Action::Listen(self.id.into(), if down { part } else { 0 }));
         }
-        self.ui.painter().rect_filled(rect, 3.0, if down { LIT } else { Color32::from_black_alpha(150) });
-        self.ui.painter().rect_stroke(rect, 3.0, Stroke::new(1.0, if r.hovered() { LIT } else { Color32::from_gray(80) }), StrokeKind::Inside);
-        text(self.ui, rect.center(), Align2::CENTER_CENTER, name, 9.5, if down { PIT } else { INK });
+        self.ui.painter().rect_filled(rect, 3.0, if down { hue::lit() } else { Color32::from_black_alpha(150) });
+        self.ui.painter().rect_stroke(rect, 3.0, Stroke::new(1.0, if r.hovered() { hue::lit() } else { hue::gray(80) }), StrokeKind::Inside);
+        text(self.ui, rect.center(), Align2::CENTER_CENTER, name, 9.5, if down { hue::pit() } else { hue::ink() });
         r.on_hover_text("Hold it to hear only this");
     }
 }

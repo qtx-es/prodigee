@@ -1,6 +1,7 @@
 //! The bar at the top, the browser of what can be added, the line of news at
 //! the bottom, and what is seen while the song is empty.
 
+use crate::hue;
 use super::*;
 use crate::look::{self, Icon, Tint, button, caption, icon, strong};
 
@@ -30,11 +31,13 @@ pub(super) struct Taste {
     pub size: f32,
     /// Samples that the card asks for each time.
     pub buffer: Option<u32>,
+    /// How everything looks, by its name.
+    pub theme: String,
 }
 
 impl Default for Taste {
     fn default() -> Self {
-        Taste { size: 1.0, buffer: None }
+        Taste { size: 1.0, buffer: None, theme: hue::DEFAULT.into() }
     }
 }
 
@@ -69,13 +72,13 @@ fn row(ui: &mut Ui, title: &str, about: &str, color: Color32, note: &str, first:
     r.widget_info(|| WidgetInfo::labeled(Role::Button, true, title));
     let hot = r.hovered() || r.has_focus();
     if hot || first {
-        ui.painter().rect_filled(rect, 5.0, if hot { look::HOT } else { look::GLOW });
+        ui.painter().rect_filled(rect, 5.0, if hot { hue::hot() } else { hue::glow() });
     }
-    ui.painter().rect_filled(Rect::from_center_size(rect.left_center() + vec2(10.0, 0.0), vec2(4.0, 12.0)), 2.0, look::mix(color, Color32::WHITE, 0.25));
-    let ink = if hot { Color32::WHITE } else { INK };
+    ui.painter().rect_filled(Rect::from_center_size(rect.left_center() + vec2(10.0, 0.0), vec2(4.0, 12.0)), 2.0, look::mix(color, hue::bright(), 0.25));
+    let ink = if hot { hue::bright() } else { hue::ink() };
     let end = ui.painter().with_clip_rect(rect).text(rect.left_center() + vec2(20.0, 0.0), Align2::LEFT_CENTER, title, FontId::proportional(12.5), ink).right();
     if !note.is_empty() {
-        ui.painter().with_clip_rect(rect.with_min_x(end)).text(pos2(end + 10.0, rect.center().y), Align2::LEFT_CENTER, note, FontId::proportional(11.0), look::FAINT);
+        ui.painter().with_clip_rect(rect.with_min_x(end)).text(pos2(end + 10.0, rect.center().y), Align2::LEFT_CENTER, note, FontId::proportional(11.0), hue::faint());
     }
     if about.is_empty() { r } else { r.on_hover_text(about) }.clicked()
 }
@@ -88,7 +91,7 @@ fn first_words(about: &str) -> String {
 
 fn color_of(spec: &Spec) -> Color32 {
     let [r, g, b] = spec.color;
-    Color32::from_rgb(r, g, b)
+    hue::own(r, g, b)
 }
 
 fn effect(s: &Spec) -> bool {
@@ -157,12 +160,12 @@ impl App {
                 (Icon::Curve, "EQs", false, true, (Do::Equalizers, "All the equalizers, big")),
             ] {
                 let on = self.mixing == mixing && if mixing { !self.desk.placing } else { self.rack.equalizers == equalizers };
-                if button(ui, which, name, named, on.then_some(look::ON), true).on_hover_text(say(key.1, key.0)).clicked() {
+                if button(ui, which, name, named, on.then_some(look::on()), true).on_hover_text(say(key.1, key.0)).clicked() {
                     (self.mixing, self.rack.equalizers, self.desk.placing) = (mixing, equalizers, false);
                     self.rack.back &= !equalizers;
                 }
             }
-            if button(ui, Icon::Room, "Room", named, (self.mixing && self.desk.placing).then_some(look::ON), true).on_hover_text(say("Where each channel sounds from, with loudspeakers around", Do::Room)).clicked() {
+            if button(ui, Icon::Room, "Room", named, (self.mixing && self.desk.placing).then_some(look::on()), true).on_hover_text(say("Where each channel sounds from, with loudspeakers around", Do::Room)).clicked() {
                 (self.mixing, self.desk.placing) = (true, true);
             }
             area.min.x = ui.min_rect().right() + 8.0;
@@ -172,14 +175,14 @@ impl App {
         let mut right = split(ui, area, Layout::right_to_left(Align::Center));
         {
             let ui = &mut right;
-            if button(ui, Icon::Keys, "Keys", false, self.piano.open.then_some(look::ON), true).on_hover_text(say("Play in the chosen track", Do::Piano)).clicked() {
+            if button(ui, Icon::Keys, "Keys", false, self.piano.open.then_some(look::on()), true).on_hover_text(say("Play in the chosen track", Do::Piano)).clicked() {
                 self.piano.toggle(&mut self.audio.controller);
             }
-            if button(ui, Icon::Tracks, "Sequencer", false, self.arranging.then_some(look::ON), true).on_hover_text(say("The tracks", Do::Sequencer)).clicked() {
+            if button(ui, Icon::Tracks, "Sequencer", false, self.arranging.then_some(look::on()), true).on_hover_text(say("The tracks", Do::Sequencer)).clicked() {
                 self.arranging = !self.arranging;
             }
             let turns = !self.mixing && !self.rack.equalizers;
-            if button(ui, Icon::Cables, "Cables", false, (turns && self.rack.back).then_some(look::ON), turns).on_hover_text(say("Turn the rack around", Do::Turn)).clicked() {
+            if button(ui, Icon::Cables, "Cables", false, (turns && self.rack.back).then_some(look::on()), turns).on_hover_text(say("Turn the rack around", Do::Turn)).clicked() {
                 self.rack.back = !self.rack.back;
             }
             ui.add_space(8.0);
@@ -201,12 +204,12 @@ impl App {
         if button(ui, Icon::Start, "To start", false, None, true).on_hover_text(say("Back to the start", Do::Start)).clicked() {
             if playing { self.audio.controller.seek(0.0) } else { self.audio.controller.stop() }
         }
-        let go = Tint { fill: Color32::from_rgb(34, 74, 46), ink: look::GREEN };
+        let go = Tint { fill: hue::rgb(34, 74, 46), ink: hue::green() };
         if button(ui, if playing { Icon::Stop } else { Icon::Play }, if playing { "Stop" } else { "Play" }, false, playing.then_some(go), true).on_hover_text(say("The song", Do::Play)).clicked() {
             self.toggle_play();
         }
         let recording = self.audio.controller.recording();
-        let taking = if recording { Tint { fill: look::RED, ink: Color32::WHITE } } else { Tint { fill: Color32::TRANSPARENT, ink: look::RED } };
+        let taking = if recording { Tint { fill: hue::red(), ink: hue::bright() } } else { Tint { fill: Color32::TRANSPARENT, ink: hue::red() } };
         if button(ui, Icon::Record, "Record", false, Some(taking), true).on_hover_text(say("What you play in the chosen track, and what comes in to the audio tracks with their R on", Do::Record)).clicked() {
             self.toggle_record();
         }
@@ -214,21 +217,21 @@ impl App {
         self.display(ui, timed);
         ui.add_space(4.0);
         let looping = self.project().looping.on;
-        if button(ui, Icon::Loop, "Loop", false, looping.then_some(look::ON), true).on_hover_text(say("Between the two marks of the ruler", Do::Loop)).clicked() {
+        if button(ui, Icon::Loop, "Loop", false, looping.then_some(look::on()), true).on_hover_text(say("Between the two marks of the ruler", Do::Loop)).clicked() {
             self.toggle_loop();
         }
         let click = self.audio.controller.click;
-        if button(ui, Icon::Click, "Click", false, click.then_some(look::ON), true).on_hover_text(say("The metronome", Do::Click)).clicked() {
+        if button(ui, Icon::Click, "Click", false, click.then_some(look::on()), true).on_hover_text(say("The metronome", Do::Click)).clicked() {
             self.audio.controller.set_click(!click);
         }
-        if whole && button(ui, Icon::CountIn, "Count-in", false, self.count_in.then_some(look::ON), true).on_hover_text("Click before recording, and how many bars").clicked() {
+        if whole && button(ui, Icon::CountIn, "Count-in", false, self.count_in.then_some(look::on()), true).on_hover_text("Click before recording, and how many bars").clicked() {
             self.count_in = !self.count_in;
         }
         if self.count_in && timed {
             called(ui.add_sized(vec2(24.0, 22.0), DragValue::new(&mut self.count).range(1..=4).speed(0.03)), "Bars of count-in").on_hover_text("Bars of click before recording");
         }
         let write = self.hand.write;
-        let writes = Tint { fill: Color32::from_rgb(84, 36, 32), ink: Color32::from_rgb(255, 130, 112) };
+        let writes = Tint { fill: hue::rgb(84, 36, 32), ink: hue::rgb(255, 130, 112) };
         if button(ui, Icon::Write, "Write", false, write.then_some(writes), true).on_hover_text(say("The knobs that are moved while the song plays, with the mouse or a MIDI controller, stay in the song", Do::Write)).clicked() {
             self.hand.write = !write;
         }
@@ -255,11 +258,11 @@ impl App {
         let (bar, beat, part) = self.project().bars().place(step);
         let seconds = self.project().time().seconds(step).max(0.0);
         let painter = ui.painter();
-        painter.text(rect.left_center() + vec2(76.0, 0.0), Align2::RIGHT_CENTER, format!("{bar}.{beat}.{part}"), FontId::monospace(17.0), LIT);
+        painter.text(rect.left_center() + vec2(76.0, 0.0), Align2::RIGHT_CENTER, format!("{bar}.{beat}.{part}"), FontId::monospace(17.0), hue::lit());
         if timed {
-            painter.text(rect.left_center() + vec2(142.0, 0.0), Align2::RIGHT_CENTER, format!("{}:{:04.1}", (seconds / 60.0) as u32, seconds % 60.0), FontId::monospace(12.0), DIM);
+            painter.text(rect.left_center() + vec2(142.0, 0.0), Align2::RIGHT_CENTER, format!("{}:{:04.1}", (seconds / 60.0) as u32, seconds % 60.0), FontId::monospace(12.0), hue::dim());
         }
-        painter.vline(rect.left() + 82.0 + aside, rect.shrink(8.0).y_range(), Stroke::new(1.0, look::EDGE));
+        painter.vline(rect.left() + 82.0 + aside, rect.shrink(8.0).y_range(), Stroke::new(1.0, hue::edge()));
         let mut inside = ui.new_child(UiBuilder::new().max_rect(rect.with_min_x(rect.left() + 86.0 + aside)).layout(Layout::left_to_right(Align::Center)));
         let ui = &mut inside;
         ui.spacing_mut().button_padding = vec2(5.0, 3.0);
@@ -267,10 +270,10 @@ impl App {
         let mut tempo = self.project().tempo;
         if self.audio.controller.following() {
             let said = self.audio.controller.outside().map_or("waits for the clock".into(), |bpm| format!("follows {bpm:.1} bpm"));
-            ui.add(Label::new(RichText::new(said).color(LIT).size(11.0)).truncate()).on_hover_text(self.midi.follows.clone().unwrap_or_default());
+            ui.add(Label::new(RichText::new(said).color(hue::lit()).size(11.0)).truncate()).on_hover_text(self.midi.follows.clone().unwrap_or_default());
         } else if !self.project().tempos.is_empty() {
             ui.add_space(5.0);
-            ui.label(RichText::new(format!("{:.1} bpm", self.project().time().bpm(step))).color(INK)).on_hover_text("The song has its own curve of tempo: its lane is over the tracks");
+            ui.label(RichText::new(format!("{:.1} bpm", self.project().time().bpm(step))).color(hue::ink())).on_hover_text("The song has its own curve of tempo: its lane is over the tracks");
         } else if ui.add(DragValue::new(&mut tempo).range(30.0..=300.0).speed(0.25).fixed_decimals(1).suffix(" bpm")).on_hover_text("The tempo: drag it, or click and write it").changed() {
             let _ = self.document.drag("Tempo", &[Op::Tempo { bpm: tempo }]);
         }
@@ -283,12 +286,12 @@ impl App {
         let all = self.audio.controller.load();
         let (rect, r) = ui.allocate_exact_size(vec2(118.0, 34.0), Sense::hover());
         r.widget_info(|| WidgetInfo::labeled(Role::Label, true, format!("load {}", load(all))));
-        let color = if all > 0.85 { look::RED } else if all > 0.7 { LIT } else { DIM };
-        text(ui, rect.left_top() + vec2(0.0, 5.0), Align2::LEFT_TOP, "OUT", 9.5, look::FAINT);
+        let color = if all > 0.85 { hue::red() } else if all > 0.7 { hue::lit() } else { hue::dim() };
+        text(ui, rect.left_top() + vec2(0.0, 5.0), Align2::LEFT_TOP, "OUT", 9.5, hue::faint());
         meter(ui, Rect::from_min_size(rect.min + vec2(28.0, 8.0), vec2(90.0, 6.0)), self.audio.controller.level(OUT));
-        text(ui, rect.left_top() + vec2(0.0, 19.0), Align2::LEFT_TOP, "CPU", 9.5, look::FAINT);
+        text(ui, rect.left_top() + vec2(0.0, 19.0), Align2::LEFT_TOP, "CPU", 9.5, hue::faint());
         let bar = Rect::from_min_size(rect.min + vec2(28.0, 23.0), vec2(56.0, 4.0));
-        ui.painter().rect_filled(bar, 2.0, look::RAISED);
+        ui.painter().rect_filled(bar, 2.0, hue::raised());
         ui.painter().rect_filled(bar.with_max_x(bar.left() + bar.width() * all.clamp(0.0, 1.0)), 2.0, color);
         text(ui, pos2(rect.right(), bar.center().y), Align2::RIGHT_CENTER, load(all), 10.0, color);
         r.on_hover_ui(|ui| {
@@ -298,6 +301,63 @@ impl App {
                 ui.label(format!("{id}: {}", load(*cost)));
             }
         });
+    }
+
+    fn theme_menu(&mut self, ui: &mut Ui) {
+        caption(ui, "Theme");
+        let ctx = ui.ctx().clone();
+        for theme in self.themes.clone() {
+            let r = ui.add(Button::selectable(theme.name == self.taste.theme, &theme.name).min_size(vec2(230.0, 24.0)));
+            for (i, color) in theme.sample().into_iter().enumerate() {
+                ui.painter().circle(r.rect.right_center() - vec2(12.0 + (3 - i) as f32 * 13.0, 0.0), 4.5, color, Stroke::new(1.0, hue::veil(50)));
+            }
+            if if theme.about.is_empty() { r } else { r.on_hover_text(&theme.about) }.clicked() {
+                self.wear(&ctx, &theme.name);
+                self.keep_taste();
+            }
+        }
+        ui.menu_button("Your own themes", |ui| {
+            if ui.button("Make one from this").on_hover_text("Writes this theme in a file, with all of its colors, to change them").clicked() {
+                self.notice = Some(self.write_theme().unwrap_or_else(|e| format!("The theme could not be written: {e}")));
+                ui.close();
+            }
+            if ui.button("Read them again").on_hover_text("After changing a file: it is seen at once").clicked() {
+                let wrong = self.read_themes(&ctx);
+                self.notice = Some(if wrong.is_empty() { format!("{} themes", self.themes.len()) } else { wrong.join("; ") });
+                ui.close();
+            }
+        });
+    }
+
+    /// Everything looks as that theme from now on, or as Default if it is not there.
+    pub fn wear(&mut self, ctx: &Context, name: &str) {
+        let Some(theme) = self.themes.iter().find(|t| t.name == name).or(self.themes.first()) else { return };
+        self.taste.theme = name.into();
+        self.theme = theme;
+        hue::wear(theme);
+        look::dress(ctx);
+        ctx.request_repaint();
+    }
+
+    fn themes_folder(&self) -> Option<PathBuf> {
+        config_folder().filter(|_| self.keep).map(|f| f.join("themes"))
+    }
+
+    /// Those of the program and those of the person. Returns what is wrong in the files.
+    pub(super) fn read_themes(&mut self, ctx: &Context) -> Vec<String> {
+        let (themes, wrong) = hue::all(self.themes_folder().as_deref());
+        self.themes = themes;
+        self.wear(ctx, &self.taste.theme.clone());
+        wrong
+    }
+
+    fn write_theme(&mut self) -> Result<String, String> {
+        let folder = self.themes_folder().ok_or("there is no folder for them")?;
+        std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+        // never over another one
+        let (name, file) = (1..).map(|n| format!("Mine {n}")).map(|name| (name.clone(), folder.join(format!("{}.json", name.to_lowercase().replace(' ', "-"))))).find(|(name, file)| !file.exists() && !self.themes.iter().any(|t| t.name == *name)).ok_or("there is no name left")?;
+        std::fs::write(&file, self.theme.written(&name)).map_err(|e| e.to_string())?;
+        Ok(format!("{name} is in {}. Change it, and then View, Your own themes, Read them again", file.display()))
     }
 
     fn view_menu(&mut self, ui: &mut Ui) {
@@ -329,6 +389,8 @@ impl App {
         if line(ui, self.piano.open, "The keyboard to play", Some(Do::Piano)) {
             self.piano.toggle(&mut self.audio.controller);
         }
+        ui.separator();
+        self.theme_menu(ui);
         ui.separator();
         caption(ui, "Size of everything");
         ui.horizontal(|ui| {
@@ -373,7 +435,7 @@ impl App {
                 r.request_focus();
             }
             ui.add_space(10.0);
-            ui.label(RichText::new("Effects go to").color(DIM));
+            ui.label(RichText::new("Effects go to").color(hue::dim()));
             let track = self.sequencer.chosen.clone().unwrap_or("no track".into());
             for (name, master) in [(track.as_str(), false), ("the master", true)] {
                 if ui.selectable_label(self.to_master == master, name).on_hover_text("Choose a track by its name in the sequencer").clicked() {
@@ -429,7 +491,7 @@ impl App {
             ScrollArea::vertical().max_height(high.min(560.0)).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 if found.is_empty() {
-                    ui.label(RichText::new("There is nothing like that. Plugins have their own list").color(DIM));
+                    ui.label(RichText::new("There is nothing like that. Plugins have their own list").color(hue::dim()));
                 }
                 for (n, (pick, title, note, color)) in found.into_iter().enumerate() {
                     if row(ui, &title, "", color, &note, n == 0) {
@@ -463,7 +525,7 @@ impl App {
         for s in &library::library().sounds {
             if has(&format!("{} {} {}", s.title, s.group, s.about)) {
                 let rank = if has(&s.title) { 2 } else { 5 };
-                all.push((rank, (Pick::Sound(&s.key), s.title.clone(), format!("Recorded · {} · {}", s.group, s.about), LIT)));
+                all.push((rank, (Pick::Sound(&s.key), s.title.clone(), format!("Recorded · {} · {}", s.group, s.about), hue::lit())));
             }
         }
         all.sort_by_key(|a| a.0);
@@ -478,7 +540,7 @@ impl App {
         let project = self.project();
         let tracks = project.modules.iter().filter(|m| m.spec().track != Track::None).count();
         let said = format!("{name}{}", if self.document.dirty { " •" } else { "" });
-        let right = ui.painter().text(all.right_center(), Align2::RIGHT_CENTER, format!("{said}   ·   {tracks} tracks   ·   {:.0} kHz", self.audio.controller.sr / 1000.0), FontId::proportional(11.0), DIM);
+        let right = ui.painter().text(all.right_center(), Align2::RIGHT_CENTER, format!("{said}   ·   {tracks} tracks   ·   {:.0} kHz", self.audio.controller.sr / 1000.0), FontId::proportional(11.0), hue::dim());
         let title = format!("{said} · prodigee");
         if self.title != title {
             ui.ctx().send_viewport_cmd(ViewportCommand::Title(title.clone()));
@@ -488,9 +550,9 @@ impl App {
         let mut line = ui.new_child(UiBuilder::new().max_rect(place).layout(Layout::left_to_right(Align::Center)));
         match &self.notice {
             Some(notice) => {
-                line.painter().circle_filled(place.left_center() + vec2(3.0, 0.0), 3.0, LIT);
+                line.painter().circle_filled(place.left_center() + vec2(3.0, 0.0), 3.0, hue::lit());
                 line.add_space(14.0);
-                let r = line.add(Label::new(RichText::new(notice).color(INK).size(12.0)).truncate().sense(Sense::click()));
+                let r = line.add(Label::new(RichText::new(notice).color(hue::ink()).size(12.0)).truncate().sense(Sense::click()));
                 if r.on_hover_cursor(CursorIcon::PointingHand).clicked() {
                     self.notice = None;
                 }
@@ -498,7 +560,7 @@ impl App {
             None => {
                 let ctx = line.ctx().clone();
                 let hints: Vec<String> = [("plays", Do::Play), ("records", Do::Record), ("adds", Do::Add), ("the mixer", Do::Mixer), ("the cables", Do::Turn), ("the keyboard", Do::Piano)].iter().map(|(what, k)| (keys::text(&ctx, *k), what)).filter(|h| !h.0.is_empty()).map(|(k, what)| format!("{} {what}", k.split(',').next().unwrap_or(""))).collect();
-                line.add(Label::new(RichText::new(hints.join("    ")).color(look::FAINT).size(11.0)).truncate());
+                line.add(Label::new(RichText::new(hints.join("    ")).color(hue::faint()).size(11.0)).truncate());
             }
         }
     }
@@ -510,19 +572,19 @@ impl App {
         let ui = &mut child;
         let tall = 330.0;
         ui.add_space(((all.height() - tall) / 2.0).max(12.0));
-        ui.label(RichText::new("What do you want to start with?").font(strong(20.0)).color(INK));
+        ui.label(RichText::new("What do you want to start with?").font(strong(20.0)).color(hue::ink()));
         ui.add_space(4.0);
-        ui.label(RichText::new("All of it can be changed later, and undone").color(DIM));
+        ui.label(RichText::new("All of it can be changed later, and undone").color(hue::dim()));
         ui.add_space(20.0);
         let card = |ui: &mut Ui, which: Icon, title: &str, about: &str| {
             let (rect, r) = ui.allocate_exact_size(vec2(160.0, 116.0), Sense::click());
             r.widget_info(|| WidgetInfo::labeled(Role::Button, true, title));
             let hot = r.hovered() || r.has_focus();
-            ui.painter().rect(rect, 10.0, if hot { look::RAISED } else { look::PANEL }, Stroke::new(1.0, if hot { LIT } else { look::EDGE }), StrokeKind::Inside);
-            icon(ui.painter(), Rect::from_center_size(rect.center_top() + vec2(0.0, 32.0), Vec2::splat(26.0)), which, LIT);
-            ui.painter().text(rect.center_top() + vec2(0.0, 58.0), Align2::CENTER_TOP, title, strong(13.0), INK);
-            let lines = ui.painter().layout(about.into(), FontId::proportional(11.0), DIM, rect.width() - 20.0);
-            ui.painter().galley(pos2(rect.center().x - lines.size().x / 2.0, rect.top() + 78.0), lines, DIM);
+            ui.painter().rect(rect, 10.0, if hot { hue::raised() } else { hue::panel() }, Stroke::new(1.0, if hot { hue::lit() } else { hue::edge() }), StrokeKind::Inside);
+            icon(ui.painter(), Rect::from_center_size(rect.center_top() + vec2(0.0, 32.0), Vec2::splat(26.0)), which, hue::lit());
+            ui.painter().text(rect.center_top() + vec2(0.0, 58.0), Align2::CENTER_TOP, title, strong(13.0), hue::ink());
+            let lines = ui.painter().layout(about.into(), FontId::proportional(11.0), hue::dim(), rect.width() - 20.0);
+            ui.painter().galley(pos2(rect.center().x - lines.size().x / 2.0, rect.top() + 78.0), lines, hue::dim());
             r.on_hover_cursor(CursorIcon::PointingHand).clicked()
         };
         let mut picked = None;
@@ -549,9 +611,9 @@ impl App {
             None => {}
         }
         ui.add_space(18.0);
-        ui.label(RichText::new("or listen to a song that is made").color(DIM));
+        ui.label(RichText::new("or listen to a song that is made").color(hue::dim()));
         ui.add_space(6.0);
-        let width: f32 = SONGS.iter().map(|s| ui.painter().layout_no_wrap(s.name.into(), FontId::proportional(12.5), INK).size().x + 26.0).sum();
+        let width: f32 = SONGS.iter().map(|s| ui.painter().layout_no_wrap(s.name.into(), FontId::proportional(12.5), hue::ink()).size().x + 26.0).sum();
         ui.horizontal(|ui| {
             ui.add_space(((all.width() - width) / 2.0).max(8.0));
             for song in SONGS {

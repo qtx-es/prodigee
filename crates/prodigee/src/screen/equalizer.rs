@@ -3,6 +3,7 @@
 //! Shift the curve is drawn by hand, and with Ctrl the peaks of the sound can be
 //! taken with the mouse.
 
+use crate::hue;
 use super::*;
 use crate::hand::Now;
 use crate::rack::control;
@@ -17,15 +18,15 @@ const RANGES: [f32; 4] = [3.0, 6.0, 12.0, 30.0];
 type Values = [f32; EACH];
 
 fn color(band: usize) -> Color32 {
-    const COLORS: [Color32; 6] = [
-        Color32::from_rgb(228, 92, 78),
-        Color32::from_rgb(236, 158, 62),
-        Color32::from_rgb(222, 206, 84),
-        Color32::from_rgb(118, 204, 112),
-        Color32::from_rgb(92, 178, 228),
-        Color32::from_rgb(178, 132, 236),
+    let colors = [
+        hue::rgb(228, 92, 78),
+        hue::rgb(236, 158, 62),
+        hue::rgb(222, 206, 84),
+        hue::rgb(118, 204, 112),
+        hue::rgb(92, 178, 228),
+        hue::rgb(178, 132, 236),
     ];
-    COLORS[band % 6].lerp_to_gamma(Color32::WHITE, (band / 6) as f32 * 0.2)
+    colors[band % 6].lerp_to_gamma(hue::bright(), (band / 6) as f32 * 0.2)
 }
 
 /// The name of the note nearest to a frequency.
@@ -141,7 +142,7 @@ pub fn show(s: &mut Screen, project: &Project, takes: &Takes) {
     let painter = s.painter(rect);
     for i in -3..=3 {
         let db = range * i as f32 / 4.0;
-        painter.hline(rect.x_range(), y_of(db), Stroke::new(1.0, if i == 0 { Color32::from_gray(74) } else { GRID }));
+        painter.hline(rect.x_range(), y_of(db), Stroke::new(1.0, if i == 0 { hue::gray(74) } else { hue::grid() }));
     }
 
     // under the points, all the rest of the screen
@@ -154,18 +155,18 @@ pub fn show(s: &mut Screen, project: &Project, takes: &Takes) {
     let after = s.falling("after", &s.controller.sound(s.id), &freqs);
     if view.after {
         for (x, db) in xs.windows(2).zip(&after) {
-            painter.rect_filled(Rect::from_min_max(pos2(x[0], place(rect, *db)), pos2(x[1], rect.bottom())), 0.0, SOUND);
+            painter.rect_filled(Rect::from_min_max(pos2(x[0], place(rect, *db)), pos2(x[1], rect.bottom())), 0.0, hue::sound());
         }
     }
     let before = s.falling("before", &s.controller.sound_before(s.id), &freqs);
     if view.before {
-        painter.add(Shape::line(line(&before, &|db| place(rect, db)), Stroke::new(1.0, Color32::from_gray(110))));
+        painter.add(Shape::line(line(&before, &|db| place(rect, db)), Stroke::new(1.0, hue::gray(110))));
     }
     let frozen = Id::unique(("frozen", s.id));
     if view.freeze {
         let old: Vec<f32> = s.ui.data(|d| d.get_temp(frozen)).unwrap_or_default();
         let top: Vec<f32> = after.iter().zip(old.iter().chain(std::iter::repeat(&-120.0))).map(|(a, b)| a.max(*b)).collect();
-        painter.add(Shape::line(line(&top, &|db| place(rect, db)), Stroke::new(1.3, Color32::from_rgb(110, 190, 220))));
+        painter.add(Shape::line(line(&top, &|db| place(rect, db)), Stroke::new(1.3, hue::rgb(110, 190, 220))));
         s.ui.data_mut(|d| d.insert_temp(frozen, top));
     } else {
         s.ui.data_mut(|d| d.remove::<Vec<f32>>(frozen));
@@ -178,10 +179,10 @@ pub fn show(s: &mut Screen, project: &Project, takes: &Takes) {
             // both loud, and neither far over the other
             let clash = ((a.min(*b) + 46.0) / 14.0).clamp(0.0, 1.0) * (1.0 - (a - b).abs() / 12.0).clamp(0.0, 1.0);
             if clash > 0.02 {
-                painter.rect_filled(Rect::from_min_max(pos2(x[0], place(rect, a.min(*b))), pos2(x[1], rect.bottom())), 0.0, Color32::from_rgb(214, 66, 46).gamma_multiply(clash * 0.75));
+                painter.rect_filled(Rect::from_min_max(pos2(x[0], place(rect, a.min(*b))), pos2(x[1], rect.bottom())), 0.0, hue::rgb(214, 66, 46).gamma_multiply(clash * 0.75));
             }
         }
-        painter.add(Shape::line(line(&levels, &|db| place(rect, db)), Stroke::new(1.3, Color32::from_rgb(236, 150, 70))));
+        painter.add(Shape::line(line(&levels, &|db| place(rect, db)), Stroke::new(1.3, hue::rgb(236, 150, 70))));
     } else {
         view.against = None;
     }
@@ -195,7 +196,7 @@ pub fn show(s: &mut Screen, project: &Project, takes: &Takes) {
         let p = of(band);
         let all = response(&now, Some(band), &freqs);
         let picked = view.chosen.contains(&band);
-        let tint = if p[0] > 1.5 { Color32::from_gray(110) } else { color(band) };
+        let tint = if p[0] > 1.5 { hue::gray(110) } else { color(band) };
         if all.iter().any(|db| db.abs() > 0.05) {
             let points = line(&all, &y_of);
             let fill = tint.gamma_multiply(if picked { 0.22 } else { 0.08 });
@@ -212,10 +213,10 @@ pub fn show(s: &mut Screen, project: &Project, takes: &Takes) {
             painter.extend(if p[12] > 0.5 { Shape::dotted_line(&points, tint, 4.0, 1.2) } else { Shape::dashed_line(&points, Stroke::new(1.0, tint), 3.0, 3.0) });
         }
     }
-    painter.add(Shape::line(line(&response(&now, None, &freqs), &y_of), Stroke::new(2.0, INK)));
+    painter.add(Shape::line(line(&response(&now, None, &freqs), &y_of), Stroke::new(2.0, hue::ink())));
     for i in [-3, -2, -1, 0, 1, 2, 3] {
         let db = range * i as f32 / 4.0;
-        painter.text(pos2(rect.right() - 3.0, y_of(db)), Align2::RIGHT_BOTTOM, format!("{db}"), FontId::proportional(9.0), shade(DIM, 0.9));
+        painter.text(pos2(rect.right() - 3.0, y_of(db)), Align2::RIGHT_BOTTOM, format!("{db}"), FontId::proportional(9.0), shade(hue::dim(), 0.9));
     }
 
     // what is done to a band is done to all of those chosen with it
@@ -227,10 +228,10 @@ pub fn show(s: &mut Screen, project: &Project, takes: &Takes) {
         let at = pos2(width.x(p[2]), y_of(if gains { p[3] } else { 0.0 }).clamp(rect.top() + 9.0, rect.bottom() - 9.0));
         let r = s.handle(at, Vec2::splat(20.0), &format!("band {}", band + 1));
         let picked = view.chosen.contains(&band);
-        let fill = if p[0] > 1.5 { Color32::from_gray(90) } else { color(band) };
-        painter.circle(at, if picked { 9.5 } else { 8.0 }, fill, Stroke::new(if picked { 2.5 } else { 1.5 }, if picked || r.hovered() || r.dragged() { INK } else { PIT }));
+        let fill = if p[0] > 1.5 { hue::gray(90) } else { color(band) };
+        painter.circle(at, if picked { 9.5 } else { 8.0 }, fill, Stroke::new(if picked { 2.5 } else { 1.5 }, if picked || r.hovered() || r.dragged() { hue::ink() } else { hue::pit() }));
         let label = ["", "M", "S", "L", "R"][p[5] as usize];
-        painter.text(at, Align2::CENTER_CENTER, format!("{}{label}", band + 1), FontId::proportional(if label.is_empty() { 10.0 } else { 8.5 }), PIT);
+        painter.text(at, Align2::CENTER_CENTER, format!("{}{label}", band + 1), FontId::proportional(if label.is_empty() { 10.0 } else { 8.5 }), hue::pit());
         if r.clicked() && keys.command {
             if picked { view.chosen.retain(|b| *b != band) } else { view.chosen.push(band) }
         } else if r.clicked() || (r.drag_started() || r.secondary_clicked()) && !picked {
@@ -341,7 +342,7 @@ pub fn show(s: &mut Screen, project: &Project, takes: &Takes) {
         if r.dragged() {
             let below = at.y < rect.center().y;
             let text = format!("{}  {}  {}", param(band, 2).show(p[2]), note(p[2]), param(band, 3).show(p[3]));
-            painter.text(at + vec2(0.0, if below { 14.0 } else { -14.0 }), if below { Align2::CENTER_TOP } else { Align2::CENTER_BOTTOM }, text, FontId::proportional(11.0), INK);
+            painter.text(at + vec2(0.0, if below { 14.0 } else { -14.0 }), if below { Align2::CENTER_TOP } else { Align2::CENTER_BOTTOM }, text, FontId::proportional(11.0), hue::ink());
         } else {
             r.on_hover_text(format!("{} ({}), {}, Q {}", param(band, 2).show(p[2]), note(p[2]), param(band, 3).show(p[3]), param(band, 4).show(p[4])));
         }
@@ -355,8 +356,8 @@ pub fn show(s: &mut Screen, project: &Project, takes: &Takes) {
         if view.grabbed.is_none() {
             for (i, _) in &found {
                 let at = pos2(xs[*i], place(rect, before[*i]));
-                painter.circle_stroke(at, if near.is_some_and(|n| n.0 == *i) { 7.0 } else { 4.0 }, Stroke::new(1.5, LIT));
-                painter.text(at - vec2(0.0, 8.0), Align2::CENTER_BOTTOM, format!("{:.0}", freqs[*i]), FontId::proportional(9.5), LIT);
+                painter.circle_stroke(at, if near.is_some_and(|n| n.0 == *i) { 7.0 } else { 4.0 }, Stroke::new(1.5, hue::lit()));
+                painter.text(at - vec2(0.0, 8.0), Align2::CENTER_BOTTOM, format!("{:.0}", freqs[*i]), FontId::proportional(9.5), hue::lit());
             }
         }
         if floor.drag_started() && let Some((i, wide)) = near && let Some(band) = free().next() {
@@ -382,13 +383,13 @@ pub fn show(s: &mut Screen, project: &Project, takes: &Takes) {
         }
         if view.corner.is_none() {
             view.sketch.push(at);
-            painter.add(Shape::line(view.sketch.clone(), Stroke::new(3.0, LIT)));
+            painter.add(Shape::line(view.sketch.clone(), Stroke::new(3.0, hue::lit())));
         }
     }
     if let Some(corner) = view.corner {
         let to = pointer.unwrap_or(corner);
         let area = Rect::from_two_pos(corner, to);
-        painter.rect(area, 0.0, LIT.gamma_multiply(0.1), Stroke::new(1.0, LIT), StrokeKind::Inside);
+        painter.rect(area, 0.0, hue::lit().gamma_multiply(0.1), Stroke::new(1.0, hue::lit()), StrokeKind::Inside);
         view.chosen = bands.iter().copied().filter(|b| {
             let p = of(*b);
             area.contains(pos2(width.x(p[2]), y_of(if has_gain(p[1]) { p[3] } else { 0.0 })))
@@ -438,8 +439,8 @@ pub fn show(s: &mut Screen, project: &Project, takes: &Takes) {
         }
     });
     if bands.is_empty() && view.sketch.is_empty() {
-        painter.text(rect.center_top() + vec2(0.0, 40.0), Align2::CENTER_CENTER, "Double click to make a band", FontId::proportional(13.0), DIM);
-        painter.text(rect.center_top() + vec2(0.0, 58.0), Align2::CENTER_CENTER, "Shift: draw the curve.   Ctrl: take the peaks of the sound", FontId::proportional(11.0), shade(DIM, 0.75));
+        painter.text(rect.center_top() + vec2(0.0, 40.0), Align2::CENTER_CENTER, "Double click to make a band", FontId::proportional(13.0), hue::dim());
+        painter.text(rect.center_top() + vec2(0.0, 58.0), Align2::CENTER_CENTER, "Shift: draw the curve.   Ctrl: take the peaks of the sound", FontId::proportional(11.0), shade(hue::dim(), 0.75));
     }
 
     if view.piano {
@@ -483,21 +484,21 @@ fn sketched(drawn: &[Pos2], width: Width, gain_at: &dyn Fn(f32) -> f32, values: 
 fn piano(s: &Screen, rect: Rect, bands: &[(usize, f32)]) {
     let width = Width(rect);
     let painter = s.painter(rect);
-    painter.rect_filled(rect, 0.0, Color32::from_gray(205));
+    painter.rect_filled(rect, 0.0, hue::gray(205));
     let x = |note: f32| width.x(440.0 * ((note - 69.0) / 12.0).exp2());
     for key in 15..=136 {
         let (a, b) = (x(key as f32 - 0.5), x(key as f32 + 0.5));
         if matches!(key % 12, 1 | 3 | 6 | 8 | 10) {
-            painter.rect_filled(Rect::from_min_max(pos2(a, rect.top()), pos2(b, rect.bottom() - 5.0)), 0.0, Color32::from_gray(30));
+            painter.rect_filled(Rect::from_min_max(pos2(a, rect.top()), pos2(b, rect.bottom() - 5.0)), 0.0, hue::gray(30));
         } else if matches!(key % 12, 0 | 5) {
-            painter.vline(a, rect.y_range(), Stroke::new(1.0, Color32::from_gray(120)));
+            painter.vline(a, rect.y_range(), Stroke::new(1.0, hue::gray(120)));
         }
         if key % 12 == 0 && key >= 24 {
-            painter.text(pos2(a + 1.0, rect.bottom()), Align2::LEFT_BOTTOM, format!("C{}", key / 12 - 1), FontId::proportional(7.5), Color32::from_gray(70));
+            painter.text(pos2(a + 1.0, rect.bottom()), Align2::LEFT_BOTTOM, format!("C{}", key / 12 - 1), FontId::proportional(7.5), hue::gray(70));
         }
     }
     for (band, freq) in bands {
-        painter.circle(pos2(width.x(*freq), rect.center().y), 4.0, color(*band), Stroke::new(1.0, PIT));
+        painter.circle(pos2(width.x(*freq), rect.center().y), 4.0, color(*band), Stroke::new(1.0, hue::pit()));
     }
 }
 
@@ -511,8 +512,8 @@ fn tools(s: &mut Screen, rect: Rect, view: &mut View, project: &Project, takes: 
         let r = s.ui.interact(area, Id::unique((name, s.id)), Sense::click());
         r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{id} {name}")));
         s.ui.painter().rect_filled(area, 3.0, Color32::from_black_alpha(170));
-        s.ui.painter().rect_stroke(area, 3.0, Stroke::new(1.0, if r.hovered() { LIT } else { Color32::from_gray(70) }), StrokeKind::Inside);
-        s.ui.painter().with_clip_rect(area).text(area.center(), Align2::CENTER_CENTER, shown, FontId::proportional(10.0), if lit { LIT } else { INK });
+        s.ui.painter().rect_stroke(area, 3.0, Stroke::new(1.0, if r.hovered() { hue::lit() } else { hue::gray(70) }), StrokeKind::Inside);
+        s.ui.painter().with_clip_rect(area).text(area.center(), Align2::CENTER_CENTER, shown, FontId::proportional(10.0), if lit { hue::lit() } else { hue::ink() });
         r
     };
     let sounding = |m: &&Module| m.id != id && matches!(m.kind.as_str(), "channel" | "output");
@@ -534,7 +535,7 @@ fn tools(s: &mut Screen, rect: Rect, view: &mut View, project: &Project, takes: 
     });
     let r = button(s, "match", "Match…", 58.0, false);
     Popup::menu(&r.on_hover_text("Finds the bands that give this sound the balance of another, instead of those that there are")).show(|ui| {
-        ui.label(RichText::new("Sound like").color(DIM).size(11.0));
+        ui.label(RichText::new("Sound like").color(hue::dim()).size(11.0));
         let mut option = |ui: &mut Ui, name: &str| {
             if ui.button(name).clicked() {
                 s.actions.push(Action::Match(id.clone(), name.into()));
@@ -598,7 +599,7 @@ fn controls(s: &mut Screen, panel: Rect, view: &mut View, now: Now) {
     let cell = |rect: Rect, x: f32, wide: f32| Rect::from_min_size(rect.min + vec2(x, 16.0), vec2(wide, 54.0));
     let plate = |s: &Screen, rect: Rect, name: &str| {
         s.ui.painter().rect_filled(rect, 3.0, Color32::from_black_alpha(50));
-        text(s.ui, rect.center_top() + vec2(0.0, 2.0), Align2::CENTER_TOP, name, 9.5, DIM);
+        text(s.ui, rect.center_top() + vec2(0.0, 2.0), Align2::CENTER_TOP, name, 9.5, hue::dim());
     };
     let outputs = &params[OUTPUT..];
     let out = lower.with_max_x(lower.left() + outputs.len() as f32 * 62.0 + 8.0);
@@ -611,8 +612,8 @@ fn controls(s: &mut Screen, panel: Rect, view: &mut View, now: Now) {
     plate(s, still, &name);
     plate(s, dynamic, "DYNAMICS");
     let Some(band) = chosen else {
-        text(s.ui, still.center() + vec2(0.0, 6.0), Align2::CENTER_CENTER, "Double click over the sound makes a band. Click on one to change it here", 11.0, DIM);
-        text(s.ui, dynamic.center() + vec2(0.0, 6.0), Align2::CENTER_CENTER, "How a band moves with what sounds", 11.0, DIM);
+        text(s.ui, still.center() + vec2(0.0, 6.0), Align2::CENTER_CENTER, "Double click over the sound makes a band. Click on one to change it here", 11.0, hue::dim());
+        text(s.ui, dynamic.center() + vec2(0.0, 6.0), Align2::CENTER_CENTER, "How a band moves with what sounds", 11.0, hue::dim());
         return;
     };
     s.ui.painter().rect_filled(still.with_max_x(still.left() + 3.0), 1.0, color(band));
@@ -657,7 +658,7 @@ fn controls(s: &mut Screen, panel: Rect, view: &mut View, now: Now) {
     let r = s.ui.interact(remove, Id::unique(("remove band", s.id)), Sense::click());
     r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{} remove band", s.id)));
     s.ui.painter().rect_filled(remove, 3.0, Color32::from_black_alpha(150));
-    text(s.ui, remove.center(), Align2::CENTER_CENTER, "Remove", 9.5, if r.hovered() { LIT } else { INK });
+    text(s.ui, remove.center(), Align2::CENTER_CENTER, "Remove", 9.5, if r.hovered() { hue::lit() } else { hue::ink() });
     if r.clicked() {
         let ops = view.chosen.iter().map(|b| Op::set(s.id, param(*b, 0).key, 0.0)).collect();
         s.actions.push(Action::Edit(format!("Remove bands of {}", s.id), ops));

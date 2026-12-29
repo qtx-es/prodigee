@@ -1,7 +1,7 @@
 //! The keys of the commands, which the person can change.
 
+use crate::hue;
 use crate::look;
-use crate::widgets::*;
 use eframe::egui::*;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -265,9 +265,9 @@ impl Chooser {
                     ui.add_space(4.0);
                     for (i, c) in seen.into_iter().enumerate() {
                         let (row, _) = ui.allocate_exact_size(vec2(ui.available_width() - 10.0, 30.0), Sense::hover());
-                        let fill = if ui.rect_contains_pointer(row) { look::RAISED } else if i % 2 == 0 { Color32::from_rgb(36, 37, 41) } else { Color32::TRANSPARENT };
+                        let fill = if ui.rect_contains_pointer(row) { hue::raised() } else if i % 2 == 0 { hue::rgb(36, 37, 41) } else { Color32::TRANSPARENT };
                         ui.painter().rect_filled(row, 5.0, fill);
-                        crate::widgets::text(ui, row.left_center() + vec2(10.0, 0.0), Align2::LEFT_CENTER, c.title, 12.5, INK);
+                        crate::widgets::text(ui, row.left_center() + vec2(10.0, 0.0), Align2::LEFT_CENTER, c.title, 12.5, hue::ink());
                         let own = keys.of(c).to_vec();
                         let written = own.iter().copied().map(write).collect::<Vec<_>>().join(", ");
                         let waits = self.waiting == Some(c.what);
@@ -278,10 +278,10 @@ impl Chooser {
                         r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("key of {}", c.id)));
                         let caps = if waits { vec!["press a key…".to_string()] } else if own.is_empty() { vec!["none".into()] } else { own.iter().rev().copied().map(write).collect() };
                         for cap in caps {
-                            let ink = if waits { LIT } else if own.is_empty() { look::FAINT } else { INK };
+                            let ink = if waits { hue::lit() } else if own.is_empty() { hue::faint() } else { hue::ink() };
                             let words = ui.painter().layout_no_wrap(cap, FontId::monospace(11.5), ink);
                             let key = Rect::from_min_size(pos2(right - words.size().x - 16.0, row.top() + 4.0), vec2(words.size().x + 16.0, 22.0));
-                            ui.painter().rect(key, 5.0, if waits { look::GLOW } else if r.hovered() { look::HOT } else { look::DEEP }, Stroke::new(1.0, if waits || r.hovered() { LIT } else { look::EDGE }), StrokeKind::Inside);
+                            ui.painter().rect(key, 5.0, if waits { hue::glow() } else if r.hovered() { hue::hot() } else { hue::deep() }, Stroke::new(1.0, if waits || r.hovered() { hue::lit() } else { hue::edge() }), StrokeKind::Inside);
                             ui.painter().galley(key.center() - words.size() / 2.0, words, ink);
                             right = key.left() - 5.0;
                         }
@@ -293,7 +293,7 @@ impl Chooser {
                             let cross = Rect::from_center_size(pos2(row.right() - 17.0, row.center().y), Vec2::splat(18.0));
                             let r = ui.interact(cross, Id::unique(("no key", c.id)), Sense::click());
                             r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("no key for {}", c.id)));
-                            look::icon(ui.painter(), cross.shrink(2.0), look::Icon::Close, if r.hovered() { LIT } else { look::FAINT });
+                            look::icon(ui.painter(), cross.shrink(2.0), look::Icon::Close, if r.hovered() { hue::lit() } else { hue::faint() });
                             if r.on_hover_text("Without a key").clicked() {
                                 keys.mine.insert(c.id.into(), Vec::new());
                                 changed = true;
@@ -316,7 +316,7 @@ impl Chooser {
                 if self.said.is_empty() {
                     look::hint(ui, "While the keyboard to play is open, its letters are notes");
                 } else {
-                    ui.add(Label::new(RichText::new(&self.said).color(LIT)).wrap());
+                    ui.add(Label::new(RichText::new(&self.said).color(hue::lit())).wrap());
                 }
             });
             if changed {

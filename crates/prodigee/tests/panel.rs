@@ -18,6 +18,11 @@ fn open(project: Project) -> Harness<'static, App> {
 
 fn sized(project: Project, tall: f32) -> Harness<'static, App> {
     let mut h = Harness::builder().with_size(vec2(1440.0, tall)).with_step_dt(1.0 / 60.0).build_eframe(move |cx| App::plain(&cx.egui_ctx, project));
+    // any test can be seen with another theme
+    if let Ok(theme) = std::env::var("PRODIGEE_THEME") {
+        let ctx = h.ctx.clone();
+        h.state_mut().wear(&ctx, &theme);
+    }
     h.run_steps(3);
     h
 }
@@ -2834,4 +2839,28 @@ fn a_send_is_filled_from_the_desk() {
         h.run_steps(3);
         assert_eq!(prodigee::desk::shared(h.state().project(), 1).1, left);
     }
+}
+
+/// From the View menu, and back; the desk and the cables have it too.
+#[test]
+fn a_theme_is_chosen() {
+    let mut h = sized(demo::project(), 1000.0);
+    click_label(&mut h, "View");
+    h.run_steps(3);
+    shot(&mut h, "theme_menu");
+    click_label(&mut h, "Aphelion");
+    h.run_steps(3);
+    let fill = |h: &Harness<App>| h.ctx.global_style().visuals.panel_fill;
+    let far = fill(&h);
+    shot(&mut h, "theme_rack");
+    for (key, name) in [(Key::F5, "theme_desk"), (Key::F5, "theme_again")] {
+        h.key_press(key);
+        h.run_steps(4);
+        shot(&mut h, name);
+    }
+    click_label(&mut h, "View");
+    h.run_steps(3);
+    click_label(&mut h, "Default");
+    h.run_steps(3);
+    assert_ne!(fill(&h), far);
 }

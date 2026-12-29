@@ -1,15 +1,10 @@
+use crate::hue;
 use crate::look;
 use crate::picture;
 use eframe::egui::*;
 use prodigee_core::catalog::{Param, Scale};
 use std::f32::consts::PI;
 
-pub const INK: Color32 = Color32::from_rgb(236, 236, 233);
-pub const DIM: Color32 = Color32::from_rgb(162, 164, 170);
-pub const LIT: Color32 = Color32::from_rgb(255, 176, 46);
-/// The cap of a knob, when it has no reason to be of another color.
-pub const CAP: Color32 = Color32::from_rgb(58, 60, 65);
-pub const PIT: Color32 = Color32::from_rgb(19, 20, 23);
 
 pub fn shade(c: Color32, k: f32) -> Color32 {
     let f = |x: u8| (x as f32 * k).clamp(0.0, 255.0) as u8;
@@ -31,10 +26,10 @@ fn fitted(ui: &Ui, rect: Rect, word: &str, color: Color32) {
 
 /// The name under a knob, cut if it does not fit.
 fn label(ui: &Ui, cell: Rect, y: f32, name: &str, wide: f32) {
-    let mut job = epaint::text::LayoutJob::simple_singleline(name.into(), FontId::proportional(10.5), Color32::from_rgb(214, 214, 212));
+    let mut job = epaint::text::LayoutJob::simple_singleline(name.into(), FontId::proportional(10.5), hue::rgb(214, 214, 212));
     job.wrap = epaint::text::TextWrapping::truncate_at_width(wide);
     let lines = ui.painter().layout_job(job);
-    ui.painter().galley(pos2(cell.center().x - lines.size().x / 2.0, y), lines, INK);
+    ui.painter().galley(pos2(cell.center().x - lines.size().x / 2.0, y), lines, hue::ink());
 }
 
 /// Returns the new value while it is turned. Its size is that of the cell.
@@ -49,7 +44,7 @@ pub fn knob_as(ui: &mut Ui, cell: Rect, id: Id, name: &str, p: &Param, value: f3
     let (new, shown, hot) = dial(ui, cell, pos2(cell.center().x, cell.top() + 19.0 * k), k, id, name, p, value, cap);
     let y = cell.top() + 38.0 * k;
     if let Some(r) = hot {
-        text(ui, pos2(cell.center().x, y), Align2::CENTER_TOP, p.show(shown), 10.5, LIT);
+        text(ui, pos2(cell.center().x, y), Align2::CENTER_TOP, p.show(shown), 10.5, hue::lit());
         if let Some(about) = about {
             r.show_tooltip_text(about);
         }
@@ -93,28 +88,63 @@ fn dial(ui: &mut Ui, cell: Rect, center: Pos2, k: f32, id: Id, name: &str, p: &P
     let point = |at: f32, radius: f32| center + Vec2::angled(angle(at)) * radius * k;
     let arc = |from: f32, to: f32| -> Vec<Pos2> { (0..=32).map(|i| point(from + (to - from) * i as f32 / 32.0, 16.0)).collect() };
     let painter = ui.painter();
+    if hue::light() {
+        // a ring that is lit up to where it is; those with a color of their own, with it
+        let own = if cap == hue::cap() { hue::lit() } else { cap };
+        painter.circle(center, 10.6 * k, if hot { hue::raised() } else { hue::cap() }, Stroke::new(1.0, hue::veil(if hot { 60 } else { 18 })));
+        painter.add(Shape::line(arc(0.0, 1.0), Stroke::new(1.2 * k, hue::veil(36))));
+        let zero = middle(p);
+        if (at - zero).abs() > 0.004 {
+            look::beam(painter, arc(zero, at), 1.9 * k, own);
+        }
+        painter.line_segment([point(at, 5.4), point(at, 9.4)], Stroke::new(1.8 * k, hue::ink()));
+        if r.hovered() && !r.dragged() {
+            ui.ctx().set_cursor_icon(CursorIcon::ResizeVertical);
+        }
+        return ((new != Some(value)).then_some(new).flatten(), shown, hot.then_some(r));
+    }
     painter.add(Shape::line(arc(0.0, 1.0), Stroke::new(3.0 * k, Color32::from_black_alpha(130))));
-    let zero = if p.min < 0.0 && p.max > 0.0 && p.scale == Scale::Linear && p.unit != "dB" { p.to_knob(0.0) } else { 0.0 };
+    let zero = middle(p);
     if (at - zero).abs() > 0.004 {
-        painter.add(Shape::line(arc(zero, at), Stroke::new(3.0 * k, if hot { shade(LIT, 1.15) } else { LIT })));
+        painter.add(Shape::line(arc(zero, at), Stroke::new(3.0 * k, if hot { shade(hue::lit(), 1.15) } else { hue::lit() })));
     }
     // the light comes from above
     painter.circle_filled(center + vec2(0.0, 2.0 * k), 12.0 * k, Color32::from_black_alpha(100));
     painter.circle_filled(center, 11.8 * k, shade(cap, if hot { 1.6 } else { 1.35 }));
     painter.circle_filled(center + vec2(0.0, 0.7 * k), 11.0 * k, if hot { shade(cap, 1.2) } else { cap });
-    painter.line_segment([point(at, 4.5), point(at, 10.5)], Stroke::new(2.2 * k, Color32::WHITE));
+    painter.line_segment([point(at, 4.5), point(at, 10.5)], Stroke::new(2.2 * k, hue::bright()));
     if r.hovered() && !r.dragged() {
         ui.ctx().set_cursor_icon(CursorIcon::ResizeVertical);
     }
     ((new != Some(value)).then_some(new).flatten(), shown, hot.then_some(r))
 }
 
+/// Where the arc of a knob starts: in the middle, if it goes to both sides.
+fn middle(p: &Param) -> f32 {
+    if p.min < 0.0 && p.max > 0.0 && p.scale == Scale::Linear && p.unit != "dB" { p.to_knob(0.0) } else { 0.0 }
+}
+
+/// How round a small screen is.
+pub fn round() -> f32 {
+    if hue::light() { 9.0 } else { 4.0 }
+}
+
 /// A switch that slides, lit when it is on.
 fn slide(ui: &Ui, center: Pos2, on: bool, hot: bool) {
+    if hue::light() {
+        let track = Rect::from_center_size(center, vec2(28.0, 14.0));
+        ui.painter().rect(track, 7.0, if on { hue::glow() } else { hue::pit() }, Stroke::new(1.0, if on || hot { hue::lit() } else { hue::veil(46) }), StrokeKind::Inside);
+        let at = pos2(if on { track.right() - 7.0 } else { track.left() + 7.0 }, center.y);
+        if on {
+            ui.painter().circle_filled(at, 7.5, hue::halo().gamma_multiply(0.3));
+        }
+        ui.painter().circle_filled(at, 3.4, if on { hue::lit() } else { hue::faint() });
+        return;
+    }
     let track = Rect::from_center_size(center, vec2(32.0, 16.0));
-    ui.painter().rect(track, 8.0, if on { LIT } else { PIT }, Stroke::new(1.0, if hot { LIT } else { Color32::from_white_alpha(34) }), StrokeKind::Inside);
+    ui.painter().rect(track, 8.0, if on { hue::lit() } else { hue::pit() }, Stroke::new(1.0, if hot { hue::lit() } else { hue::veil(34) }), StrokeKind::Inside);
     let at = pos2(if on { track.right() - 8.0 } else { track.left() + 8.0 }, center.y);
-    ui.painter().circle_filled(at, 5.2, if on { PIT } else { Color32::from_gray(150) });
+    ui.painter().circle_filled(at, 5.2, if on { hue::pit() } else { hue::gray(150) });
 }
 
 /// A little screen with the name of what is chosen; it opens a list.
@@ -127,20 +157,20 @@ pub fn selector(ui: &mut Ui, cell: Rect, id: Id, name: &str, p: &Param, value: f
     let switch = names == ["off", "on"];
     let on = switch && at == 1;
     if !switch {
-        ui.painter().rect_filled(screen, 4.0, PIT);
-        ui.painter().rect_stroke(screen, 4.0, Stroke::new(1.0, if r.hovered() { LIT } else { Color32::from_white_alpha(28) }), StrokeKind::Inside);
+        ui.painter().rect_filled(screen, round(), hue::pit());
+        ui.painter().rect_stroke(screen, round(), Stroke::new(1.0, if r.hovered() { hue::lit() } else { hue::veil(28) }), StrokeKind::Inside);
     }
     if switch {
         slide(ui, screen.center(), on, r.hovered());
     } else {
         // a wave is known sooner by its shape
         let sign = Rect::from_center_size(screen.left_center() + vec2(13.0, 0.0), vec2(13.0, 8.0));
-        let drawn = screen.width() > 58.0 && names.iter().any(|n| ["sine", "saw"].contains(n)) && picture::wave(ui, sign, names[at], LIT);
+        let drawn = screen.width() > 58.0 && names.iter().any(|n| ["sine", "saw"].contains(n)) && picture::wave(ui, sign, names[at], hue::lit());
         let open = names.len() > 2 && screen.width() > 50.0;
         if open {
-            look::icon(ui.painter(), Rect::from_center_size(screen.right_center() - vec2(8.0, 0.0), Vec2::splat(9.0)), look::Icon::Down, if r.hovered() { LIT } else { look::FAINT });
+            look::icon(ui.painter(), Rect::from_center_size(screen.right_center() - vec2(8.0, 0.0), Vec2::splat(9.0)), look::Icon::Down, if r.hovered() { hue::lit() } else { hue::faint() });
         }
-        fitted(ui, screen.with_min_x(screen.left() + if drawn { 22.0 } else { 0.0 }).with_max_x(screen.right() - if open { 13.0 } else { 0.0 }), names[at], LIT);
+        fitted(ui, screen.with_min_x(screen.left() + if drawn { 22.0 } else { 0.0 }).with_max_x(screen.right() - if open { 13.0 } else { 0.0 }), names[at], hue::lit());
     }
     label(ui, cell, cell.top() + 38.0, p.label, cell.width() + 6.0);
 
@@ -154,7 +184,7 @@ pub fn selector(ui: &mut Ui, cell: Rect, id: Id, name: &str, p: &Param, value: f
             for (i, name) in names.iter().enumerate() {
                 // its shape beside it, if it is a wave
                 let r = ui.add(Button::selectable(i == at, *name).min_size(vec2(118.0, 22.0)));
-                _ = names.iter().any(|n| ["sine", "saw"].contains(n)) && picture::wave(ui, Rect::from_center_size(r.rect.right_center() - vec2(18.0, 0.0), vec2(16.0, 9.0)), name, if i == at { LIT } else { DIM });
+                _ = names.iter().any(|n| ["sine", "saw"].contains(n)) && picture::wave(ui, Rect::from_center_size(r.rect.right_center() - vec2(18.0, 0.0), vec2(16.0, 9.0)), name, if i == at { hue::lit() } else { hue::dim() });
                 if r.clicked() {
                     new = Some(i as f32);
                 }
@@ -164,8 +194,6 @@ pub fn selector(ui: &mut Ui, cell: Rect, id: Id, name: &str, p: &Param, value: f
     new
 }
 
-const FINE: Color32 = Color32::from_rgb(84, 196, 108);
-const LOUD: Color32 = Color32::from_rgb(244, 78, 62);
 
 /// How far a level goes in a meter, that starts at -48 dB.
 fn reach(level: f32) -> f32 {
@@ -173,13 +201,23 @@ fn reach(level: f32) -> f32 {
 }
 
 /// Where each color of a meter starts and ends.
-const ZONES: [(f32, f32, Color32); 3] = [(0.0, 0.75, FINE), (0.75, 0.94, LIT), (0.94, 1.0, LOUD)];
+fn zones() -> [(f32, f32, Color32); 3] {
+    [(0.0, 0.75, hue::fine()), (0.75, 0.94, hue::warm()), (0.94, 1.0, hue::loud())]
+}
 
 /// From green to red, with the level in decibels.
 pub fn meter(ui: &Ui, rect: Rect, level: f32) {
     let lit = reach(level);
+    // a thread of light, or a bar
+    let rect = if hue::light() { Rect::from_center_size(rect.center(), vec2(rect.width(), 2.0)) } else { rect };
+    if hue::light() {
+        ui.painter().rect_filled(rect, 1.0, hue::veil(26));
+        if lit > 0.0 {
+            ui.painter().rect_filled(rect.with_max_x(rect.left() + lit * rect.width()).expand(2.0), 3.0, hue::halo().gamma_multiply(0.28));
+        }
+    }
     ui.painter().rect_filled(rect, rect.height() / 2.0, Color32::from_black_alpha(140));
-    for (from, to, color) in ZONES {
+    for (from, to, color) in zones() {
         let place = |k: f32| rect.left() + k * rect.width();
         ui.painter().rect_filled(Rect::from_x_y_ranges(place(from)..=place(to) - 1.0, rect.y_range()), 1.5, color.gamma_multiply(0.14));
         if lit > from {
@@ -197,10 +235,11 @@ pub fn small_switch(ui: &mut Ui, rect: Rect, id: Id, name: &str, p: &Param, valu
     r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{name}: {}", names[at])));
     let two = names.len() == 2;
     let on = two && at == 1;
-    ui.painter().rect_filled(rect, 4.0, if on { color } else { PIT });
-    ui.painter().rect_stroke(rect, 4.0, Stroke::new(1.0, if r.hovered() { LIT } else { Color32::from_white_alpha(24) }), StrokeKind::Inside);
+    let quiet = hue::light();
+    ui.painter().rect_filled(rect, if quiet { 6.0 } else { 4.0 }, if on && quiet { look::mix(hue::pit(), color, 0.24) } else if on { color } else { hue::pit() });
+    ui.painter().rect_stroke(rect, if quiet { 6.0 } else { 4.0 }, Stroke::new(1.0, if r.hovered() { hue::lit() } else if on && quiet { color } else { hue::veil(24) }), StrokeKind::Inside);
     let shown = if names[0] == "off" || names[0] == "normal" && names[1] == "inverted" { p.label } else { names[at] };
-    fitted(ui, rect, shown, if on { PIT } else { INK });
+    fitted(ui, rect, shown, if on && quiet { look::mix(color, hue::bright(), 0.4) } else if on { hue::pit() } else { hue::ink() });
     if two {
         return r.clicked().then_some(1.0 - at as f32);
     }
@@ -243,19 +282,30 @@ pub fn fader(ui: &mut Ui, rect: Rect, id: Id, name: &str, p: &Param, value: f32)
         let far = |other: f32| (y - other).abs() > 9.0;
         if mark <= p.max && (mark == 0.0 || far(y_of(0.0)) && far(last)) {
             last = y;
-            ui.painter().hline(x - 11.0..=x + 11.0, y, Stroke::new(1.0, Color32::from_gray(if mark == 0.0 { 150 } else { 85 })));
-            text(ui, pos2(x - 13.0, y), Align2::RIGHT_CENTER, format!("{}", mark.abs()), 9.0, look::FAINT);
+            ui.painter().hline(x - 11.0..=x + 11.0, y, Stroke::new(1.0, hue::gray(if mark == 0.0 { 150 } else { 85 })));
+            text(ui, pos2(x - 13.0, y), Align2::RIGHT_CENTER, format!("{}", mark.abs()), 9.0, hue::faint());
         }
     }
-    ui.painter().rect_filled(Rect::from_x_y_ranges(x - 2.0..=x + 2.0, track.y_range()), 2.0, look::DEEP);
+    ui.painter().rect_filled(Rect::from_x_y_ranges(x - 2.0..=x + 2.0, track.y_range()), 2.0, hue::deep());
     let cap = Rect::from_center_size(pos2(x, y_of(shown)), vec2(20.0, 28.0));
     let hot = r.hovered() || r.dragged();
-    let light = |k: u8| Color32::from_gray(if hot { k.saturating_add(18) } else { k });
+    if hue::light() {
+        // what it lets pass is lit, and its cap is a pane with a line
+        look::beam(ui.painter(), vec![pos2(x, track.bottom()), pos2(x, cap.center().y)], 1.6, hue::lit());
+        let cap = Rect::from_center_size(cap.center(), vec2(22.0, 16.0));
+        ui.painter().rect(cap, 5.0, if hot { hue::hot() } else { hue::raised() }, Stroke::new(1.0, if hot { hue::lit() } else { hue::veil(70) }), StrokeKind::Inside);
+        ui.painter().hline(cap.x_range().shrink(5.0), cap.center().y, Stroke::new(1.6, hue::bright()));
+        if hot {
+            ui.ctx().set_cursor_icon(CursorIcon::ResizeVertical);
+        }
+        return (new != Some(value)).then_some(new).flatten();
+    }
+    let light = |k: u8| hue::gray(if hot { k.saturating_add(18) } else { k });
     ui.painter().rect_filled(cap.translate(vec2(0.0, 3.0)), 4.0, Color32::from_black_alpha(120));
     ui.painter().rect_filled(cap, 4.0, light(150));
     ui.painter().rect_filled(cap.with_max_y(cap.center().y - 1.0).shrink2(vec2(1.0, 1.0)), 3.0, light(208));
     ui.painter().rect_filled(cap.with_min_y(cap.center().y + 1.0).shrink2(vec2(1.0, 1.0)), 3.0, light(176));
-    ui.painter().hline(cap.x_range(), cap.center().y, Stroke::new(2.0, Color32::from_gray(24)));
+    ui.painter().hline(cap.x_range(), cap.center().y, Stroke::new(2.0, hue::gray(24)));
     if r.hovered() || r.dragged() {
         ui.ctx().set_cursor_icon(CursorIcon::ResizeVertical);
     }
@@ -266,7 +316,7 @@ pub fn fader(ui: &mut Ui, rect: Rect, id: Id, name: &str, p: &Param, value: f32)
 pub fn tall_meter(ui: &Ui, rect: Rect, level: f32) {
     let lit = reach(level);
     let y = |k: f32| rect.bottom() - k * rect.height();
-    for (from, to, color) in ZONES {
+    for (from, to, color) in zones() {
         ui.painter().rect_filled(Rect::from_x_y_ranges(rect.x_range(), y(to) + 1.0..=y(from)), 1.0, color.gamma_multiply(0.13));
         if lit > from {
             ui.painter().rect_filled(Rect::from_x_y_ranges(rect.x_range(), y(lit.min(to)) + if lit > to { 1.0 } else { 0.0 }..=y(from)), 1.0, color);
@@ -282,7 +332,7 @@ pub fn tall_meter(ui: &Ui, rect: Rect, level: f32) {
     }
     ui.data_mut(|d| d.insert_temp(key, (most, when)));
     if most > 0.01 {
-        let color = ZONES.iter().rfind(|z| most > z.0).map_or(FINE, |z| z.2);
+        let color = zones().iter().rfind(|z| most > z.0).map_or(hue::fine(), |z| z.2);
         ui.painter().hline(rect.x_range(), y(most), Stroke::new(1.5, color));
     }
 }
@@ -292,7 +342,7 @@ pub fn reduction(ui: &Ui, rect: Rect, db: f32) {
     let n = (rect.height() / 4.0) as usize;
     for i in 0..n {
         let led = Rect::from_min_size(pos2(rect.left(), rect.top() + i as f32 * 4.0), vec2(rect.width(), 3.0));
-        ui.painter().rect_filled(led, 0.0, if db > i as f32 * 20.0 / n as f32 + 0.3 { Color32::from_rgb(230, 190, 70) } else { Color32::from_rgb(44, 38, 20) });
+        ui.painter().rect_filled(led, 0.0, if db > i as f32 * 20.0 / n as f32 + 0.3 { hue::rgb(230, 190, 70) } else { hue::rgb(44, 38, 20) });
     }
 }
 

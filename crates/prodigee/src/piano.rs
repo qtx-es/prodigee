@@ -1,6 +1,7 @@
 //! A keyboard to play in the chosen track, with the mouse or with the keys of
 //! the computer: the row of the Z is an octave, and that of the Q the next.
 
+use crate::hue;
 use crate::widgets::*;
 use eframe::egui::*;
 use prodigee_core::live::Controller;
@@ -124,21 +125,21 @@ impl Piano {
     pub fn show(&mut self, ui: &mut Ui, track: Option<&Module>, controller: &mut Controller) {
         ui.horizontal(|ui| {
             let Some(module) = track else {
-                ui.label(RichText::new("Choose a track of an instrument in the sequencer").color(DIM));
+                ui.label(RichText::new("Choose a track of an instrument in the sequencer").color(hue::dim()));
                 return;
             };
-            ui.label(RichText::new(&module.id).color(LIT));
-            ui.label(RichText::new("plays with Z… and Q…").color(DIM).size(11.0));
+            ui.label(RichText::new(&module.id).color(hue::lit()));
+            ui.label(RichText::new("plays with Z… and Q…").color(hue::dim()).size(11.0));
             if ui.button("−").on_hover_text("Octave down (left arrow)").clicked() {
                 self.octave(false);
             }
-            ui.label(RichText::new(format!("C{}", self.base as i32 / 12 - 1)).color(INK));
+            ui.label(RichText::new(format!("C{}", self.base as i32 / 12 - 1)).color(hue::ink()));
             if ui.button("+").on_hover_text("Octave up (right arrow)").clicked() {
                 self.octave(true);
             }
             ui.add(Slider::new(&mut self.vel, 0.05..=1.0).text("Velocity").max_decimals(2));
             ui.separator();
-            ui.label(RichText::new("Record").color(DIM));
+            ui.label(RichText::new("Record").color(hue::dim()));
             for (i, (name, _)) in GRIDS.iter().enumerate() {
                 if ui.selectable_label(self.grid == i, *name).on_hover_text("Where the notes go when they are recorded").clicked() {
                     self.grid = i;
@@ -176,11 +177,11 @@ impl Piano {
             let down = self.held.iter().any(|h| h.2 == pitch);
             let name = format!("piano {pitch}{}", if down { " down" } else { "" });
             ui.interact(key, Id::unique(("piano", n)), Sense::hover()).widget_info(|| WidgetInfo::labeled(Role::Button, track.is_some(), &name));
-            let color = if down { LIT } else if black(n) { Color32::from_gray(30) } else { Color32::from_gray(if track.is_some() { 215 } else { 120 }) };
+            let color = if down { hue::lit() } else if black(n) { hue::gray(30) } else { hue::gray(if track.is_some() { 215 } else { 120 }) };
             ui.painter().rect_filled(key, 2.0, color);
             let letter = LOW.get(n as usize).or_else(|| HIGH.get((n as usize).wrapping_sub(12)));
             if let Some(letter) = letter {
-                let ink = if black(n) && !down { DIM } else { Color32::from_gray(70) };
+                let ink = if black(n) && !down { hue::dim() } else { hue::gray(70) };
                 text(ui, key.center_bottom() - vec2(0.0, 3.0), Align2::CENTER_BOTTOM, letter.symbol_or_name(), 10.0, ink);
             }
         }

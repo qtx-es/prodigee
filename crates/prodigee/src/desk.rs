@@ -1,6 +1,7 @@
 //! The mixing desk: a strip for each channel, with the order of the classic
 //! consoles, and the master at the right.
 
+use crate::hue;
 use crate::hand::{self, Now};
 use crate::look;
 use crate::rack::Action;
@@ -57,19 +58,34 @@ const PAGES: [(&str, &[&str]); 5] = [
     ("Sends", &["Sends", "Space", "Returns", "Speakers"]),
 ];
 
+/// The title of a part of the strips.
+fn section(ui: &Ui, head: Rect, group: &str, hot: bool) {
+    if !hue::light() {
+        ui.painter().rect_filled(head, 3.0, shade(color(group), if hot { 0.95 } else { 0.62 }));
+        text(ui, head.center(), Align2::CENTER_CENTER, group.to_uppercase(), 9.5, hue::ink());
+        return;
+    }
+    let own = if color(group) == hue::cap() { hue::lit() } else { color(group) };
+    if hot {
+        ui.painter().rect_filled(head, 5.0, hue::raised());
+    }
+    ui.painter().with_clip_rect(head.intersect(ui.clip_rect())).text(head.center(), Align2::CENTER_CENTER, group, look::strong(10.0), own);
+    ui.painter().hline(head.x_range().shrink(4.0), head.bottom() - 0.5, Stroke::new(1.0, own.gamma_multiply(0.3)));
+}
+
 /// The colors of the caps, so that the eye finds each section.
 fn color(group: &str) -> Color32 {
     match group {
-        "Compressor" | "Bus compressor" => Color32::from_rgb(74, 100, 74),
-        "Gate" => Color32::from_rgb(64, 96, 100),
-        "Filters" => Color32::from_rgb(120, 98, 48),
-        "HF" => Color32::from_rgb(150, 54, 46),
-        "HMF" => Color32::from_rgb(62, 116, 66),
-        "LMF" => Color32::from_rgb(50, 88, 144),
-        "LF" => Color32::from_rgb(112, 78, 54),
-        "Space" | "Speakers" => Color32::from_rgb(52, 104, 118),
-        "Sends" | "Returns" => Color32::from_rgb(122, 72, 120),
-        _ => CAP,
+        "Compressor" | "Bus compressor" => hue::own(74, 100, 74),
+        "Gate" => hue::own(64, 96, 100),
+        "Filters" => hue::own(120, 98, 48),
+        "HF" => hue::own(150, 54, 46),
+        "HMF" => hue::own(62, 116, 66),
+        "LMF" => hue::own(50, 88, 144),
+        "LF" => hue::own(112, 78, 54),
+        "Space" | "Speakers" => hue::own(52, 104, 118),
+        "Sends" | "Returns" => hue::own(122, 72, 120),
+        _ => hue::cap(),
     }
 }
 
@@ -157,9 +173,9 @@ fn control_as(ui: &mut Ui, rect: Rect, module: &Module, p: &Param, now: Now, cap
     let op = |v| vec![Op::set(&module.id, p.key, v)];
     let new = if matches!(p.scale, Scale::Choice(_)) {
         let lit = match p.key {
-            "mute" => Color32::from_rgb(226, 74, 58),
-            "solo" => Color32::from_rgb(96, 200, 110),
-            _ => LIT,
+            "mute" => hue::rgb(226, 74, 58),
+            "solo" => hue::rgb(96, 200, 110),
+            _ => hue::lit(),
         };
         let new = small_switch(ui, rect.shrink(1.5), id, &name, p, value, lit);
         actions.extend(new.map(|v| Action::Edit(label, op(v))));
@@ -180,8 +196,8 @@ fn tone(ui: &mut Ui, left: Pos2, module: &Module, now: Now, actions: &mut Vec<Ac
     let row = |y: f32, tall: f32| Rect::from_min_size(left + vec2(1.0, y), vec2(wide, tall));
     let head = row(0.0, HEAD - 1.0);
     ui.painter().rect_filled(head, 3.0, shade(color("Filters"), 0.62));
-    text(ui, head.center(), Align2::CENTER_CENTER, "FILTERS", 9.5, INK);
-    ui.painter().rect_filled(row(HEAD, TONE_TALL - HEAD - 3.0), 0.0, Color32::from_rgb(35, 36, 40));
+    text(ui, head.center(), Align2::CENTER_CENTER, "FILTERS", 9.5, hue::ink());
+    ui.painter().rect_filled(row(HEAD, TONE_TALL - HEAD - 3.0), 0.0, hue::rgb(35, 36, 40));
     let mut put = |ui: &mut Ui, rect: Rect, key: &str, cap: Color32| {
         if let Some(p) = spec.param(key) {
             control_as(ui, rect, module, p, now, cap, &bare_knob, actions);
@@ -190,13 +206,13 @@ fn tone(ui: &mut Ui, left: Pos2, module: &Module, now: Now, actions: &mut Vec<Ac
     for (i, (on, freq)) in [("hpf_on", "hpf"), ("lpf_on", "lpf")].into_iter().enumerate() {
         let (turn, name) = Rect::from_min_size(row(HEAD, 0.0).min + vec2(i as f32 * wide / 2.0, 0.0), vec2(wide / 2.0, TONE_ROW)).split_left_right_at_x(left.x + 1.0 + i as f32 * wide / 2.0 + 23.0);
         put(ui, turn, freq, color("Filters"));
-        put(ui, name.shrink2(vec2(0.5, 5.0)), on, CAP);
+        put(ui, name.shrink2(vec2(0.5, 5.0)), on, hue::cap());
     }
     let each = (wide - 26.0) / 3.0;
     let top = row(HEAD + TONE_ROW, 17.0);
-    put(ui, top.with_max_x(top.left() + 25.0).shrink(1.0), "eq_on", CAP);
+    put(ui, top.with_max_x(top.left() + 25.0).shrink(1.0), "eq_on", hue::cap());
     for (i, name) in ["Gain", "Freq", "Q"].into_iter().enumerate() {
-        text(ui, pos2(top.left() + 26.0 + (i as f32 + 0.5) * each, top.center().y), Align2::CENTER_CENTER, name, 9.5, DIM);
+        text(ui, pos2(top.left() + 26.0 + (i as f32 + 0.5) * each, top.center().y), Align2::CENTER_CENTER, name, 9.5, hue::dim());
     }
     for (n, (group, keys, bell)) in [
         ("HF", ["hf", "hf_freq", ""], "hf_bell"),
@@ -211,19 +227,19 @@ fn tone(ui: &mut Ui, left: Pos2, module: &Module, now: Now, actions: &mut Vec<Ac
         let name = line.with_max_x(line.left() + 25.0).shrink2(vec2(1.0, 2.0));
         ui.painter().rect_filled(name, 3.0, shade(color(group), 0.62));
         let Some(p) = spec.param(bell) else {
-            text(ui, name.center(), Align2::CENTER_CENTER, group, 9.5, INK);
+            text(ui, name.center(), Align2::CENTER_CENTER, group, 9.5, hue::ink());
             continue;
         };
         // its shape is drawn: a click changes it
         let bell = shape(ui, name, module, p, now, more);
-        text(ui, name.center_top() + vec2(0.0, 2.0), Align2::CENTER_TOP, group, 9.5, INK);
+        text(ui, name.center_top() + vec2(0.0, 2.0), Align2::CENTER_TOP, group, 9.5, hue::ink());
         let (x, y) = (name.center().x, name.bottom() - 4.0);
         let points: &[[f32; 2]] = if bell { &[[-8.0, 0.0], [-3.5, -0.6], [0.0, -5.0], [3.5, -0.6], [8.0, 0.0]] } else if group == "HF" { &[[-8.0, 0.0], [-2.0, 0.0], [2.0, -5.0], [8.0, -5.0]] } else { &[[-8.0, -5.0], [-2.0, -5.0], [2.0, 0.0], [8.0, 0.0]] };
-        ui.painter().add(Shape::line(points.iter().map(|p| pos2(x + p[0], y + p[1])).collect(), Stroke::new(1.3, INK)));
+        ui.painter().add(Shape::line(points.iter().map(|p| pos2(x + p[0], y + p[1])).collect(), Stroke::new(1.3, hue::ink())));
     }
     actions.append(more);
     if spec.param("eq_on").is_some_and(|p| module.get(p) < 0.5) {
-        ui.painter().rect_filled(row(HEAD + TONE_ROW + 17.0, 4.0 * TONE_ROW), 0.0, Color32::from_rgba_unmultiplied(35, 36, 40, 150));
+        ui.painter().rect_filled(row(HEAD + TONE_ROW + 17.0, 4.0 * TONE_ROW), 0.0, hue::shadow());
     }
 }
 
@@ -237,7 +253,7 @@ fn shape(ui: &mut Ui, rect: Rect, module: &Module, p: &Param, now: Now, actions:
     let new = r.clicked().then_some(if bell { 0.0 } else { 1.0 });
     actions.extend(new.map(|v| Action::Edit(format!("Shape of {}", module.id), vec![Op::set(&module.id, p.key, v)])));
     if r.hovered() {
-        ui.painter().rect_stroke(rect, 3.0, Stroke::new(1.0, LIT), StrokeKind::Inside);
+        ui.painter().rect_stroke(rect, 3.0, Stroke::new(1.0, hue::lit()), StrokeKind::Inside);
     }
     r.on_hover_text(format!("A {name}. Click to change it"));
     hand::menu(ui, id, rect, module, p, now, new, actions);
@@ -249,12 +265,12 @@ fn shape(ui: &mut Ui, rect: Rect, module: &Module, p: &Param, now: Now, actions:
 fn curve(ui: &mut Ui, rect: Rect, module: &Module, now: Now) -> Response {
     let r = ui.interact(rect, Id::unique(("desk curve", &module.id)), Sense::click());
     r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{} tone", module.id)));
-    ui.painter().rect(rect, 4.0, look::DEEP, Stroke::new(1.0, if r.hovered() { LIT } else { look::EDGE }), StrokeKind::Inside);
+    ui.painter().rect(rect, 4.0, hue::deep(), Stroke::new(1.0, if r.hovered() { hue::lit() } else { hue::edge() }), StrokeKind::Inside);
     let area = rect.shrink(2.0);
     let y = |db: f64| area.center().y - (db / 18.0).clamp(-1.0, 1.0) as f32 * area.height() / 2.0;
-    ui.painter().hline(area.x_range(), y(0.0), Stroke::new(1.0, look::EDGE));
+    ui.painter().hline(area.x_range(), y(0.0), Stroke::new(1.0, hue::edge()));
     for hertz in [100f32, 1000.0, 10000.0] {
-        ui.painter().vline(area.left() + (hertz / 20.0).log10() / 3.0 * area.width(), area.y_range(), Stroke::new(1.0, Color32::from_white_alpha(10)));
+        ui.painter().vline(area.left() + (hertz / 20.0).log10() / 3.0 * area.width(), area.y_range(), Stroke::new(1.0, hue::veil(10)));
     }
     let values: Vec<f64> = module.spec().params.iter().map(|p| if p.group.ends_with('F') || p.group == "EQ" || p.group == "Filters" { hand::shown(ui, Id::unique(("desk", &module.id, p.key)), module, p, now) } else { p.default } as f64).collect();
     const POINTS: usize = 46;
@@ -264,15 +280,15 @@ fn curve(ui: &mut Ui, rect: Rect, module: &Module, now: Now) -> Response {
         // what is taken away and what is added, from the middle
         let mut mesh = Mesh::default();
         for p in &points {
-            mesh.colored_vertex(*p, LIT.gamma_multiply(0.28));
-            mesh.colored_vertex(pos2(p.x, y(0.0)), LIT.gamma_multiply(0.05));
+            mesh.colored_vertex(*p, hue::lit().gamma_multiply(0.28));
+            mesh.colored_vertex(pos2(p.x, y(0.0)), hue::lit().gamma_multiply(0.05));
         }
         for i in 0..POINTS as u32 - 1 {
             mesh.add_triangle(2 * i, 2 * i + 1, 2 * i + 2);
             mesh.add_triangle(2 * i + 1, 2 * i + 2, 2 * i + 3);
         }
         ui.painter().add(Shape::mesh(mesh));
-        ui.painter().add(Shape::line(points, Stroke::new(1.5, LIT)));
+        ui.painter().add(Shape::line(points, Stroke::new(1.5, hue::lit())));
     }
     r
 }
@@ -288,7 +304,7 @@ impl Desk {
         let fresh = track != self.track;
         self.track = track;
         let Some(master) = project.module(OUT) else { return actions };
-        Panel::top("pages").exact_size(32.0).resizable(false).frame(Frame::new().fill(look::PANEL).inner_margin(Margin::symmetric(8, 3))).show(ui, |ui| {
+        Panel::top("pages").exact_size(32.0).resizable(false).frame(Frame::new().fill(hue::panel()).inner_margin(Margin::symmetric(8, 3))).show(ui, |ui| {
             ui.horizontal_centered(|ui| {
                 look::caption(ui, "Strips");
                 for (n, (name, _)) in PAGES.iter().enumerate() {
@@ -300,13 +316,13 @@ impl Desk {
                 }
             });
         });
-        Panel::right("master").exact_size(MASTER + 12.0).resizable(false).frame(Frame::new().fill(look::PANEL).inner_margin(4)).show(ui, |ui| {
+        Panel::right("master").exact_size(MASTER + 12.0).resizable(false).frame(Frame::new().fill(hue::panel()).inner_margin(4)).show(ui, |ui| {
             let area = ui.available_rect_before_wrap();
             let foot = self.foot_of(area.height(), &channels, project);
             self.strips(ui, area, foot, &[master], MASTER, project, controller, &mut actions);
         });
         if channels.is_empty() {
-            ui.centered_and_justified(|ui| ui.label(RichText::new("The mixer has no channels yet. An instrument brings its own: Add, at the top").color(DIM)));
+            ui.centered_and_justified(|ui| ui.label(RichText::new("The mixer has no channels yet. An instrument brings its own: Add, at the top").color(hue::dim())));
             return actions;
         }
         // a bar with its own place, always in view when there are more strips than room
@@ -319,7 +335,7 @@ impl Desk {
             // the strip of the track that is chosen
             if let Some(n) = channels.iter().position(|m| Some(&m.id) == self.track.as_ref()) {
                 let strip = Rect::from_min_size(area.min + vec2(n as f32 * WIDE, 0.0), vec2(WIDE - 1.0, tall));
-                ui.painter().rect_stroke(strip.with_min_y(strip.bottom() - foot + 1.0).shrink(1.0), 5.0, Stroke::new(1.5, LIT.gamma_multiply(0.8)), StrokeKind::Inside);
+                ui.painter().rect_stroke(strip.with_min_y(strip.bottom() - foot + 1.0).shrink(1.0), 5.0, Stroke::new(1.5, hue::lit().gamma_multiply(0.8)), StrokeKind::Inside);
                 if fresh && !(ui.clip_rect().left() <= strip.left() && strip.right() <= ui.clip_rect().right()) {
                     ui.scroll_to_rect(strip, None);
                 }
@@ -384,8 +400,7 @@ impl Desk {
                         let head = Rect::from_min_size(pos2(left + 1.0, y), vec2(wide - 3.0, HEAD - 1.0));
                         let r = ui.interact(head, Id::unique(("fold", &module.id, group)), Sense::click());
                         r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{} section {group}", module.id)));
-                        ui.painter().rect_filled(head, 3.0, shade(color(group), if r.hovered() { 0.95 } else { 0.62 }));
-                        text(ui, head.center(), Align2::CENTER_CENTER, group.to_uppercase(), 9.5, INK);
+                        section(ui, head, group, r.hovered());
                         if r.clicked() {
                             if folded { self.folded.remove(group) } else { self.folded.insert(group) };
                         }
@@ -395,7 +410,7 @@ impl Desk {
                         }
                         let (places, tall) = cells(g, wide - 4.0);
                         let body = Rect::from_min_size(pos2(left + 1.0, y), vec2(wide - 3.0, tall));
-                        ui.painter().rect_filled(body, 0.0, Color32::from_rgb(35, 36, 40));
+                        ui.painter().rect_filled(body, 0.0, if hue::light() { hue::case() } else { hue::rgb(35, 36, 40) });
                         for (n, (p, cell)) in g.iter().zip(places).enumerate() {
                             if let "Sends" | "Returns" = group {
                                 let (under, about) = &shared[n];
@@ -412,7 +427,7 @@ impl Desk {
                         let switch = if group.ends_with('F') { module.spec().param("eq_on") } else { g.iter().find(|p| p.key == "comp_on" || p.key == "gate_on") };
                         if switch.is_some_and(|p| module.get(p) < 0.5) {
                             let top = if group.ends_with('F') { 0.0 } else { SWITCH };
-                            ui.painter().rect_filled(body.with_min_y(body.top() + top), 0.0, Color32::from_rgba_unmultiplied(35, 36, 40, 150));
+                            ui.painter().rect_filled(body.with_min_y(body.top() + top), 0.0, hue::shadow());
                         }
                         y += tall + 3.0;
                     }
@@ -426,7 +441,11 @@ impl Desk {
     }
 
     fn foot(&mut self, ui: &mut Ui, rect: Rect, module: &Module, project: &Project, controller: &Controller, actions: &mut Vec<Action>) {
-        ui.painter().rect_filled(rect, 5.0, Color32::from_rgb(42, 44, 48));
+        if hue::light() {
+            ui.painter().rect(rect, 9.0, hue::case(), Stroke::new(1.0, hue::veil(20)), StrokeKind::Inside);
+        } else {
+            ui.painter().rect_filled(rect, 5.0, hue::rgb(42, 44, 48));
+        }
         let id = &module.id;
         let spec = module.spec();
         let master = id == OUT;
@@ -442,7 +461,7 @@ impl Desk {
             for (keys, tall) in [(["width", "pan"], KNOB), (["mute", "solo"], SWITCH)] {
                 for (i, key) in keys.into_iter().enumerate() {
                     if let Some(p) = spec.param(key) {
-                        control(ui, Rect::from_min_size(pos2(rect.left() + i as f32 * half, y), vec2(half, tall)), module, p, Now::new(project, controller), CAP, actions);
+                        control(ui, Rect::from_min_size(pos2(rect.left() + i as f32 * half, y), vec2(half, tall)), module, p, Now::new(project, controller), hue::cap(), actions);
                     }
                 }
                 y += tall + 2.0;
@@ -461,7 +480,7 @@ impl Desk {
         let new = fader(ui, slot, handle, &format!("{id} {}", p.key), p, value);
         actions.extend(new.map(|v| Action::Drag(format!("Level of {id}"), vec![Op::set(id, p.key, v)])));
         hand::menu(ui, handle, slot, module, p, now, new, actions);
-        text(ui, pos2(rect.center().x, line.top() - 3.0), Align2::CENTER_BOTTOM, shown, 11.0, LIT);
+        text(ui, pos2(rect.center().x, line.top() - 3.0), Align2::CENTER_BOTTOM, shown, 11.0, hue::lit());
         if master && room::format(project) > 0 {
             // the level of each loudspeaker, over the fader
             let (said, speakers) = (controller.said(OUT), prodigee_core::surround::speakers(room::format(project)));
@@ -472,11 +491,12 @@ impl Desk {
             }
         }
         // the strip where the engineer writes what each channel is
-        let paper = if master { Color32::from_gray(84) } else { room::color(project, module) };
-        ui.painter().rect_filled(line, 4.0, paper);
+        let paper = if master { hue::gray(84) } else { room::color(project, module) };
+        let (paper, words) = if hue::light() { (look::mix(hue::deep(), paper, 0.2), look::mix(paper, hue::bright(), 0.3)) } else { (paper, look::ink_on(paper)) };
+        ui.painter().rect_filled(line, if hue::light() { 7.0 } else { 4.0 }, paper);
         let name = if master { "MASTER".into() } else { room::title(project, module) };
         let arrow = if module.route.is_some() { " >" } else { "" };
-        ui.painter().with_clip_rect(line).text(line.center(), Align2::CENTER_CENTER, format!("{name}{arrow}"), look::strong(12.0), look::ink_on(paper));
+        ui.painter().with_clip_rect(line).text(line.center(), Align2::CENTER_CENTER, format!("{name}{arrow}"), look::strong(12.0), words);
         if master {
             // what goes for all of the mix
             let r = ui.interact(line, Id::unique(("strip name", id)), Sense::click());
@@ -505,7 +525,7 @@ impl Desk {
         let r = ui.interact(rect, Id::unique(("shared", &module.id, n)), Sense::click());
         r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{} effects of send {n}", module.id)));
         if r.hovered() {
-            ui.painter().rect_stroke(rect, 3.0, Stroke::new(1.0, LIT), StrokeKind::Inside);
+            ui.painter().rect_stroke(rect, 3.0, Stroke::new(1.0, hue::lit()), StrokeKind::Inside);
         }
         let r = r.on_hover_text(format!("{about}. Click to add an effect or take it away"));
         if r.clicked() {
@@ -518,7 +538,7 @@ impl Desk {
                 ui.horizontal(|ui| {
                     let plugin = m.plugin.is_some();
                     let name = m.name.as_ref().unwrap_or(&m.id);
-                    if ui.add(Button::new(RichText::new(name).color(LIT)).min_size(vec2(210.0, 0.0))).on_hover_text(if plugin { "Its window" } else { "See it in the rack" }).clicked() {
+                    if ui.add(Button::new(RichText::new(name).color(hue::lit())).min_size(vec2(210.0, 0.0))).on_hover_text(if plugin { "Its window" } else { "See it in the rack" }).clicked() {
                         actions.push(if plugin { Action::Window(id.clone()) } else { Action::Show(id.clone()) });
                         ui.close();
                     }
@@ -556,7 +576,7 @@ impl Desk {
                     }
                 }
                 if !some {
-                    ui.label(RichText::new("There is nothing like that").color(DIM));
+                    ui.label(RichText::new("There is nothing like that").color(hue::dim()));
                 }
             });
         });

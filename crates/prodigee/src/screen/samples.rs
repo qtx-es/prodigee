@@ -1,6 +1,7 @@
 //! The screens of what plays many samples: a map of keys and velocities, the
 //! shape of the chosen one with its handles, loops with their cuts, and pads.
 
+use crate::hue;
 use super::*;
 use prodigee_core::library;
 use prodigee_core::modules::beat_drum;
@@ -8,8 +9,12 @@ use prodigee_core::modules::pads::{EACH, FIRST, PADS};
 use prodigee_core::project::{Looping, Zone};
 use prodigee_core::take::Take;
 
-const ON: Color32 = Color32::from_rgb(96, 190, 150);
-const WHERE: Color32 = Color32::from_rgb(104, 170, 236);
+fn on() -> Color32 {
+    hue::rgb(96, 190, 150)
+}
+fn place_of() -> Color32 {
+    hue::rgb(104, 170, 236)
+}
 const ROW: f32 = 20.0;
 
 pub fn height(kind: &str) -> f32 {
@@ -141,9 +146,9 @@ fn change(s: &mut Screen, what: &str, drag: bool, zones: Vec<Zone>) {
 
 pub(super) fn button(s: &mut Screen, rect: Rect, label: &str, name: &str, lit: bool) -> bool {
     let r = s.handle(rect.center(), rect.size(), name);
-    s.ui.painter().rect_filled(rect, 3.0, if lit { shade(LIT, 0.8) } else { Color32::from_black_alpha(140) });
-    s.ui.painter().rect_stroke(rect, 3.0, Stroke::new(1.0, if r.hovered() { LIT } else { Color32::from_gray(80) }), StrokeKind::Inside);
-    text(s.ui, rect.center(), Align2::CENTER_CENTER, label, 10.0, if lit { PIT } else { INK });
+    s.ui.painter().rect_filled(rect, 3.0, if lit { shade(hue::full(), 0.8) } else { Color32::from_black_alpha(140) });
+    s.ui.painter().rect_stroke(rect, 3.0, Stroke::new(1.0, if r.hovered() { hue::lit() } else { hue::gray(80) }), StrokeKind::Inside);
+    text(s.ui, rect.center(), Align2::CENTER_CENTER, label, 10.0, if lit { hue::pit() } else { hue::ink() });
     r.clicked()
 }
 
@@ -163,7 +168,7 @@ fn wave(s: &Screen, rect: Rect, take: &Take, alpha: u8) {
             (one(x)..(one(x + 1.0)).max(one(x) + 1).min(take.left.len())).step_by(every).fold(0f32, |m, i| m.max(take.left[i].abs()).max(take.right[i].abs()))
         };
         let tall = (peak.min(1.0).powf(0.7) * rect.height() * 0.46).max(0.5);
-        painter.vline(x + 0.5, rect.center().y - tall..=rect.center().y + tall, Stroke::new(1.0, Color32::from_white_alpha(alpha)));
+        painter.vline(x + 0.5, rect.center().y - tall..=rect.center().y + tall, Stroke::new(1.0, hue::veil(alpha)));
         x += 1.0;
     }
 }
@@ -183,10 +188,10 @@ fn mark(s: &mut Screen, rect: Rect, at: f32, name: &str, color: Color32, top: bo
 
 /// The shape of a zone with where it starts, ends and goes round.
 fn shape(s: &mut Screen, rect: Rect, zones: &[Zone], at: usize, takes: &Takes) {
-    s.painter(rect).rect_filled(rect, 3.0, PIT);
+    s.painter(rect).rect_filled(rect, 3.0, hue::pit());
     let zone = &zones[at];
     let Some(take) = takes.get(&zone.take) else {
-        text(s.ui, rect.center(), Align2::CENTER_CENTER, format!("{} is not in this project", zone.take), 11.0, DIM);
+        text(s.ui, rect.center(), Align2::CENTER_CENTER, format!("{} is not in this project", zone.take), 11.0, hue::dim());
         return;
     };
     wave(s, rect, take, 170);
@@ -194,10 +199,10 @@ fn shape(s: &mut Screen, rect: Rect, zones: &[Zone], at: usize, takes: &Takes) {
     for (a, b) in [(0.0, zone.start), (zone.end, 1.0)] {
         s.painter(rect).rect_filled(Rect::from_x_y_ranges(x(a)..=x(b), rect.y_range()), 0.0, Color32::from_black_alpha(150));
     }
-    let mut marks = vec![("start", zone.start, LIT, true), ("end", zone.end, LIT, true)];
+    let mut marks = vec![("start", zone.start, hue::lit(), true), ("end", zone.end, hue::lit(), true)];
     if zone.looping != Looping::Off {
-        s.painter(rect).rect_filled(Rect::from_x_y_ranges(x(zone.loop_start)..=x(zone.loop_end), rect.y_range()), 0.0, WHERE.gamma_multiply(0.16));
-        marks.extend([("loop start", zone.loop_start, WHERE, false), ("loop end", zone.loop_end, WHERE, false)]);
+        s.painter(rect).rect_filled(Rect::from_x_y_ranges(x(zone.loop_start)..=x(zone.loop_end), rect.y_range()), 0.0, place_of().gamma_multiply(0.16));
+        marks.extend([("loop start", zone.loop_start, place_of(), false), ("loop end", zone.loop_end, place_of(), false)]);
     }
     for (name, value, color, top) in marks {
         if let (Some(new), _) = mark(s, rect, value, &format!("sample {name}"), color, top) {
@@ -212,7 +217,7 @@ fn shape(s: &mut Screen, rect: Rect, zones: &[Zone], at: usize, takes: &Takes) {
             change(s, name, true, zones);
         }
     }
-    text(s.ui, rect.left_bottom() + vec2(5.0, -3.0), Align2::LEFT_BOTTOM, format!("{}  {:.2} s", zone.take, take.seconds()), 9.0, DIM);
+    text(s.ui, rect.left_bottom() + vec2(5.0, -3.0), Align2::LEFT_BOTTOM, format!("{}  {:.2} s", zone.take, take.seconds()), 9.0, hue::dim());
 }
 
 /// The numbers of a zone, in a row.
@@ -224,8 +229,8 @@ fn fields(s: &mut Screen, rect: Rect, zones: &[Zone], at: usize, keys: bool) {
         let id = s.id;
         let mut x = rect.left();
         let mut number = |ui: &mut Ui, label: &str, wide: f32, drag: DragValue| {
-            text(ui, pos2(x, rect.center().y), Align2::LEFT_CENTER, label, 9.0, DIM);
-            let named = ui.painter().layout_no_wrap(label.into(), FontId::proportional(9.0), DIM).size().x + 3.0;
+            text(ui, pos2(x, rect.center().y), Align2::LEFT_CENTER, label, 9.0, hue::dim());
+            let named = ui.painter().layout_no_wrap(label.into(), FontId::proportional(9.0), hue::dim()).size().x + 3.0;
             let r = ui.push_id((id, label), |ui| ui.put(Rect::from_min_size(pos2(x + named, rect.top()), vec2(wide, rect.height())), drag)).inner;
             x += named + wide + 7.0;
             held |= r.changed();
@@ -278,8 +283,8 @@ fn fields(s: &mut Screen, rect: Rect, zones: &[Zone], at: usize, keys: bool) {
 }
 
 fn empty(s: &mut Screen, rect: Rect, what: &str) {
-    s.painter(rect).rect_filled(rect, 3.0, PIT);
-    text(s.ui, rect.center() - vec2(0.0, 12.0), Align2::CENTER_CENTER, what, 12.0, DIM);
+    s.painter(rect).rect_filled(rect, 3.0, hue::pit());
+    text(s.ui, rect.center() - vec2(0.0, 12.0), Align2::CENTER_CENTER, what, 12.0, hue::dim());
     let r = Rect::from_center_size(rect.center() + vec2(0.0, 12.0), vec2(90.0, 20.0));
     if button(s, r, "Load a file…", "load", false) {
         s.actions.push(Action::Sample(s.id.into(), Vec::new(), s.page));
@@ -294,17 +299,17 @@ fn sampler(s: &mut Screen, takes: &Takes) {
     let at = s.page.min(zones.len() - 1);
     let (map, rest) = s.rect.split_top_bottom_at_y(s.rect.top() + 128.0);
     let (bar, rest) = rest.split_top_bottom_at_y(rest.top() + ROW + 8.0);
-    s.painter(map).rect_filled(map, 3.0, PIT);
+    s.painter(map).rect_filled(map, 3.0, hue::pit());
     let area = map.with_max_y(map.bottom() - 14.0);
     let wide = area.width() / 128.0;
     let x = |key: f32| area.left() + key * wide;
     for key in 0..128u8 {
         let black = [1, 3, 6, 8, 10].contains(&(key % 12));
         let r = Rect::from_min_max(pos2(x(key as f32) + 0.5, area.bottom() + 1.0), pos2(x(key as f32 + 1.0) - 0.5, map.bottom()));
-        s.painter(map).rect_filled(r, 0.0, Color32::from_gray(if black { 50 } else { 180 }));
+        s.painter(map).rect_filled(r, 0.0, hue::gray(if black { 50 } else { 180 }));
         if key % 12 == 0 {
-            s.painter(map).vline(x(key as f32), area.y_range(), Stroke::new(1.0, GRID));
-            s.painter(map).text(pos2(x(key as f32) + 2.0, area.top() + 1.0), Align2::LEFT_TOP, format!("C{}", key as i32 / 12 - 1), FontId::proportional(8.0), Color32::from_gray(100));
+            s.painter(map).vline(x(key as f32), area.y_range(), Stroke::new(1.0, hue::grid()));
+            s.painter(map).text(pos2(x(key as f32) + 2.0, area.top() + 1.0), Align2::LEFT_TOP, format!("C{}", key as i32 / 12 - 1), FontId::proportional(8.0), hue::gray(100));
         }
     }
     let place = |z: &Zone| Rect::from_min_max(pos2(x(z.low as f32), area.bottom() - z.hard * area.height()), pos2(x(z.high as f32 + 1.0), area.bottom() - z.soft * area.height()));
@@ -317,13 +322,13 @@ fn sampler(s: &mut Screen, takes: &Takes) {
         if body.clicked() || body.drag_started() {
             s.choose(i);
         }
-        let color = if chosen { LIT } else { WHERE };
+        let color = if chosen { hue::lit() } else { place_of() };
         s.painter(area).rect_filled(r.shrink(0.5), 2.0, color.gamma_multiply(if chosen { 0.35 } else { 0.16 }));
-        s.painter(area).rect_stroke(r.shrink(0.5), 2.0, Stroke::new(1.0, if body.hovered() { INK } else { color }), StrokeKind::Inside);
+        s.painter(area).rect_stroke(r.shrink(0.5), 2.0, Stroke::new(1.0, if body.hovered() { hue::ink() } else { color }), StrokeKind::Inside);
         let root = x(zones[i].root + 0.5);
         s.painter(area.intersect(r)).vline(root, r.y_range(), Stroke::new(1.0, color.gamma_multiply(0.7)));
         if r.width() > 30.0 || chosen {
-            s.painter(area.intersect(r)).text(r.left_center() + vec2(3.0, 0.0), Align2::LEFT_CENTER, short(&zones[i].take), FontId::proportional(9.0), INK);
+            s.painter(area.intersect(r)).text(r.left_center() + vec2(3.0, 0.0), Align2::LEFT_CENTER, short(&zones[i].take), FontId::proportional(9.0), hue::ink());
         }
         if chosen {
             // its edges change the keys and the velocities; its middle takes it to others
@@ -393,7 +398,7 @@ fn sampler(s: &mut Screen, takes: &Takes) {
         zones.remove(at);
         change(s, "Samples", false, zones);
     }
-    text(s.ui, bar.right_center(), Align2::RIGHT_CENTER, format!("{} of {}", at + 1, zones.len()), 10.0, DIM);
+    text(s.ui, bar.right_center(), Align2::RIGHT_CENTER, format!("{} of {}", at + 1, zones.len()), 10.0, hue::dim());
     let rest = rest.with_max_y(rest.bottom() - 2.0);
     let (body, row) = rest.split_top_bottom_at_y(rest.bottom() - ROW);
     shape(s, body.with_max_y(body.bottom() - 4.0), &zones, at, takes);
@@ -441,7 +446,7 @@ fn slots(s: &mut Screen, bar: Rect, zones: &[Zone], takes: &Takes) -> Option<usi
             change(s, "Cuts", false, zones);
         }
     }
-    text(s.ui, bar.right_center() - vec2(64.0, 1.0), Align2::RIGHT_CENTER, format!("{} slices", zones[at].slices.len().max(1)), 10.0, DIM);
+    text(s.ui, bar.right_center() - vec2(64.0, 1.0), Align2::RIGHT_CENTER, format!("{} slices", zones[at].slices.len().max(1)), 10.0, hue::dim());
     Some(at)
 }
 
@@ -460,12 +465,12 @@ fn elastic(s: &mut Screen, takes: &Takes) {
     let painter = s.painter(body);
     if s.get("plays") == 1.0 {
         for cut in &zones[at].slices {
-            painter.vline(body.left() + cut * body.width(), body.y_range(), Stroke::new(1.0, WHERE.gamma_multiply(0.5)));
+            painter.vline(body.left() + cut * body.width(), body.y_range(), Stroke::new(1.0, place_of().gamma_multiply(0.5)));
         }
     }
     let said = s.controller.said(s.id);
     if said[1] as usize == at + 1 {
-        painter.vline(body.left() + said[0] * body.width(), body.y_range(), Stroke::new(2.0, ON));
+        painter.vline(body.left() + said[0] * body.width(), body.y_range(), Stroke::new(2.0, on()));
     }
 }
 
@@ -479,16 +484,16 @@ fn slicer(s: &mut Screen, takes: &Takes) {
     let Some(take) = takes.get(&zones[at].take) else { return shape(s, body, &zones, at, takes) };
     let cuts = zones[at].slices.clone();
     let body = body.with_max_y(body.bottom() - 2.0);
-    s.painter(body).rect_filled(body, 3.0, PIT);
+    s.painter(body).rect_filled(body, 3.0, hue::pit());
     let x = |k: f32| body.left() + k * body.width();
     let now = s.controller.said(s.id)[0] as usize;
     let whole = s.handle(body.center(), body.size(), "loop");
     for (i, from) in cuts.iter().enumerate() {
         let r = Rect::from_x_y_ranges(x(*from)..=x(cuts.get(i + 1).copied().unwrap_or(1.0)), body.y_range());
         if now == i + 1 {
-            s.painter(body).rect_filled(r, 0.0, ON.gamma_multiply(0.4));
+            s.painter(body).rect_filled(r, 0.0, on().gamma_multiply(0.4));
         } else if i % 2 == 1 {
-            s.painter(body).rect_filled(r, 0.0, Color32::from_white_alpha(8));
+            s.painter(body).rect_filled(r, 0.0, hue::veil(8));
         }
     }
     wave(s, body, take, 170);
@@ -505,7 +510,7 @@ fn slicer(s: &mut Screen, takes: &Takes) {
         }
     }
     for (i, cut) in cuts.iter().enumerate().skip(1) {
-        let (new, r) = mark(s, body, *cut, &format!("cut {i}"), LIT, true);
+        let (new, r) = mark(s, body, *cut, &format!("cut {i}"), hue::lit(), true);
         if let Some(new) = new {
             let mut zones = zones.clone();
             // between those at its sides, which can be very near
@@ -519,7 +524,7 @@ fn slicer(s: &mut Screen, takes: &Takes) {
             change(s, "Cuts", false, zones);
         }
     }
-    text(s.ui, body.left_bottom() + vec2(5.0, -3.0), Align2::LEFT_BOTTOM, format!("{}  {:.2} s", zones[at].take, take.seconds()), 9.0, DIM);
+    text(s.ui, body.left_bottom() + vec2(5.0, -3.0), Align2::LEFT_BOTTOM, format!("{}  {:.2} s", zones[at].take, take.seconds()), 9.0, hue::dim());
 }
 
 fn pads(s: &mut Screen, takes: &Takes) {
@@ -538,20 +543,20 @@ fn pads(s: &mut Screen, takes: &Takes) {
             s.actions.push(Action::Preview(s.id.into(), FIRST + pad as u8));
         }
         let glow = said[pad].clamp(0.0, 1.0);
-        let base = Color32::from_gray(if touch.hovered() { 66 } else { 52 });
-        s.ui.painter().rect_filled(r, 4.0, base.lerp_to_gamma(LIT, glow));
-        s.ui.painter().rect_stroke(r, 4.0, Stroke::new(if pad == at { 2.0 } else { 1.0 }, if pad == at { LIT } else { Color32::from_gray(90) }), StrokeKind::Inside);
+        let base = hue::gray(if touch.hovered() { 66 } else { 52 });
+        s.ui.painter().rect_filled(r, 4.0, base.lerp_to_gamma(hue::full(), glow));
+        s.ui.painter().rect_stroke(r, 4.0, Stroke::new(if pad == at { 2.0 } else { 1.0 }, if pad == at { hue::lit() } else { hue::gray(90) }), StrokeKind::Inside);
         let sound = s.values[pad * EACH];
         let key = FIRST + pad as u8;
         let name = if sound == 0.0 { zones.iter().find(|z| (z.low..=z.high).contains(&key)).map_or("empty".into(), |z| piece(z).map_or_else(|| short(&z.take).to_string(), str::to_string)) } else { spec.params[pad * EACH].show(sound) };
-        let color = if glow > 0.5 { PIT } else { INK };
+        let color = if glow > 0.5 { hue::pit() } else { hue::ink() };
         s.painter(r.shrink(4.0)).text(r.left_top() + vec2(6.0, 4.0), Align2::LEFT_TOP, name, FontId::proportional(11.0), color);
-        s.painter(r).text(r.right_bottom() - vec2(5.0, 3.0), Align2::RIGHT_BOTTOM, note_name(key as f32), FontId::proportional(8.5), if glow > 0.5 { PIT } else { DIM });
+        s.painter(r).text(r.right_bottom() - vec2(5.0, 3.0), Align2::RIGHT_BOTTOM, note_name(key as f32), FontId::proportional(8.5), if glow > 0.5 { hue::pit() } else { hue::dim() });
     }
     let side = side.with_min_x(side.left() + 10.0).with_max_y(side.bottom() - 4.0);
     let key = FIRST + at as u8;
     let own = zones.iter().position(|z| (z.low..=z.high).contains(&key));
-    text(s.ui, side.left_top() + vec2(0.0, 8.0), Align2::LEFT_CENTER, format!("Pad {}", at + 1), 13.0, LIT);
+    text(s.ui, side.left_top() + vec2(0.0, 8.0), Align2::LEFT_CENTER, format!("Pad {}", at + 1), 13.0, hue::lit());
     if button(s, Rect::from_min_size(side.min + vec2(60.0, 0.0), vec2(80.0, ROW - 2.0)), "Load a file…", "load", false) {
         s.actions.push(Action::Sample(s.id.into(), Vec::new(), at));
     }
@@ -561,8 +566,8 @@ fn pads(s: &mut Screen, takes: &Takes) {
         fields(s, row, &zones, zone, false);
     } else {
         let area = body.with_max_y(side.bottom());
-        s.painter(area).rect_filled(area, 3.0, PIT);
-        text(s.ui, area.center(), Align2::CENTER_CENTER, "Made by calculation. A WAV can be dropped here to play it instead", 11.0, DIM);
+        s.painter(area).rect_filled(area, 3.0, hue::pit());
+        text(s.ui, area.center(), Align2::CENTER_CENTER, "Made by calculation. A WAV can be dropped here to play it instead", 11.0, hue::dim());
     }
 }
 
@@ -573,8 +578,8 @@ fn curves(s: &mut Screen) {
     let tall = (s.rect.height() - 6.0) / 2.0;
     for (row, name) in ["a", "b"].into_iter().enumerate() {
         let area = Rect::from_min_size(s.rect.min + vec2(20.0, row as f32 * (tall + 4.0)), vec2(s.rect.width() - 20.0, tall));
-        s.painter(area).rect_filled(area, 3.0, PIT);
-        text(s.ui, area.left_center() - vec2(12.0, 0.0), Align2::CENTER_CENTER, name.to_uppercase(), 13.0, LIT);
+        s.painter(area).rect_filled(area, 3.0, hue::pit());
+        text(s.ui, area.left_center() - vec2(12.0, 0.0), Align2::CENTER_CENTER, name.to_uppercase(), 13.0, hue::lit());
         let wide = area.width() / 16.0;
         // dragging draws over all the steps that it passes
         let r = s.handle(area.center(), area.size(), &format!("curve {name}"));
@@ -601,12 +606,12 @@ fn curves(s: &mut Screen) {
             let value = s.values[row * 16 + step];
             let column = Rect::from_min_size(area.min + vec2(step as f32 * wide, 0.0), vec2(wide, tall)).shrink2(vec2(1.5, 0.0));
             if now == step + 1 {
-                painter.rect_filled(column, 0.0, Color32::from_gray(58));
+                painter.rect_filled(column, 0.0, hue::gray(58));
             } else if step % 4 == 0 {
-                painter.rect_filled(column, 0.0, Color32::from_gray(34));
+                painter.rect_filled(column, 0.0, hue::gray(34));
             }
             let to = area.center().y - value * area.height() * 0.46;
-            let color = if row == 0 { LIT } else { WHERE };
+            let color = if row == 0 { hue::full() } else { place_of() };
             painter.rect_filled(Rect::from_two_pos(pos2(column.left(), area.center().y - 1.0), pos2(column.right(), if value == 0.0 { area.center().y + 1.0 } else { to })), 1.0, if step < length { color } else { shade(color, 0.3) });
         }
     }

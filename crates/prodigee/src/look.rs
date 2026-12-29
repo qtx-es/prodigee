@@ -1,21 +1,10 @@
 //! How everything looks: the letters, the colors and the icons. What is on is
 //! amber; the rest is grey, so that the colors left are those of the modules.
 
-use crate::widgets::*;
+use crate::hue;
 use eframe::egui::*;
 use std::sync::Arc;
 
-/// From the back to the front.
-pub const DEEP: Color32 = Color32::from_rgb(15, 16, 18);
-pub const PANEL: Color32 = Color32::from_rgb(26, 27, 30);
-pub const RAISED: Color32 = Color32::from_rgb(40, 42, 46);
-pub const HOT: Color32 = Color32::from_rgb(56, 58, 64);
-pub const EDGE: Color32 = Color32::from_rgb(50, 52, 57);
-pub const FAINT: Color32 = Color32::from_rgb(112, 114, 120);
-/// Behind what is chosen.
-pub const GLOW: Color32 = Color32::from_rgb(76, 57, 26);
-pub const RED: Color32 = Color32::from_rgb(240, 78, 64);
-pub const GREEN: Color32 = Color32::from_rgb(96, 206, 120);
 
 const STRONG: &str = "strong";
 
@@ -24,7 +13,7 @@ pub fn strong(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name(STRONG.into()))
 }
 
-pub fn dress(ctx: &Context) {
+pub fn letters(ctx: &Context) {
     let mut fonts = FontDefinitions::default();
     for (name, data) in [
         ("inter", include_bytes!("../fonts/Inter-Regular.ttf").as_slice()),
@@ -40,7 +29,10 @@ pub fn dress(ctx: &Context) {
     fonts.families.insert(FontFamily::Proportional, with("inter"));
     fonts.families.entry(FontFamily::Monospace).or_default().insert(0, "mono".into());
     ctx.set_fonts(fonts);
+}
 
+/// The colors of what the window is made of, that are those of the theme of now.
+pub fn dress(ctx: &Context) {
     ctx.set_theme(Theme::Dark);
     ctx.style_mut_of(Theme::Dark, |style| {
         for (which, font) in [
@@ -60,26 +52,26 @@ pub fn dress(ctx: &Context) {
         style.spacing.scroll = style::ScrollStyle { bar_width: 8.0, floating: true, floating_width: 4.0, dormant_handle_opacity: 0.35, ..style::ScrollStyle::floating() };
         style.interaction.tooltip_delay = 0.45;
         let v = &mut style.visuals;
-        v.panel_fill = PANEL;
-        v.window_fill = Color32::from_rgb(32, 33, 37);
-        v.window_stroke = Stroke::new(1.0, EDGE);
-        v.window_corner_radius = CornerRadius::same(10);
-        v.menu_corner_radius = CornerRadius::same(8);
+        v.panel_fill = hue::panel();
+        v.window_fill = hue::window();
+        v.window_stroke = Stroke::new(1.0, hue::edge());
+        v.window_corner_radius = CornerRadius::same(if hue::light() { 14 } else { 10 });
+        v.menu_corner_radius = CornerRadius::same(if hue::light() { 12 } else { 8 });
         v.window_shadow = Shadow { offset: [0, 12], blur: 32, spread: 0, color: Color32::from_black_alpha(140) };
         v.popup_shadow = Shadow { offset: [0, 6], blur: 18, spread: 0, color: Color32::from_black_alpha(120) };
-        v.extreme_bg_color = DEEP;
-        v.faint_bg_color = Color32::from_rgb(31, 32, 36);
-        v.selection.bg_fill = GLOW;
-        v.selection.stroke = Stroke::new(1.0, LIT);
+        v.extreme_bg_color = hue::deep();
+        v.faint_bg_color = hue::rgb(31, 32, 36);
+        v.selection.bg_fill = hue::glow();
+        v.selection.stroke = Stroke::new(1.0, hue::lit());
         v.override_text_color = None;
-        let round = CornerRadius::same(5);
+        let round = CornerRadius::same(if hue::light() { 8 } else { 5 });
         let line = |c| Stroke::new(1.0, c);
         for (w, fill, border, ink) in [
-            (&mut v.widgets.noninteractive, PANEL, EDGE, Color32::from_rgb(200, 200, 198)),
-            (&mut v.widgets.inactive, RAISED, Color32::TRANSPARENT, INK),
-            (&mut v.widgets.hovered, HOT, Color32::from_rgb(78, 80, 88), Color32::WHITE),
-            (&mut v.widgets.active, Color32::from_rgb(66, 68, 76), LIT, Color32::WHITE),
-            (&mut v.widgets.open, HOT, EDGE, INK),
+            (&mut v.widgets.noninteractive, hue::panel(), hue::edge(), hue::rgb(200, 200, 198)),
+            (&mut v.widgets.inactive, hue::raised(), Color32::TRANSPARENT, hue::ink()),
+            (&mut v.widgets.hovered, hue::hot(), hue::rgb(78, 80, 88), hue::bright()),
+            (&mut v.widgets.active, hue::rgb(66, 68, 76), hue::lit(), hue::bright()),
+            (&mut v.widgets.open, hue::hot(), hue::edge(), hue::ink()),
         ] {
             (w.bg_fill, w.weak_bg_fill, w.bg_stroke, w.fg_stroke, w.corner_radius, w.expansion) = (fill, fill, line(border), line(ink), round, 0.0);
         }
@@ -283,7 +275,9 @@ pub struct Tint {
     pub ink: Color32,
 }
 
-pub const ON: Tint = Tint { fill: GLOW, ink: LIT };
+pub fn on() -> Tint {
+    Tint { fill: hue::glow(), ink: hue::lit() }
+}
 
 /// A button with an icon, and with its name beside it if `wide`. Who reads the
 /// screen aloud always has the name.
@@ -298,17 +292,17 @@ pub fn button(ui: &mut Ui, which: Icon, name: &str, wide: bool, on: Option<Tint>
     }
     let hot = enabled && (r.hovered() || r.has_focus());
     let fill = match on {
-        Some(t) if hot => mix(t.fill, Color32::WHITE, 0.08),
+        Some(t) if hot => mix(t.fill, hue::bright(), 0.08),
         Some(t) => t.fill,
-        None if hot => HOT,
+        None if hot => hue::hot(),
         None => Color32::TRANSPARENT,
     };
     ui.painter().rect_filled(rect, 6.0, fill);
     let ink = match on {
         Some(t) => t.ink,
-        _ if !enabled => Color32::from_gray(78),
-        _ if hot => Color32::WHITE,
-        _ => Color32::from_rgb(190, 191, 194),
+        _ if !enabled => hue::gray(78),
+        _ if hot => hue::bright(),
+        _ => hue::rgb(190, 191, 194),
     };
     let center = if wide { pos2(rect.left() + 17.0, rect.center().y) } else { rect.center() };
     icon(ui.painter(), Rect::from_center_size(center, Vec2::splat(16.0)), which, ink);
@@ -318,14 +312,25 @@ pub fn button(ui: &mut Ui, which: Icon, name: &str, wide: bool, on: Option<Tint>
     r
 }
 
+/// A line that is lit: a theme of light has some of it around.
+pub fn beam(painter: &Painter, points: Vec<Pos2>, wide: f32, color: Color32) {
+    if hue::light() {
+        let around = if color == hue::lit() { hue::halo() } else { color };
+        for (more, k) in [(7.0, 0.10), (3.0, 0.24)] {
+            painter.add(Shape::line(points.clone(), Stroke::new(wide + more, around.gamma_multiply(k))));
+        }
+    }
+    painter.add(Shape::line(points, Stroke::new(wide, color)));
+}
+
 /// A dark well with what is written in it, like the display of a machine.
 pub fn well(ui: &Ui, rect: Rect) {
-    ui.painter().rect(rect, 6.0, DEEP, Stroke::new(1.0, EDGE), StrokeKind::Inside);
+    ui.painter().rect(rect, 6.0, hue::deep(), Stroke::new(1.0, hue::edge()), StrokeKind::Inside);
 }
 
 /// A small title over a group of things.
 pub fn caption(ui: &mut Ui, text: &str) -> Response {
-    ui.label(RichText::new(text).font(strong(10.5)).color(FAINT))
+    ui.label(RichText::new(text).font(strong(10.5)).color(hue::faint()))
 }
 
 /// A window over the rest, in the middle until it is moved.
@@ -341,14 +346,14 @@ pub fn primary(ui: &mut Ui, name: &str, enabled: bool) -> Response {
     }
     ui.scope(|ui| {
         ui.spacing_mut().button_padding.x = 16.0;
-        ui.add(Button::new(words.color(ink_on(LIT))).fill(LIT).min_size(vec2(0.0, 32.0)))
+        ui.add(Button::new(words.color(ink_on(hue::lit()))).fill(hue::lit()).min_size(vec2(0.0, 32.0)))
     }).inner
 }
 
 /// One of a few, side by side in a well. Returns if it changed.
 pub fn segments<T: Copy + PartialEq>(ui: &mut Ui, chosen: &mut T, all: &[(&str, T)]) -> bool {
     let before = *chosen;
-    Frame::new().fill(DEEP).corner_radius(7).inner_margin(2).show(ui, |ui| {
+    Frame::new().fill(hue::deep()).corner_radius(7).inner_margin(2).show(ui, |ui| {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
             for (name, value) in all {
@@ -361,5 +366,5 @@ pub fn segments<T: Copy + PartialEq>(ui: &mut Ui, chosen: &mut T, all: &[(&str, 
 
 /// Words that explain, under what they explain.
 pub fn hint(ui: &mut Ui, text: impl Into<String>) -> Response {
-    ui.add(Label::new(RichText::new(text).size(11.5).color(DIM)).wrap())
+    ui.add(Label::new(RichText::new(text).size(11.5).color(hue::dim())).wrap())
 }

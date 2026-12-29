@@ -1,8 +1,9 @@
 //! The sequencer of the song: a track for each instrument, with its clips. A
 //! double click on a clip of notes opens it to edit them.
 
+use crate::hue;
 use crate::grid::{self, Grids, change};
-use crate::hand::MOVED;
+use crate::hand::moved_ink;
 use crate::keys::{self, Do};
 use crate::look::{self, Icon};
 use crate::rack::Action;
@@ -36,12 +37,13 @@ static TEMPO: Param = log("Tempo", "Song", 30.0, 300.0, 120.0, "bpm").key("tempo
 pub fn paint(color: u8) -> Color32 {
     let hue = (color % 8) as f32 / 8.0 + 0.02;
     let (s, v) = if color < 8 { (0.62, 0.62) } else { (0.36, 0.5) };
-    ecolor::Hsva::new(hue, s, v, 1.0).into()
+    let color: Color32 = ecolor::Hsva::new(hue, s, v, 1.0).into();
+    hue::own(color.r(), color.g(), color.b())
 }
 
 pub fn color_of(module: &Module) -> Color32 {
     let [r, g, b] = module.spec().color;
-    module.color.map_or(Color32::from_rgb(r, g, b), paint)
+    module.color.map_or(hue::own(r, g, b), paint)
 }
 
 /// Squares to choose a color; 255 is that of the module.
@@ -56,7 +58,7 @@ pub fn palette(ui: &mut Ui, now: Option<u8>) -> Option<u8> {
                 r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("color {color}")));
                 ui.painter().rect_filled(rect, 3.0, paint(color));
                 if now == Some(color) || r.hovered() {
-                    ui.painter().rect_stroke(rect, 3.0, Stroke::new(1.5, INK), StrokeKind::Inside);
+                    ui.painter().rect_stroke(rect, 3.0, Stroke::new(1.5, hue::ink()), StrokeKind::Inside);
                 }
                 if r.clicked() {
                     chosen = Some(color);
@@ -452,18 +454,18 @@ impl Sequencer {
                 if ui.button("Back to the song").on_hover_text("Esc").clicked() {
                     self.editing = None;
                 }
-                ui.label(RichText::new(format!("{}, clip {}", module.id, clip.clip)).color(INK));
+                ui.label(RichText::new(format!("{}, clip {}", module.id, clip.clip)).color(hue::ink()));
                 let audio = matches!(clip.content, Content::Audio(_));
-                ui.label(RichText::new(if audio { "drag a note: up its pitch, to a side its time, Shift is fine · double click: in tune · Delete: as it was · right click: cut, join" } else { "draw: click adds or removes, drag gives length, right click velocity · select: arrows, Ctrl+A, Ctrl+D, copy and paste" }).color(DIM).size(11.0));
+                ui.label(RichText::new(if audio { "drag a note: up its pitch, to a side its time, Shift is fine · double click: in tune · Delete: as it was · right click: cut, join" } else { "draw: click adds or removes, drag gives length, right click velocity · select: arrows, Ctrl+A, Ctrl+D, copy and paste" }).color(hue::dim()).size(11.0));
             } else {
                 ui.spacing_mut().item_spacing.x = 2.0;
                 for (tool, which, name, about) in TOOLS {
-                    if look::button(ui, which, name, false, (self.tool == tool).then_some(look::ON), true).on_hover_text(format!("{name}. {about}")).clicked() {
+                    if look::button(ui, which, name, false, (self.tool == tool).then_some(look::on()), true).on_hover_text(format!("{name}. {about}")).clicked() {
                         self.tool = tool;
                     }
                 }
                 ui.separator();
-                ui.label(RichText::new("Snap").color(look::FAINT).size(11.0));
+                ui.label(RichText::new("Snap").color(hue::faint()).size(11.0));
                 ui.add_space(4.0);
                 for (i, (name, _)) in SNAPS.iter().enumerate() {
                     if ui.selectable_label(self.snap == i, *name).clicked() {
@@ -471,7 +473,7 @@ impl Sequencer {
                     }
                 }
                 ui.separator();
-                ui.label(RichText::new("Zoom").color(look::FAINT).size(11.0));
+                ui.label(RichText::new("Zoom").color(hue::faint()).size(11.0));
                 ui.add_space(4.0);
                 if ui.button("−").on_hover_text("Zoom out (Ctrl and wheel)").clicked() {
                     self.zoom = (self.zoom / 1.4).max(0.3);
@@ -482,7 +484,7 @@ impl Sequencer {
                 if look::button(ui, Icon::Tall, "Height of the tracks", false, None, true).on_hover_text("Taller tracks, and then again the lowest").clicked() {
                     self.tall = (self.tall + 1) % TALLS.len();
                 }
-                if look::button(ui, Icon::Follow, "Follow", true, self.follow.then_some(look::ON), true).on_hover_text("What is seen goes with the song while it plays").clicked() {
+                if look::button(ui, Icon::Follow, "Follow", true, self.follow.then_some(look::on()), true).on_hover_text("What is seen goes with the song while it plays").clicked() {
                     self.follow = !self.follow;
                 }
                 ui.separator();
@@ -550,7 +552,7 @@ impl Sequencer {
         let r = ui.interact(ruler, Id::unique("ruler"), Sense::click_and_drag());
         r.widget_info(|| WidgetInfo::labeled(Role::Canvas, true, "ruler"));
         let painter = ui.painter().with_clip_rect(ruler);
-        painter.rect_filled(ruler, 0.0, Color32::from_rgb(33, 34, 38));
+        painter.rect_filled(ruler, 0.0, hue::rgb(33, 34, 38));
         // the bars that are seen, without filling it with lines
         let bars = project.bars();
         let every = (0..12).map(|i| 1i64 << i).find(|n| *n as f32 * bars.meter(left as f64).bar() as f32 * zoom > 34.0).unwrap_or(4096);
@@ -559,20 +561,20 @@ impl Sequencer {
         let marks = || seen.iter().map(|s| s.0);
         let looping = project.looping;
         let band = Rect::from_x_y_ranges(x_of(looping.start)..=x_of(looping.end), ruler.top()..=ruler.top() + 8.0);
-        painter.rect_filled(band, 2.0, if looping.on { shade(LIT, 0.8) } else { Color32::from_gray(80) });
+        painter.rect_filled(band, 2.0, if looping.on { shade(hue::lit(), 0.8) } else { hue::gray(80) });
         for (s, bar) in &seen {
-            painter.vline(x_of(*s), ruler.bottom() - 12.0..=ruler.bottom(), Stroke::new(1.0, Color32::from_gray(72)));
-            painter.text(pos2(x_of(*s) + 3.0, ruler.bottom() - 2.0), Align2::LEFT_BOTTOM, bar, FontId::proportional(10.0), DIM);
+            painter.vline(x_of(*s), ruler.bottom() - 12.0..=ruler.bottom(), Stroke::new(1.0, hue::gray(72)));
+            painter.text(pos2(x_of(*s) + 3.0, ruler.bottom() - 2.0), Align2::LEFT_BOTTOM, bar, FontId::proportional(10.0), hue::dim());
         }
         for m in &project.meters {
-            painter.text(pos2(x_of(m.step) + 22.0, ruler.bottom() - 2.0), Align2::LEFT_BOTTOM, format!("{}/{}", m.beats, m.unit), FontId::proportional(10.0), LIT);
+            painter.text(pos2(x_of(m.step) + 22.0, ruler.bottom() - 2.0), Align2::LEFT_BOTTOM, format!("{}/{}", m.beats, m.unit), FontId::proportional(10.0), hue::lit());
         }
         for m in &project.markers {
-            let at = painter.layout_no_wrap(m.name.clone(), look::strong(10.0), PIT);
+            let at = painter.layout_no_wrap(m.name.clone(), look::strong(10.0), hue::pit());
             let flag = Rect::from_min_size(pos2(x_of(m.step), ruler.top() + 9.0), at.size() + vec2(9.0, 1.0));
-            painter.rect_filled(flag, CornerRadius { nw: 0, sw: 0, ne: 3, se: 3 }, shade(LIT, 0.92));
-            painter.galley(flag.min + vec2(4.0, 0.5), at, PIT);
-            painter.vline(x_of(m.step), ruler.top() + 9.0..=ruler.bottom(), Stroke::new(1.5, LIT));
+            painter.rect_filled(flag, CornerRadius { nw: 0, sw: 0, ne: 3, se: 3 }, shade(hue::lit(), 0.92));
+            painter.galley(flag.min + vec2(4.0, 0.5), at, hue::pit());
+            painter.vline(x_of(m.step), ruler.top() + 9.0..=ruler.bottom(), Stroke::new(1.5, hue::lit()));
         }
         self.ruler_menu(&r, project, &step_at, actions);
         let mut on_handle = false;
@@ -583,7 +585,7 @@ impl Sequencer {
             }
             let h = ui.interact(handle, Id::unique(name), Sense::drag());
             h.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
-            painter.rect_filled(handle, 2.0, if h.hovered() || h.dragged() { LIT } else { INK });
+            painter.rect_filled(handle, 2.0, if h.hovered() || h.dragged() { hue::lit() } else { hue::ink() });
             on_handle |= h.hovered() || h.dragged();
             if h.dragged()
                 && let Some(p) = h.interact_pointer_pos()
@@ -613,7 +615,7 @@ impl Sequencer {
                 let tall = rows.iter().map(tall_of).sum::<f32>().max(ui.available_height());
                 let (space, _) = ui.allocate_exact_size(vec2(all.width(), tall), Sense::hover());
                 if rows.is_empty() {
-                    text(ui, space.center(), Align2::CENTER_CENTER, "Add an instrument or an audio track and it will have its track here", 13.0, DIM);
+                    text(ui, space.center(), Align2::CENTER_CENTER, "Add an instrument or an audio track and it will have its track here", 13.0, hue::dim());
                 }
                 let mut top = space.top();
                 let mut tracks: Vec<(String, Rect)> = Vec::new();
@@ -632,9 +634,9 @@ impl Sequencer {
                         Row::Tempo | Row::Knob(..) => {
                             let lane = row.with_min_x(lanes.left());
                             let painter = ui.painter().with_clip_rect(lane.intersect(ui.clip_rect()));
-                            painter.rect_filled(lane, 0.0, Color32::from_rgb(20, 21, 23));
+                            painter.rect_filled(lane, 0.0, hue::rgb(20, 21, 23));
                             for s in marks() {
-                                painter.vline(x_of(s), lane.y_range(), Stroke::new(1.0, Color32::from_gray(42)));
+                                painter.vline(x_of(s), lane.y_range(), Stroke::new(1.0, hue::gray(42)));
                             }
                             let curve = match this {
                                 Row::Knob(module, p) => Curve {
@@ -675,9 +677,9 @@ impl Sequencer {
                     name(ui, head, project, module, chosen, controller, actions);
                     let lane = row.with_min_x(lanes.left());
                     let painter = ui.painter().with_clip_rect(lane.intersect(ui.clip_rect()));
-                    painter.rect_filled(lane, 0.0, if chosen { Color32::from_rgb(33, 34, 38) } else { Color32::from_rgb(24, 25, 28) });
+                    painter.rect_filled(lane, 0.0, if chosen { hue::rgb(33, 34, 38) } else { hue::rgb(24, 25, 28) });
                     for s in marks() {
-                        painter.vline(x_of(s), lane.y_range(), Stroke::new(1.0, Color32::from_rgb(42, 43, 48)));
+                        painter.vline(x_of(s), lane.y_range(), Stroke::new(1.0, hue::rgb(42, 43, 48)));
                     }
                     let mut inner = ui.new_child(UiBuilder::new().max_rect(lane).id_salt(("lane", &module.id)));
                     inner.set_clip_rect(lane.intersect(ui.clip_rect()));
@@ -696,7 +698,7 @@ impl Sequencer {
                         let all = std::iter::once(grab.clip.clip).chain(grab.others.iter().map(|o| o.1));
                         for c in all.filter_map(|n| project.module(&grab.id)?.clip(n)) {
                             let rect = Rect::from_x_y_ranges(x_of(c.start)..=x_of(c.end()), lane.y_range()).shrink2(vec2(0.5, 1.0));
-                            inner.painter().rect(rect, 3.0, Color32::from_white_alpha(30), Stroke::new(1.5, LIT), StrokeKind::Inside);
+                            inner.painter().rect(rect, 3.0, hue::veil(30), Stroke::new(1.5, hue::lit()), StrokeKind::Inside);
                         }
                     }
                 }
@@ -704,7 +706,7 @@ impl Sequencer {
                 // a box over the clips
                 if let Some(from) = self.frame.as_ref().map(|f| f.0) {
                     let to = ui.input(|i| i.pointer.latest_pos()).unwrap_or(from);
-                    ui.painter().with_clip_rect(body).rect(Rect::from_two_pos(from, to), 0.0, Color32::from_white_alpha(12), Stroke::new(1.0, INK), StrokeKind::Inside);
+                    ui.painter().with_clip_rect(body).rect(Rect::from_two_pos(from, to), 0.0, hue::veil(12), Stroke::new(1.0, hue::ink()), StrokeKind::Inside);
                     if ui.input(|i| !i.pointer.any_down()) {
                         self.frame = None;
                     }
@@ -718,7 +720,7 @@ impl Sequencer {
                 }
                 let x = x_of(controller.step());
                 if lanes.x_range().contains(x) {
-                    ui.painter().vline(x, body.y_range(), Stroke::new(1.5, INK));
+                    ui.painter().vline(x, body.y_range(), Stroke::new(1.5, hue::ink()));
                 }
             });
         });
@@ -731,13 +733,13 @@ impl Sequencer {
             actions.push(Action::Import(files, Some(under.unwrap_or_default()), step));
         }
         let x = x_of(controller.step());
-        painter.add(Shape::convex_polygon(vec![pos2(x - 5.0, ruler.bottom() - 7.0), pos2(x + 5.0, ruler.bottom() - 7.0), pos2(x, ruler.bottom())], INK, Stroke::NONE));
+        painter.add(Shape::convex_polygon(vec![pos2(x - 5.0, ruler.bottom() - 7.0), pos2(x + 5.0, ruler.bottom() - 7.0), pos2(x, ruler.bottom())], hue::ink(), Stroke::NONE));
 
         // to move along the song
-        ui.painter().rect_filled(bar, 3.0, Color32::from_gray(26));
+        ui.painter().rect_filled(bar, 3.0, hue::gray(26));
         let thumb = Rect::from_x_y_ranges(bar.left() + left / end * bar.width()..=bar.left() + ((left + wide) / end).min(1.0) * bar.width(), bar.y_range());
         let r = ui.interact(bar, Id::unique("song scroll"), Sense::drag());
-        ui.painter().rect_filled(thumb, 3.0, Color32::from_gray(if r.hovered() || r.dragged() { 110 } else { 74 }));
+        ui.painter().rect_filled(thumb, 3.0, hue::gray(if r.hovered() || r.dragged() { 110 } else { 74 }));
         if r.dragged() {
             self.left += r.drag_delta().x / bar.width() * end;
             self.follow = false;
@@ -760,10 +762,10 @@ impl Sequencer {
             return self.moving = None;
         }
         ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
-        ui.painter().rect_filled(tracks[at].1, 4.0, look::DEEP.gamma_multiply(0.55));
+        ui.painter().rect_filled(tracks[at].1, 4.0, hue::deep().gamma_multiply(0.55));
         if goes {
             let y = tracks.get(gap).map_or(tracks[tracks.len() - 1].1.bottom() + 1.0, |t| t.1.top() - 1.0);
-            ui.painter().hline(tracks[at].1.x_range(), y, Stroke::new(3.0, LIT));
+            ui.painter().hline(tracks[at].1.x_range(), y, Stroke::new(3.0, hue::lit()));
         }
         let view = ui.clip_rect();
         let over = (view.top() + 24.0 - pointer.y).max(0.0) - (pointer.y - view.bottom() + 24.0).max(0.0);
@@ -787,7 +789,7 @@ impl Sequencer {
         let (head, lane) = (row.with_max_x(row.left() + NAMES - 2.0), row.with_min_x(row.left() + NAMES));
         let view = project.viewing();
         let free = !controller.recording();
-        ui.painter().rect_filled(head, 4.0, look::PANEL);
+        ui.painter().rect_filled(head, 4.0, hue::panel());
         let mut inside = ui.new_child(UiBuilder::new().max_rect(head.shrink2(vec2(4.0, 1.0))).layout(Layout::left_to_right(Align::Center)).id_salt("blocks head"));
         inside.spacing_mut().item_spacing.x = 4.0;
         inside.spacing_mut().button_padding = vec2(6.0, 1.0);
@@ -806,16 +808,16 @@ impl Sequencer {
         }
 
         let painter = ui.painter().with_clip_rect(lane.intersect(ui.clip_rect()));
-        painter.rect_filled(lane, 0.0, Color32::from_gray(23));
+        painter.rect_filled(lane, 0.0, hue::gray(23));
         if let Some(b) = view {
             let rect = Rect::from_x_y_ranges(x_of(0.0)..=x_of(b.len), lane.y_range()).shrink2(vec2(0.0, 1.0));
             painter.rect_filled(rect, 2.0, shade(paint(b.paint()), 0.9));
-            painter.text(pos2(rect.left().max(lane.left()) + 6.0, rect.center().y), Align2::LEFT_CENTER, b.title(), FontId::proportional(11.0), PIT);
+            painter.text(pos2(rect.left().max(lane.left()) + 6.0, rect.center().y), Align2::LEFT_CENTER, b.title(), FontId::proportional(11.0), hue::pit());
             let handle = Rect::from_center_size(rect.right_center(), vec2(10.0, rect.height()));
             if lane.contains(handle.center()) {
                 let h = ui.interact(handle, Id::unique("block end"), Sense::drag()).on_hover_text("Where it ends, and starts again").on_hover_cursor(CursorIcon::ResizeHorizontal);
                 h.widget_info(|| WidgetInfo::labeled(Role::Button, true, "block end"));
-                painter.rect_filled(handle, 2.0, if h.hovered() || h.dragged() { LIT } else { INK });
+                painter.rect_filled(handle, 2.0, if h.hovered() || h.dragged() { hue::lit() } else { hue::ink() });
                 if h.dragged() && let Some(p) = h.interact_pointer_pos() {
                     let len = self.snapped(step_at(p.x), project).max(1.0);
                     actions.push(Action::Drag("Length of a block".into(), vec![Op::Block { block: b.block, name: None, color: None, len: Some(len) }]));
@@ -832,7 +834,7 @@ impl Sequencer {
         let chosen = project.block(self.block).or(project.blocks.first());
         if project.placed.is_empty() {
             let hint = if chosen.is_some() { "A double click puts a block here" } else { "Parts that are written once and placed many times" };
-            painter.text(lane.left_center() + vec2(6.0, 0.0), Align2::LEFT_CENTER, hint, FontId::proportional(10.0), shade(DIM, 0.8));
+            painter.text(lane.left_center() + vec2(6.0, 0.0), Align2::LEFT_CENTER, hint, FontId::proportional(10.0), shade(hue::dim(), 0.8));
         }
         if back.double_clicked() && let (Some(b), Some(p)) = (chosen, back.interact_pointer_pos()) {
             let start = project.bars().around(step_at(p.x) as f64).0 as f32;
@@ -850,7 +852,7 @@ impl Sequencer {
             let r = ui.interact(rect.intersect(lane), Id::unique(("place", p.place)), Sense::click_and_drag());
             r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("place {}", p.place)));
             let this = self.place == Some(p.place);
-            let color = if project.blocks_off { Color32::from_gray(62) } else { paint(b.paint()) };
+            let color = if project.blocks_off { hue::gray(62) } else { paint(b.paint()) };
             painter.rect_filled(rect, 3.0, shade(color, if this { 1.25 } else { 0.95 }));
             let mut turn = p.start - p.offset % b.len + b.len;
             while turn < p.end() - 0.01 {
@@ -859,8 +861,8 @@ impl Sequencer {
                 }
                 turn += b.len;
             }
-            painter.with_clip_rect(rect.shrink(2.0).intersect(lane)).text(pos2(rect.left().max(lane.left()) + 6.0, rect.center().y), Align2::LEFT_CENTER, b.title(), FontId::proportional(11.0), PIT);
-            painter.rect_stroke(rect, 3.0, Stroke::new(if this { 1.5 } else { 1.0 }, if this { INK } else { shade(color, 0.5) }), StrokeKind::Inside);
+            painter.with_clip_rect(rect.shrink(2.0).intersect(lane)).text(pos2(rect.left().max(lane.left()) + 6.0, rect.center().y), Align2::LEFT_CENTER, b.title(), FontId::proportional(11.0), hue::pit());
+            painter.rect_stroke(rect, 3.0, Stroke::new(if this { 1.5 } else { 1.0 }, if this { hue::ink() } else { shade(color, 0.5) }), StrokeKind::Inside);
 
             let edge = 7f32.min(rect.width() / 4.0);
             let part_at = |x: f32| if x > rect.right() - edge { Part::End } else if x < rect.left() + edge { Part::Start } else { Part::Whole };
@@ -983,15 +985,15 @@ impl Sequencer {
         let Curve { key, title, below, p, points, put } = curve;
         let id = Id::unique(("knob lane", &key));
         let what = format!("Automation of {key}");
-        ui.painter().rect_filled(head, 4.0, look::PANEL);
-        ui.painter().rect_filled(head.with_max_x(head.left() + 5.0), 2.0, shade(MOVED, 0.7));
+        ui.painter().rect_filled(head, 4.0, hue::panel());
+        ui.painter().rect_filled(head.with_max_x(head.left() + 5.0), 2.0, shade(moved_ink(), 0.7));
         let write = ui.painter().with_clip_rect(head.with_max_x(head.right() - 24.0));
-        write.text(head.min + vec2(12.0, 4.0), Align2::LEFT_TOP, title, FontId::proportional(11.0), INK);
-        write.text(head.left_bottom() + vec2(12.0, -4.0), Align2::LEFT_BOTTOM, below, FontId::proportional(10.0), DIM);
+        write.text(head.min + vec2(12.0, 4.0), Align2::LEFT_TOP, title, FontId::proportional(11.0), hue::ink());
+        write.text(head.left_bottom() + vec2(12.0, -4.0), Align2::LEFT_BOTTOM, below, FontId::proportional(10.0), hue::dim());
         let cross = Rect::from_center_size(head.right_center() - vec2(13.0, 0.0), Vec2::splat(17.0));
         let r = ui.interact(cross, id.with("clear"), Sense::click());
         r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("clear automation {key}")));
-        look::icon(ui.painter(), cross.shrink(2.0), look::Icon::Close, if r.hovered() { LIT } else { DIM });
+        look::icon(ui.painter(), cross.shrink(2.0), look::Icon::Close, if r.hovered() { hue::lit() } else { hue::dim() });
         if r.on_hover_text("Take the automation away").clicked() {
             actions.push(Action::Edit(format!("Clear the {what}"), put(&[])));
         }
@@ -1059,14 +1061,14 @@ impl Sequencer {
             line.push(at);
         }
         line.push(pos2(seen.right().max(line[line.len() - 1].x), line[line.len() - 1].y));
-        painter.add(Shape::line(line, Stroke::new(1.5, MOVED)));
+        painter.add(Shape::line(line, Stroke::new(1.5, moved_ink())));
         let hot = r.hover_pos().and_then(near);
         for (i, q) in points.iter().enumerate() {
             let at = pos2(x_of(q.step), y_of(q.value));
-            painter.circle(at, if hot == Some(i) { 5.0 } else { 3.5 }, if hot == Some(i) { LIT } else { MOVED }, Stroke::new(1.0, PIT));
+            painter.circle(at, if hot == Some(i) { 5.0 } else { 3.5 }, if hot == Some(i) { hue::lit() } else { moved_ink() }, Stroke::new(1.0, hue::pit()));
         }
         if let Some(at) = r.hover_pos().filter(|_| r.dragged() || hot.is_some()) {
-            painter.text(at + vec2(10.0, 0.0), Align2::LEFT_CENTER, p.show(value_at(at.y)), FontId::proportional(10.0), LIT);
+            painter.text(at + vec2(10.0, 0.0), Align2::LEFT_CENTER, p.show(value_at(at.y)), FontId::proportional(10.0), hue::lit());
         }
     }
 
@@ -1109,15 +1111,15 @@ impl Sequencer {
                 continue;
             }
             let block = project.placed.iter().find(|p| p.place == *place).and_then(|p| project.block(p.block));
-            let color = block.map_or(DIM, |b| paint(b.paint()));
+            let color = block.map_or(hue::dim(), |b| paint(b.paint()));
             ui.painter().rect_filled(rect, 3.0, color.gamma_multiply(if c.mute { 0.08 } else { 0.32 }));
             ui.painter().rect_stroke(rect, 3.0, Stroke::new(1.0, color.gamma_multiply(0.6)), StrokeKind::Inside);
             if c.mute {
-                text(ui, rect.left_top() + vec2(5.0, 7.0), Align2::LEFT_CENTER, "muted", 10.0, DIM);
+                text(ui, rect.left_top() + vec2(5.0, 7.0), Align2::LEFT_CENTER, "muted", 10.0, hue::dim());
             } else if let Content::Notes(notes) = &c.content {
-                draw_notes(ui, rect, Color32::WHITE, c, notes);
+                draw_notes(ui, rect, hue::bright(), c, notes);
             } else if let Content::Audio(s) = &c.content && let Some(take) = takes.get(&s.take) {
-                draw_take(ui, rect, lane, Color32::WHITE, c, s, take, &time);
+                draw_take(ui, rect, lane, hue::bright(), c, s, take, &time);
             }
             if self.tool == Tool::Mute {
                 let r = ui.interact(rect.intersect(lane), Id::unique(("ghost", id, c.clip)), Sense::click());
@@ -1179,22 +1181,24 @@ impl Sequencer {
             }
             let chosen = self.has(id, clip.clip);
             let color = clip.color.map_or(color_of(module), paint);
-            let color = if clip.mute { Color32::from_gray(58) } else { color };
+            let color = if clip.mute { hue::gray(58) } else { color };
+            // of light: a tint behind, and what is played shines
+            let (color, ink) = if hue::light() { (look::mix(hue::deep(), color, if chosen { 0.42 } else { 0.24 }), color) } else { (color, Color32::PLACEHOLDER) };
             let color = shade(color, if chosen { 1.25 } else { 0.95 });
-            let ink = look::ink_on(color);
+            let ink = if hue::light() { ink } else { look::ink_on(color) };
             ui.painter().rect_filled(rect, 4.0, color);
             match &clip.content {
                 Content::Notes(notes) => draw_notes(ui, rect, ink, clip, notes),
                 Content::Audio(s) => match takes.get(&s.take) {
                     Some(take) => draw_take(ui, rect, lane, ink, clip, s, take, &time),
-                    None => text(ui, rect.left_center() + vec2(5.0, 0.0), Align2::LEFT_CENTER, "its sound is missing", 10.0, INK),
+                    None => text(ui, rect.left_center() + vec2(5.0, 0.0), Align2::LEFT_CENTER, "its sound is missing", 10.0, hue::ink()),
                 },
             }
-            ui.painter().rect_stroke(rect, 3.0, Stroke::new(if chosen { 1.5 } else { 1.0 }, if chosen { INK } else { shade(color, 0.5) }), StrokeKind::Inside);
+            ui.painter().rect_stroke(rect, 3.0, Stroke::new(if chosen { 1.5 } else { 1.0 }, if chosen { hue::ink() } else { shade(color, 0.5) }), StrokeKind::Inside);
 
             if let Some(name) = clip.name.as_deref().or(clip.mute.then_some("muted")) {
                 let painter = ui.painter().with_clip_rect(rect.shrink(2.0).intersect(ui.clip_rect()));
-                painter.text(rect.min + vec2(5.0, 2.0), Align2::LEFT_TOP, name, look::strong(10.5), if clip.mute { DIM } else { ink });
+                painter.text(rect.min + vec2(5.0, 2.0), Align2::LEFT_TOP, name, look::strong(10.5), if clip.mute { hue::dim() } else { ink });
             }
 
             // which of the times that it was recorded; a click goes to the next
@@ -1203,8 +1207,8 @@ impl Sequencer {
                 let chip = Rect::from_min_size(rect.right_top() + vec2(-31.0, 2.0), vec2(24.0, 12.0));
                 let r = ui.interact(chip, Id::unique(("version", id, clip.clip)), Sense::click()).on_hover_text("Which of the times that it was recorded. Click: the next one");
                 r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{id} clip {} version", clip.clip)));
-                ui.painter().rect_filled(chip, 3.0, if r.hovered() { LIT } else { PIT });
-                text(ui, chip.center(), Align2::CENTER_CENTER, format!("{}/{}", n + 1, s.versions.len()), 9.0, if r.hovered() { PIT } else { INK });
+                ui.painter().rect_filled(chip, 3.0, if r.hovered() { hue::lit() } else { hue::pit() });
+                text(ui, chip.center(), Align2::CENTER_CENTER, format!("{}/{}", n + 1, s.versions.len()), 9.0, if r.hovered() { hue::pit() } else { hue::ink() });
                 if r.clicked() && let Some(new) = s.with_version((n + 1) % s.versions.len()) {
                     actions.push(Action::Edit(format!("Another version of a clip of {id}"), vec![moved(id, clip.clip, None, None, Some(new))]));
                 }
@@ -1235,7 +1239,7 @@ impl Sequencer {
                     actions.push(Action::Edit(format!("{what} a clip of {id}"), ops));
                 }
                 if self.tool == Tool::Cut && let Some(p) = r.hover_pos() {
-                    ui.painter().vline(x_of(self.snapped(step_at(p.x), project)), rect.y_range(), Stroke::new(1.0, INK));
+                    ui.painter().vline(x_of(self.snapped(step_at(p.x), project)), rect.y_range(), Stroke::new(1.0, hue::ink()));
                 }
                 continue;
             }
@@ -1381,8 +1385,8 @@ impl Sequencer {
             controller.recording_shape(&module.id, |start, peaks| {
                 let steps = project.steps_of(start, (peaks.len() * PEAK) as f32 / controller.sr);
                 let rect = Rect::from_x_y_ranges(x_of(start)..=x_of(start + steps), lane.y_range()).shrink2(vec2(0.0, 1.0));
-                ui.painter().rect_filled(rect, 2.0, Color32::from_rgb(130, 40, 36));
-                wave_shape(ui, rect, lane, Color32::WHITE, |a, b| {
+                ui.painter().rect_filled(rect, 2.0, hue::rgb(130, 40, 36));
+                wave_shape(ui, rect, lane, hue::bright(), |a, b| {
                     let at = |k: f32| (k * peaks.len() as f32) as usize;
                     peaks.get(at(a)..at(b).max(at(a) + 1).min(peaks.len())).map_or(0.0, |p| p.iter().fold(0f32, |m, x| m.max(*x)))
                 });
@@ -1392,7 +1396,7 @@ impl Sequencer {
 }
 
 fn name(ui: &mut Ui, rect: Rect, project: &Project, module: &Module, chosen: bool, controller: &Controller, actions: &mut Vec<Action>) {
-    ui.painter().rect_filled(rect, 4.0, if chosen { look::HOT } else { Color32::from_rgb(35, 36, 40) });
+    ui.painter().rect_filled(rect, 4.0, if chosen { hue::hot() } else { hue::rgb(35, 36, 40) });
     ui.painter().rect_filled(rect.with_max_x(rect.left() + 4.0), CornerRadius { nw: 4, sw: 4, ne: 0, se: 0 }, color_of(module));
     // while it waits to record, what matters is what comes in
     let armed = module.spec().param("rec").is_some_and(|p| module.get(p) > 0.5);
@@ -1406,7 +1410,7 @@ fn name(ui: &mut Ui, rect: Rect, project: &Project, module: &Module, chosen: boo
     let line = if two { rect.with_max_y(rect.top() + 30.0) } else { rect.with_max_y(rect.bottom() - if rect.height() > 32.0 { 6.0 } else { 3.0 }) };
     let count = [project.channel_of(&module.id).is_some(), module.spec().param("rec").is_some()].into_iter().filter(|c| *c).count() as f32 * 2.0;
     let words = rect.with_max_x(rect.right() - if two { 6.0 } else { 8.0 + 22.0 * count });
-    ui.painter().with_clip_rect(words.intersect(ui.clip_rect())).text(pos2(rect.left() + 12.0, line.center().y), Align2::LEFT_CENTER, module.title(), if chosen { look::strong(12.5) } else { FontId::proportional(12.5) }, if chosen { Color32::WHITE } else { INK });
+    ui.painter().with_clip_rect(words.intersect(ui.clip_rect())).text(pos2(rect.left() + 12.0, line.center().y), Align2::LEFT_CENTER, module.title(), if chosen { look::strong(12.5) } else { FontId::proportional(12.5) }, if chosen { hue::bright() } else { hue::ink() });
     meter(ui, Rect::from_min_max(pos2(rect.left() + 12.0, rect.bottom() - 5.0), pos2(rect.right() - 6.0, rect.bottom() - 2.0)), level);
     let mut x = rect.right() - 4.0;
     let mut switch = |ui: &mut Ui, of: &Module, key: &str, letter: &str, color: Color32| {
@@ -1417,18 +1421,18 @@ fn name(ui: &mut Ui, rect: Rect, project: &Project, module: &Module, chosen: boo
         x -= 22.0;
         let r = ui.interact(spot, Id::unique(("track", &of.id, key)), Sense::click());
         r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("track {} {key}", module.id)));
-        ui.painter().rect_filled(spot, 4.0, if on { color } else if r.hovered() { Color32::from_gray(72) } else { PIT });
-        text(ui, spot.center(), Align2::CENTER_CENTER, letter, 10.5, if on { PIT } else { DIM });
+        ui.painter().rect_filled(spot, 4.0, if on { color } else if r.hovered() { hue::gray(72) } else { hue::pit() });
+        text(ui, spot.center(), Align2::CENTER_CENTER, letter, 10.5, if on { hue::pit() } else { hue::dim() });
         if r.on_hover_text(p.label).clicked() {
             actions.push(Action::Edit(format!("{} of {}", p.label, module.id), vec![Op::set(&of.id, key, if on { 0.0 } else { 1.0 })]));
         }
     };
     if let Some(channel) = project.channel_of(&module.id) {
-        switch(ui, channel, "solo", "S", Color32::from_rgb(96, 200, 110));
-        switch(ui, channel, "mute", "M", Color32::from_rgb(226, 74, 58));
+        switch(ui, channel, "solo", "S", hue::rgb(96, 200, 110));
+        switch(ui, channel, "mute", "M", hue::rgb(226, 74, 58));
     }
-    switch(ui, module, "monitor", "in", LIT);
-    switch(ui, module, "rec", "R", Color32::from_rgb(240, 60, 50));
+    switch(ui, module, "monitor", "in", hue::lit());
+    switch(ui, module, "rec", "R", hue::rgb(240, 60, 50));
 }
 
 /// A track of a block sounds in a place, or it does not.
@@ -1523,10 +1527,10 @@ impl Sequencer {
             r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{id} clip {} {name}", clip.clip)));
             let hot = r.hovered() || r.dragged();
             if value > 0.0 {
-                ui.painter().line_segment([pos2(edge, rect.bottom()), pos2(x, rect.top())], Stroke::new(1.0, INK));
+                ui.painter().line_segment([pos2(edge, rect.bottom()), pos2(x, rect.top())], Stroke::new(1.0, hue::ink()));
             }
             if hot || value > 0.0 {
-                ui.painter().rect_filled(spot.shrink(2.0), 2.0, if hot { LIT } else { INK });
+                ui.painter().rect_filled(spot.shrink(2.0), 2.0, if hot { hue::lit() } else { hue::ink() });
             }
             if r.dragged() {
                 let by = r.drag_delta().x * side * per;
@@ -1536,7 +1540,7 @@ impl Sequencer {
             }
             if hot {
                 ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
-                text(ui, spot.center() + vec2(side * 10.0, 0.0), if side > 0.0 { Align2::LEFT_CENTER } else { Align2::RIGHT_CENTER }, format!("{value:.2} s"), 10.0, LIT);
+                text(ui, spot.center() + vec2(side * 10.0, 0.0), if side > 0.0 { Align2::LEFT_CENTER } else { Align2::RIGHT_CENTER }, format!("{value:.2} s"), 10.0, hue::lit());
             }
         }
     }
@@ -1552,7 +1556,7 @@ impl Sequencer {
             let bars = project.bars();
             let (at, here) = (self.snapped(raw, project), bars.nearest(raw as f64) as f32);
             let bar = bars.place(here as f64).0;
-            ui.label(RichText::new(format!("Bar {bar}")).color(DIM));
+            ui.label(RichText::new(format!("Bar {bar}")).color(hue::dim()));
             let marker = project.markers.iter().position(|m| (m.step - raw).abs() < bars.meter(raw as f64).bar() as f32 * 0.5);
             ui.menu_button(if marker.is_some() { "Name of this part" } else { "Name this part" }, |ui| {
                 let old = marker.map_or("", |i| project.markers[i].name.as_str());
@@ -1672,7 +1676,7 @@ fn track_menu(ui: &mut Ui, project: &Project, module: &Module, actions: &mut Vec
     });
     if module.spec().track == Track::Notes {
         ui.separator();
-        ui.label(RichText::new("Groove").color(DIM));
+        ui.label(RichText::new("Groove").color(hue::dim()));
         let mut g = module.groove;
         let mut own = g.swing.is_some();
         ui.horizontal(|ui| {

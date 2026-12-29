@@ -2,6 +2,7 @@
 //! moment, by their ends they last more, and all of them can go to a scale or
 //! to the grid at once.
 
+use crate::hue;
 use crate::keys::{self, Do};
 use crate::rack::Action;
 use crate::widgets::*;
@@ -110,7 +111,7 @@ impl Tuner {
         let Some(take) = takes.get(source) else {
             let area = ui.available_rect_before_wrap();
             ui.allocate_rect(area, Sense::hover());
-            text(ui, area.center(), Align2::CENTER_CENTER, "Its sound is not in the song", 13.0, DIM);
+            text(ui, area.center(), Align2::CENTER_CENTER, "Its sound is not in the song", 13.0, hue::dim());
             return;
         };
         let Some(melody) = self.melody(ui.ctx(), take) else {
@@ -119,7 +120,7 @@ impl Tuner {
             ui.allocate_rect(area, Sense::hover());
             ui.scope_builder(UiBuilder::new().max_rect(area).layout(Layout::left_to_right(Align::Min)), |ui| {
                 ui.spinner();
-                ui.label(RichText::new("Listening to its notes…").color(DIM));
+                ui.label(RichText::new("Listening to its notes…").color(hue::dim()));
             });
             return;
         };
@@ -157,16 +158,16 @@ impl Tuner {
             let x = |second: f32| field.left() + time.step(second) * wide;
             let second = |x: f32| time.second((x - field.left()) / wide);
             let painter = ui.painter().clone();
-            painter.rect_filled(field, 0.0, Color32::from_gray(30));
+            painter.rect_filled(field, 0.0, hue::gray(30));
             if !hits {
                 let inside = |key: i32| MASKS.get(self.scale).is_none_or(|m| m >> (key - self.root as i32).rem_euclid(12) & 1 == 1);
                 for key in low as i32..=high as i32 {
                     let row = Rect::from_x_y_ranges(field.x_range(), y(key as f32 + 0.5)..=y(key as f32 - 0.5)).intersect(field);
                     let name = NAMES[key.rem_euclid(12) as usize];
-                    painter.rect_filled(row, 0.0, Color32::from_gray(if !inside(key) { 24 } else if name.len() > 1 { 31 } else { 37 }));
+                    painter.rect_filled(row, 0.0, hue::gray(if !inside(key) { 24 } else if name.len() > 1 { 31 } else { 37 }));
                     let key_rect = row.with_min_x(names.left()).with_max_x(names.right() - 2.0).shrink2(vec2(0.0, 0.5));
-                    painter.rect_filled(key_rect, 1.0, Color32::from_gray(if name.len() > 1 { 40 } else { 205 }));
-                    text(ui, key_rect.right_center() - vec2(3.0, 0.0), Align2::RIGHT_CENTER, format!("{name}{}", key.div_euclid(12) - 1), 8.0, if name.len() > 1 { DIM } else { PIT });
+                    painter.rect_filled(key_rect, 1.0, hue::gray(if name.len() > 1 { 40 } else { 205 }));
+                    text(ui, key_rect.right_center() - vec2(3.0, 0.0), Align2::RIGHT_CENTER, format!("{name}{}", key.div_euclid(12) - 1), 8.0, if name.len() > 1 { hue::dim() } else { hue::pit() });
                 }
             }
             let meter = project.bars().meter(clip.start as f64);
@@ -174,7 +175,7 @@ impl Tuner {
             for s in 0..=clip.inside().ceil() as u32 {
                 let color = if s as f32 % bar == 0.0 { 100 } else if s as f32 % beat == 0.0 { 66 } else { 42 };
                 if wide > 5.0 || (s as f32 % beat) == 0.0 {
-                    painter.vline(field.left() + s as f32 * wide, field.y_range(), Stroke::new(1.0, Color32::from_gray(color)));
+                    painter.vline(field.left() + s as f32 * wide, field.y_range(), Stroke::new(1.0, hue::gray(color)));
                 }
             }
 
@@ -210,11 +211,11 @@ impl Tuner {
                 if let Some(over) = over {
                     ui.ctx().set_cursor_icon(if over == Part::Body { CursorIcon::Grab } else { CursorIcon::ResizeHorizontal });
                 }
-                let base = clip.color.map_or(crate::sequencer::color_of(module), crate::sequencer::paint).lerp_to_gamma(Color32::WHITE, 0.15);
-                let color = if picked { LIT } else if p.changed() { base.lerp_to_gamma(Color32::WHITE, 0.25) } else { base };
+                let base = clip.color.map_or(crate::sequencer::color_of(module), crate::sequencer::paint).lerp_to_gamma(hue::bright(), 0.15);
+                let color = if picked { hue::lit() } else if p.changed() { base.lerp_to_gamma(hue::bright(), 0.25) } else { base };
                 if p.changed() && !hits && let Some(was) = melody.was(&p) {
                     let old = Rect::from_x_y_ranges(x(p.from)..=x(p.to), y(was) - 3.0..=y(was) + 3.0).intersect(field);
-                    painter.rect_stroke(old, 2.0, Stroke::new(1.0, Color32::from_white_alpha(45)), StrokeKind::Inside);
+                    painter.rect_stroke(old, 2.0, Stroke::new(1.0, hue::veil(45)), StrokeKind::Inside);
                 }
                 painter.rect(rect.intersect(field), 3.0, color.gamma_multiply(if body.hovered() || picked { 0.55 } else { 0.38 }), Stroke::new(1.0, color), StrokeKind::Inside);
                 let was = |x: f32| p.from + (second(x) - p.start) * (p.to - p.from) / (p.end - p.start).max(1e-4);
@@ -226,7 +227,7 @@ impl Tuner {
                         let k = |t: f32| (t.max(0.0) * take.sr / PEAK as f32) as usize;
                         let top = take.peaks.get(k(t)..(k(was(at + 2.0)).max(k(t)) + 1).min(take.peaks.len())).map_or(0.0, |p| p.iter().fold(0f32, |m, x| m.max(*x)));
                         let tall = top.min(1.0).powf(0.7) * rect.height() * 0.46;
-                        painter.vline(at, rect.center().y - tall..=rect.center().y + tall, Stroke::new(1.5, Color32::from_white_alpha(170)));
+                        painter.vline(at, rect.center().y - tall..=rect.center().y + tall, Stroke::new(1.5, hue::veil(170)));
                     } else if several {
                         // what it has of the sound is not known apart: only how it goes
                         let k = (t as f64 / HOP).round() as usize;
@@ -242,7 +243,7 @@ impl Tuner {
                     }
                     at += 2.0;
                 }
-                painter.with_clip_rect(field.intersect(ui.clip_rect())).add(eframe::egui::Shape::line(line, Stroke::new(1.5, INK)));
+                painter.with_clip_rect(field.intersect(ui.clip_rect())).add(eframe::egui::Shape::line(line, Stroke::new(1.5, hue::ink())));
 
                 if body.clicked() {
                     if modifiers.command {
@@ -324,7 +325,7 @@ impl Tuner {
                         for c in &self.chosen {
                             new[*c].pitch = (held.old[*c].pitch + up).clamp(-24.0, 24.0);
                         }
-                        painter.text(now + vec2(14.0, -8.0), Align2::LEFT_BOTTOM, format!("{}  {:+.2}", note_name(is + up), new[held.i].pitch), FontId::proportional(11.0), INK);
+                        painter.text(now + vec2(14.0, -8.0), Align2::LEFT_BOTTOM, format!("{}  {:+.2}", note_name(is + up), new[held.i].pitch), FontId::proportional(11.0), hue::ink());
                     }
                     Some(false) => {
                         let grid = GRIDS[self.grid].1;
@@ -366,7 +367,7 @@ impl Tuner {
             if let Some(corner) = self.corner {
                 let to = ui.input(|i| i.pointer.latest_pos()).unwrap_or(corner);
                 let frame = Rect::from_two_pos(corner, to);
-                painter.rect(frame, 0.0, Color32::from_white_alpha(12), Stroke::new(1.0, INK), StrokeKind::Inside);
+                painter.rect(frame, 0.0, hue::veil(12), Stroke::new(1.0, hue::ink()), StrokeKind::Inside);
                 self.chosen = here.iter().copied().filter(|i| {
                     let p = self.now[*i];
                     let tall = if hits { field.y_range() } else { melody.sounds(&p).map_or(Rangef::NOTHING, |k| Rangef::new(y(k) - 6.0, y(k) + 6.0)) };
@@ -377,10 +378,10 @@ impl Tuner {
                 }
             }
             if here.is_empty() {
-                text(ui, field.center(), Align2::CENTER_CENTER, if hits { "No hits are heard here" } else { "No notes are heard here: if it is a rhythm, choose Hits" }, 13.0, DIM);
+                text(ui, field.center(), Align2::CENTER_CENTER, if hits { "No hits are heard here" } else { "No notes are heard here: if it is a rhythm, choose Hits" }, 13.0, hue::dim());
             }
             if let Some(step) = step {
-                painter.vline(field.left() + step * wide, field.y_range(), Stroke::new(1.5, INK));
+                painter.vline(field.left() + step * wide, field.y_range(), Stroke::new(1.5, hue::ink()));
             }
         });
 

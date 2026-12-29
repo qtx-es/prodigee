@@ -1,7 +1,7 @@
 //! The notes of a clip: rows of pads for drums, piano roll for the rest.
 
+use crate::hue;
 use crate::keys::{self, Do};
-use crate::look;
 use crate::rack::Action;
 use crate::widgets::*;
 use eframe::egui::*;
@@ -115,7 +115,7 @@ impl Grids {
         let chosen = places(notes, &self.chosen);
         let grid = self.step().max(0.25);
         let mut touch = None;
-        ui.label(RichText::new(if chosen.is_empty() { "All the notes".into() } else { format!("{} notes", chosen.len()) }).color(DIM).size(11.0));
+        ui.label(RichText::new(if chosen.is_empty() { "All the notes".into() } else { format!("{} notes", chosen.len()) }).color(hue::dim()).size(11.0));
         ui.menu_button("Quantize", |ui| {
             for (name, strength, ends) in [("To the grid", 1.0, false), ("75 %", 0.75, false), ("Half of the way", 0.5, false), ("25 %", 0.25, false), ("Starts and ends", 1.0, true)] {
                 if ui.button(name).clicked() {
@@ -264,11 +264,11 @@ impl Grids {
             let rect = Rect::from_min_size(pos2(bar.left() + x, bar.top() + 1.0), vec2(w, 21.0));
             let r = ui.interact(rect, Id::unique(("grid", id, name)), Sense::click());
             r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{id} {name}")));
-            ui.painter().rect_filled(rect, 5.0, if on { look::GLOW } else if r.hovered() { look::HOT } else { look::RAISED });
-            text(ui, rect.center(), Align2::CENTER_CENTER, label, 11.0, if on { LIT } else { INK });
+            ui.painter().rect_filled(rect, 5.0, if on { hue::glow() } else if r.hovered() { hue::hot() } else { hue::raised() });
+            text(ui, rect.center(), Align2::CENTER_CENTER, label, 11.0, if on { hue::lit() } else { hue::ink() });
             r.clicked()
         };
-        text(ui, bar.left_center() + vec2(2.0, -3.0), Align2::LEFT_CENTER, "Steps", 10.5, look::FAINT);
+        text(ui, bar.left_center() + vec2(2.0, -3.0), Align2::LEFT_CENTER, "Steps", 10.5, hue::faint());
         for (i, n) in LENGTHS.into_iter().enumerate() {
             if button(ui, 38.0 + i as f32 * 30.0, 28.0, &format!("length {n}"), &n.to_string(), n == steps) && n != steps {
                 let mut op = change(id, clip.clip);
@@ -290,7 +290,7 @@ impl Grids {
             if button(ui, 284.0, 24.0, "octave up", "+", false) {
                 *base = (*base + 12).min(96);
             }
-            text(ui, bar.left_center() + vec2(316.0, -3.0), Align2::LEFT_CENTER, "Octave", 10.5, look::FAINT);
+            text(ui, bar.left_center() + vec2(316.0, -3.0), Align2::LEFT_CENTER, "Octave", 10.5, hue::faint());
         }
         let base = *base;
         let more = if drums { 256.0 } else { 366.0 };
@@ -308,8 +308,8 @@ impl Grids {
         let tools = Rect::from_min_size(pos2(bar.left() + more + 380.0, bar.top() + 1.0), vec2(64.0, 21.0));
         let r = ui.interact(tools, Id::unique(("grid", id, "change")), Sense::click());
         r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{id} change")));
-        ui.painter().rect_filled(tools, 5.0, if r.hovered() { look::HOT } else { look::RAISED });
-        text(ui, tools.center(), Align2::CENTER_CENTER, "Change…", 11.0, INK);
+        ui.painter().rect_filled(tools, 5.0, if r.hovered() { hue::hot() } else { hue::raised() });
+        text(ui, tools.center(), Align2::CENTER_CENTER, "Change…", 11.0, hue::ink());
         Popup::menu(&r).show(|ui| self.tools(ui, project, id, clip, notes, actions));
 
         // the rows, from the lowest
@@ -331,14 +331,14 @@ impl Grids {
             if r.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_pressed()) {
                 actions.push(Action::Preview(id.clone(), *pitch));
             }
-            let color = if *black { Color32::from_gray(40) } else { Color32::from_gray(200) };
-            ui.painter().rect_filled(key, 2.0, if r.hovered() { LIT } else if drums { PIT } else { color });
+            let color = if *black { hue::gray(40) } else { hue::gray(200) };
+            ui.painter().rect_filled(key, 2.0, if r.hovered() { hue::lit() } else if drums { hue::pit() } else { color });
             if drums {
-                text(ui, key.left_center() + vec2(5.0, 0.0), Align2::LEFT_CENTER, name, 10.0, if r.hovered() { PIT } else { INK });
+                text(ui, key.left_center() + vec2(5.0, 0.0), Align2::LEFT_CENTER, name, 10.0, if r.hovered() { hue::pit() } else { hue::ink() });
             } else if pitch % 12 == 0 {
-                text(ui, key.right_center() - vec2(3.0, 0.0), Align2::RIGHT_CENTER, name, 8.0, PIT);
+                text(ui, key.right_center() - vec2(3.0, 0.0), Align2::RIGHT_CENTER, name, 8.0, hue::pit());
             }
-            ui.painter().rect_filled(line(field, i), 0.0, if *black || (drums && i % 2 == 1) { Color32::from_rgb(24, 25, 28) } else { Color32::from_rgb(32, 33, 37) });
+            ui.painter().rect_filled(line(field, i), 0.0, if *black || (drums && i % 2 == 1) { hue::rgb(24, 25, 28) } else { hue::rgb(32, 33, 37) });
         }
         let meter = project.bars().meter(clip.start as f64);
         let (beat, bar_long) = (meter.beat() as f32, meter.bar() as f32);
@@ -346,7 +346,7 @@ impl Grids {
             let x = field.left() + s as f32 * wide;
             let color = if s as f32 % bar_long == 0.0 { 100 } else if s as f32 % beat == 0.0 { 66 } else { 42 };
             if wide > 4.0 || s % 4 == 0 {
-                ui.painter().vline(x, field.y_range(), Stroke::new(1.0, Color32::from_gray(color)));
+                ui.painter().vline(x, field.y_range(), Stroke::new(1.0, hue::gray(color)));
             }
         }
 
@@ -361,14 +361,14 @@ impl Grids {
             match row(n.pitch) {
                 Some(i) => {
                     let rect = place(n, i);
-                    ui.painter().rect_filled(rect, 3.0, shade(LIT, 0.35 + 0.65 * n.vel));
+                    ui.painter().rect_filled(rect, 3.0, shade(hue::lit(), 0.35 + 0.65 * n.vel));
                     if sings(module) && !n.word.is_empty() {
                         // the rows can be too thin to write inside
-                        let (at, align, ink) = if high >= 13.0 { (rect.left_center() + vec2(3.0, 0.0), Align2::LEFT_CENTER, if n.vel > 0.35 { PIT } else { INK }) } else { (rect.left_top() + vec2(2.0, 0.0), Align2::LEFT_BOTTOM, INK) };
+                        let (at, align, ink) = if high >= 13.0 { (rect.left_center() + vec2(3.0, 0.0), Align2::LEFT_CENTER, if n.vel > 0.35 { hue::pit() } else { hue::ink() }) } else { (rect.left_top() + vec2(2.0, 0.0), Align2::LEFT_BOTTOM, hue::ink()) };
                         ui.painter().with_clip_rect(field).text(at, align, n.word.as_str(), FontId::proportional(11.0), ink);
                     }
                     if self.chosen.contains(n) {
-                        ui.painter().rect_stroke(rect, 2.0, Stroke::new(1.5, INK), StrokeKind::Inside);
+                        ui.painter().rect_stroke(rect, 2.0, Stroke::new(1.5, hue::ink()), StrokeKind::Inside);
                     }
                 }
                 None if n.pitch < base => below += 1,
@@ -377,12 +377,12 @@ impl Grids {
         }
         for (count, y, align, arrow) in [(above, field.top() + 2.0, Align2::RIGHT_TOP, "above"), (below, field.bottom() - 2.0, Align2::RIGHT_BOTTOM, "below")] {
             if count > 0 && !drums {
-                text(ui, pos2(field.right() - 4.0, y), align, format!("{count} {arrow}"), 10.0, LIT);
+                text(ui, pos2(field.right() - 4.0, y), align, format!("{count} {arrow}"), 10.0, hue::lit());
             }
         }
         if let Some(step) = step {
             let x = field.left() + step % steps as f32 * wide;
-            ui.painter().vline(x, field.y_range(), Stroke::new(1.5, INK));
+            ui.painter().vline(x, field.y_range(), Stroke::new(1.5, hue::ink()));
         }
 
         self.velocities(ui, below_all.with_min_x(field.left()), id, clip, notes, wide, actions);
@@ -426,7 +426,7 @@ impl Grids {
                     let x = |s: f32| field.left() + s * wide;
                     let y = |p: i32| row(p.clamp(0, 127) as u8).map_or(pos.y, |i| field.bottom() - (i as f32 + 0.5) * high);
                     let area = Rect::from_two_pos(pos2(x(held.step), y(held.pitch)), pos);
-                    ui.painter().rect(area, 0.0, Color32::from_white_alpha(12), Stroke::new(1.0, INK), StrokeKind::Inside);
+                    ui.painter().rect(area, 0.0, hue::veil(12), Stroke::new(1.0, hue::ink()), StrokeKind::Inside);
                     let inside = notes.iter().filter(|n| n.step < clip.inside() && row(n.pitch).is_some_and(|i| place(n, i).intersects(area)));
                     self.chosen = held.chosen.iter().chain(inside.filter(|n| !held.chosen.contains(n))).copied().collect();
                 } else {
@@ -506,7 +506,7 @@ impl Grids {
     fn lyrics(&mut self, ui: &mut Ui, area: Rect, project: &Project, id: &str, clip: &Clip, notes: &[Note], actions: &mut Vec<Action>) {
         // it stays in view when the clip is longer than the window
         let area = area.intersect(ui.clip_rect().with_min_y(area.top()).with_max_y(area.bottom()));
-        text(ui, area.left_center() + vec2(2.0, 0.0), Align2::LEFT_CENTER, "Words", 10.0, DIM);
+        text(ui, area.left_center() + vec2(2.0, 0.0), Align2::LEFT_CENTER, "Words", 10.0, hue::dim());
         let field = Rect::from_min_max(pos2(area.left() + 56.0, area.top() + 2.0), pos2(area.right() - 4.0, area.bottom() - 3.0));
         let now = said(notes);
         let mut writing = match self.words.take() {
@@ -519,7 +519,7 @@ impl Grids {
         if spare != 0 {
             let many = |n: i32, what: &str| if n == 1 { format!("1 {what}") } else { format!("{n} {what}s") };
             let says = if spare > 0 { format!("{} without a note", many(spare, "syllable")) } else { format!("{} without a word", many(-spare, "note")) };
-            ui.put(Rect::from_min_max(pos2(field.right() + 8.0, area.top()), area.max), Label::new(RichText::new(says).size(11.0).color(if spare > 0 { look::RED } else { DIM })));
+            ui.put(Rect::from_min_max(pos2(field.right() + 8.0, area.top()), area.max), Label::new(RichText::new(says).size(11.0).color(if spare > 0 { hue::red() } else { hue::dim() })));
         }
         let r = ui.put(field, TextEdit::singleline(&mut writing).id(Id::unique(("words", id, clip.clip))).hint_text("What it sings: a syllable for each note. - holds the last one, ~ joins two words").font(FontId::proportional(12.0)));
         r.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, format!("{id} words")));
@@ -534,8 +534,8 @@ impl Grids {
     #[allow(clippy::too_many_arguments)]
     fn velocities(&mut self, ui: &mut Ui, area: Rect, id: &str, clip: &Clip, notes: &[Note], wide: f32, actions: &mut Vec<Action>) {
         let area = area.shrink2(vec2(0.0, 3.0));
-        ui.painter().rect_filled(area, 0.0, Color32::from_gray(24));
-        text(ui, area.left_center() - vec2(6.0, 0.0), Align2::RIGHT_CENTER, "Velocity", 9.5, DIM);
+        ui.painter().rect_filled(area, 0.0, hue::gray(24));
+        text(ui, area.left_center() - vec2(6.0, 0.0), Align2::RIGHT_CENTER, "Velocity", 9.5, hue::dim());
         let x = |n: &Note| area.left() + n.step * wide;
         let r = ui.interact(area, Id::unique(("velocities", id)), Sense::click_and_drag());
         r.widget_info(|| WidgetInfo::labeled(Role::Canvas, true, format!("{id} velocities")));
@@ -565,7 +565,7 @@ impl Grids {
         for n in notes.iter().filter(|n| n.step < clip.inside()) {
             let top = area.bottom() - n.vel * area.height();
             let lit = self.chosen.contains(n);
-            let color = if lit { INK } else { shade(LIT, 0.35 + 0.65 * n.vel) };
+            let color = if lit { hue::ink() } else { shade(hue::lit(), 0.35 + 0.65 * n.vel) };
             ui.painter().vline(x(n) + 1.5, top..=area.bottom(), Stroke::new(2.0, color));
             ui.painter().circle_filled(pos2(x(n) + 1.5, top), 3.0, color);
         }

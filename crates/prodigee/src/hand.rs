@@ -1,6 +1,7 @@
 //! What moves the knobs besides the mouse: the song, and a MIDI controller. A
 //! right click on any of them has its menu.
 
+use crate::hue;
 use crate::rack::Action;
 use crate::widgets::*;
 use eframe::egui::*;
@@ -13,12 +14,18 @@ use std::collections::HashMap;
 use std::time::Instant;
 
 /// Of the knobs that the song moves.
-pub const MOVED: Color32 = Color32::from_rgb(96, 206, 128);
+pub fn moved_ink() -> Color32 {
+    hue::rgb(96, 206, 128)
+}
 /// Of those that obey a controller.
-const TIED: Color32 = Color32::from_rgb(104, 170, 236);
+fn tied() -> Color32 {
+    hue::rgb(104, 170, 236)
+}
 
 /// Of those that a module of knobs moves.
-const LINKED: Color32 = Color32::from_rgb(214, 180, 90);
+fn linked() -> Color32 {
+    hue::rgb(214, 180, 90)
+}
 
 /// What a control has to know besides its module.
 #[derive(Clone, Copy)]
@@ -52,14 +59,14 @@ pub fn menu(ui: &mut Ui, id: Id, cell: Rect, module: &Module, p: &Param, now: No
     let lane = module.lanes.get(p.key);
     let control = now.project.control(&module.id, p.key);
     if lane.is_some() {
-        ui.painter().rect_stroke(cell.shrink(1.0), 3.0, Stroke::new(1.0, MOVED), StrokeKind::Inside);
+        ui.painter().rect_stroke(cell.shrink(1.0), 3.0, Stroke::new(1.0, moved_ink()), StrokeKind::Inside);
     }
     let link = now.project.link(&module.id, p.key);
     if link.is_some() {
-        ui.painter().rect_stroke(cell.shrink(1.0), 3.0, Stroke::new(1.0, LINKED), StrokeKind::Inside);
+        ui.painter().rect_stroke(cell.shrink(1.0), 3.0, Stroke::new(1.0, linked()), StrokeKind::Inside);
     }
     if control.is_some() {
-        ui.painter().circle_filled(cell.right_top() + vec2(-6.0, 6.0), 2.5, TIED);
+        ui.painter().circle_filled(cell.right_top() + vec2(-6.0, 6.0), 2.5, tied());
     }
     let Some(r) = ui.ctx().read_response(id) else { return };
     if !r.dragged() && new.is_none() {
@@ -68,7 +75,7 @@ pub fn menu(ui: &mut Ui, id: Id, cell: Rect, module: &Module, p: &Param, now: No
     Popup::context_menu(&r).id(id.with("hand")).show(|ui| {
         let value = now.project.value(module, p, now.step);
         let (module_id, key) = (&module.id, p.key);
-        ui.label(RichText::new(format!("{module_id}: {} {}", p.label, p.show(value))).color(DIM).size(11.0));
+        ui.label(RichText::new(format!("{module_id}: {} {}", p.label, p.show(value))).color(hue::dim()).size(11.0));
         let mut edit = |label: &str, ops: Vec<Op>| actions.push(Action::Edit(format!("{label} {} of {module_id}", p.label), ops));
         if ui.button("To its usual value").clicked() {
             edit("Reset", vec![Op::set(module_id, key, p.default)]);
@@ -103,7 +110,7 @@ pub fn menu(ui: &mut Ui, id: Id, cell: Rect, module: &Module, p: &Param, now: No
             }
         } else if module.spec().movable(p) {
             if let Some(l) = link {
-                ui.label(RichText::new(format!("{} of {} moves it, from {} to {}", l.param, l.id, p.show(l.low), p.show(l.high))).color(LINKED).size(11.0));
+                ui.label(RichText::new(format!("{} of {} moves it, from {} to {}", l.param, l.id, p.show(l.low), p.show(l.high))).color(linked()).size(11.0));
                 let again = |low: f32, high: f32| vec![Op::Link { id: l.id.clone(), param: l.param.clone(), to: l.to.clone(), key: l.key.clone(), low: Value::Number(low), high: Value::Number(high) }];
                 let (mut low, mut high) = (l.low, l.high);
                 ui.horizontal(|ui| {
@@ -157,7 +164,7 @@ pub fn menu(ui: &mut Ui, id: Id, cell: Rect, module: &Module, p: &Param, now: No
                         actions.push(Action::Edit(format!("MIDI control of {} of {module_id}", p.label), vec![Op::Control(new)]));
                     }
                 };
-                ui.label(RichText::new(format!("{}{}", source(c.cc), c.channel.map_or(String::new(), |c| format!(", channel {c}")))).color(TIED).size(11.0));
+                ui.label(RichText::new(format!("{}{}", source(c.cc), c.channel.map_or(String::new(), |c| format!(", channel {c}")))).color(tied()).size(11.0));
                 if !p.jumps() {
                     for (name, mode) in [("Goes at once", ControlMode::Jump), ("Waits for its value", ControlMode::PickUp), ("Turns without end", ControlMode::Relative)] {
                         change(ui, name, c.mode == mode, Control { mode, ..c.clone() });

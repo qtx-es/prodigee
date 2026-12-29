@@ -1,10 +1,10 @@
 //! What a group of knobs does, drawn beside them: the shape of an envelope, the
 //! curve of a filter. They are also handles, that move several knobs at once.
 
-use crate::hand::{self, Now};
+use crate::hue;
 use crate::look;
+use crate::hand::{self, Now};
 use crate::rack::Action;
-use crate::widgets::*;
 use eframe::egui::*;
 use prodigee_core::catalog::{Param, Scale};
 use prodigee_core::ops::Op;
@@ -89,8 +89,8 @@ fn gain(how: Pass, steep: f32, ring: f32, w: f32) -> f32 {
 }
 
 pub fn show(ui: &mut Ui, rect: Rect, module: &Module, params: &[Param], picture: Picture, now: Now, actions: &mut Vec<Action>) {
-    ui.painter().rect_filled(rect, 4.0, PIT);
-    ui.painter().rect_stroke(rect, 4.0, Stroke::new(1.0, Color32::from_white_alpha(16)), StrokeKind::Inside);
+    ui.painter().rect_filled(rect, 4.0, hue::pit());
+    ui.painter().rect_stroke(rect, 4.0, Stroke::new(1.0, hue::veil(16)), StrokeKind::Inside);
     let value = |ui: &Ui, i: usize| hand::shown(ui, Id::unique(("param", &module.id, params[i].key)), module, &params[i], now);
     let inside = rect.shrink2(vec2(5.0, 6.0));
     // moves two knobs with the two directions of the mouse
@@ -117,7 +117,7 @@ pub fn show(ui: &mut Ui, rect: Rect, module: &Module, params: &[Param], picture:
     let fill = |points: &[Pos2]| {
         for pair in points.windows(2) {
             let floor = rect.bottom() - 1.0;
-            area.add(Shape::convex_polygon(vec![pair[0], pair[1], pos2(pair[1].x, floor), pos2(pair[0].x, floor)], LIT.gamma_multiply(0.13), Stroke::NONE));
+            area.add(Shape::convex_polygon(vec![pair[0], pair[1], pos2(pair[1].x, floor), pos2(pair[0].x, floor)], hue::lit().gamma_multiply(0.13), Stroke::NONE));
         }
     };
     match picture {
@@ -141,12 +141,12 @@ pub fn show(ui: &mut Ui, rect: Rect, module: &Module, params: &[Param], picture:
             bend(knee, pos2(hold.x.max(knee.x), hold.y));
             bend(pos2(hold.x.max(knee.x), hold.y), pos2(end.x.max(knee.x + 2.0), end.y));
             fill(&points);
-            area.add(Shape::line(points, Stroke::new(1.6, LIT)));
+            look::beam(&area, points, 1.6, hue::lit());
             for (name, at, across, up) in [("attack", top, which[0], None), ("decay and sustain", knee, which[1], Some(which[2])), ("release", end, which[3], None)] {
                 let r = grab(ui, Rect::from_center_size(at, vec2(18.0, 20.0)).intersect(rect), name);
                 drag(ui, &r, Some((across, part * 1.12)), up.map(|i| (i, inside.height())));
                 let hot = r.hovered() || r.dragged();
-                area.circle(at, if hot { 4.0 } else { 2.6 }, if hot { Color32::WHITE } else { LIT }, Stroke::new(1.0, PIT));
+                area.circle(at, if hot { 4.0 } else { 2.6 }, if hot { hue::bright() } else { hue::lit() }, Stroke::new(1.0, hue::pit()));
                 if hot {
                     ui.ctx().set_cursor_icon(if up.is_some() { CursorIcon::Move } else { CursorIcon::ResizeHorizontal });
                     let say = [Some(across), up].into_iter().flatten().map(|i| format!("{} {}", params[i].label, params[i].show(value(ui, i)))).collect::<Vec<_>>().join("\n");
@@ -160,7 +160,7 @@ pub fn show(ui: &mut Ui, rect: Rect, module: &Module, params: &[Param], picture:
             let (freq, reso) = (value(ui, cut).max(1.0), params[ring].to_knob(value(ui, ring)));
             let x = |f: f32| rect.left() + (f / 20.0).log(1000.0) * rect.width();
             for f in [100.0, 1000.0, 10000.0] {
-                area.vline(x(f), rect.y_range(), Stroke::new(1.0, Color32::from_white_alpha(12)));
+                area.vline(x(f), rect.y_range(), Stroke::new(1.0, hue::veil(12)));
             }
             let y = |db: f32| rect.top() + rect.height() * 0.42 - db / 52.0 * rect.height();
             let points: Vec<Pos2> = (0..=60).map(|i| {
@@ -170,15 +170,15 @@ pub fn show(ui: &mut Ui, rect: Rect, module: &Module, params: &[Param], picture:
             }).collect();
             let r = grab(ui, rect, "curve");
             let live = !matches!(how, Pass::Off | Pass::Other);
-            let color = if live { LIT } else { look::FAINT };
+            let color = if live { hue::lit() } else { hue::faint() };
             if live {
                 fill(&points);
             }
-            area.add(Shape::line(points, Stroke::new(1.6, color)));
+            look::beam(&area, points, 1.6, color);
             let hot = r.hovered() || r.dragged();
             if how != Pass::Off {
                 let at = pos2(x(freq).clamp(rect.left(), rect.right()), y(gain(how, steep, reso, 1.0)).clamp(rect.top() + 5.0, rect.bottom() - 5.0));
-                area.circle(at, if hot { 4.0 } else { 2.6 }, if hot { Color32::WHITE } else { color }, Stroke::new(1.0, PIT));
+                area.circle(at, if hot { 4.0 } else { 2.6 }, if hot { hue::bright() } else { color }, Stroke::new(1.0, hue::pit()));
             }
             drag(ui, &r, Some((cut, rect.width())), Some((ring, rect.height() * 1.6)));
             if hot {
