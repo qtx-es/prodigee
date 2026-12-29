@@ -130,7 +130,7 @@ Before giving it as finished: `cargo test --release -p prodigee-core --test real
 
 ## What happened
 
-### Step 0 (29 December 2026): made, and waiting for the ear
+### Step 0 (29 December 2026): made, and heard
 
 A card with 16 GB (RTX 5080), 62 GB of memory, 32 threads, and 18 GB of disk left after the environment, which takes 6 GB: little for GuitarSet with each string apart. Look at the disk before step 1.
 
@@ -147,3 +147,13 @@ What has to be kept in mind when judging:
 - Slides, hammers and bends that the MIDI wrote as separate notes are plucked in both of ours.
 - The other guitar has another colour, and it was not equalled: the direct signal of the person has some 10 dB more over 4 kHz, and sharper edges. That is of the sound and not of the hand.
 - The person plays around frets 9 and 10 in pieces 03 and 06, where the module, with `Position` in 2, stays low.
+
+What the person said, blind, from the most real to the least:
+
+| Piece | First | Second | Third |
+|---|---|---|---|
+| 1 (02) | moved, though the person was better in some things | person | ours |
+| 2 (03) | person, by far | moved | ours |
+| 3 (06) | person | ours | moved |
+
+The moved one won over ours in two of three, and the real one over both in two of three: it is **in the middle**. The hand helps and is not enough. They are three pieces and one listener: it says where to begin, and proves nothing.
