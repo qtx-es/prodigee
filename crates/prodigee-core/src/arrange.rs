@@ -199,6 +199,37 @@ impl Project {
         group
     }
 
+    /// All that a track goes through up to the desk, with what is before it, what
+    /// moves only it, and its parallel channels.
+    pub fn along(&self, track: &str) -> Vec<&str> {
+        let mut all: Vec<&str> = self.chain(track).into_iter().map(|m| m.id.as_str()).collect();
+        let mut next = 0;
+        while let Some(&at) = all.get(next) {
+            next += 1;
+            if self.module(at).is_none_or(|m| m.kind == "channel") {
+                continue;
+            }
+            for to in self.cables.iter().filter(|c| c.from.module == at && c.to.port != "sidechain" && c.to.module != OUT).map(|c| c.to.module.as_str()) {
+                // what records it is another track
+                if !all.contains(&to) && self.module(to).is_some_and(|m| m.spec().track == crate::catalog::Track::None) {
+                    all.push(to);
+                }
+            }
+        }
+        all
+    }
+
+    /// The track that a module is part of. Of several, `now` if it is one of them.
+    pub fn track_of(&self, id: &str, now: Option<&str>) -> Option<&Module> {
+        let module = self.module(id)?;
+        if module.spec().track != crate::catalog::Track::None {
+            return Some(module);
+        }
+        let tracks = || self.modules.iter().filter(|m| m.spec().track != crate::catalog::Track::None);
+        let now = tracks().filter(|m| now == Some(m.id.as_str()));
+        now.chain(tracks()).find(|m| self.along(&m.id).contains(&id))
+    }
+
     /// A piece of the project, to keep it in a file: the whole chain of a module,
     /// without its clips.
     pub fn part(&self, id: &str) -> Project {

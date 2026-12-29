@@ -1316,6 +1316,13 @@ impl App {
         self.edit("Loop", &[Op::Loop { on: !l.on, start: l.start, end: l.end }]);
     }
 
+    /// The track that a module is part of is the chosen one, if it has one.
+    fn choose_that_of(&mut self, id: &str) {
+        if let Some(track) = self.project().track_of(id, self.sequencer.chosen.as_deref()).map(|m| m.id.clone()) {
+            self.sequencer.chosen = Some(track);
+        }
+    }
+
     /// The name of where an effect that is added goes.
     fn target(&self) -> Option<String> {
         if self.to_master { Some(OUT.into()) } else { self.sequencer.chosen.clone().filter(|id| self.project().channel_of(id).is_some()) }
@@ -1987,6 +1994,7 @@ impl eframe::App for App {
             screen::keys(ui.ctx(), self.document.project(), &mut actions);
         }
         let dark = Frame::new().fill(hue::deep());
+        self.sequencer.mixing = self.mixing;
         if self.arranging {
             let tall = ui.available_height();
             let ask = Panel::bottom("sequencer")
@@ -2092,6 +2100,8 @@ impl eframe::App for App {
                     self.mixing = false;
                     self.rack.back = false;
                     self.rack.equalizers = false;
+                    self.rack.unfold(&id);
+                    self.choose_that_of(&id);
                     self.rack.bring = Some(id);
                 }
                 Action::Restart(id) => {
@@ -2110,6 +2120,17 @@ impl eframe::App for App {
                     }
                 }
                 Action::Choose(id) => self.sequencer.chosen = Some(id),
+                Action::Strip(id) => {
+                    (self.mixing, self.desk.placing) = (true, false);
+                    self.choose_that_of(&id);
+                    self.desk.bring = if self.project().module(&id).is_some_and(|m| m.kind == "channel") { Some(id) } else { self.project().channel_of(&id).map(|m| m.id.clone()) };
+                }
+                Action::Track(id) => {
+                    self.arranging = true;
+                    if let Some(track) = self.project().track_of(&id, self.sequencer.chosen.as_deref()).map(|m| m.id.clone()) {
+                        self.sequencer.bring(track);
+                    }
+                }
                 Action::Preview(id, pitch) => self.audio.controller.preview(&id, pitch),
             }
         }

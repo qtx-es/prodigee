@@ -168,6 +168,8 @@ pub struct Sequencer {
     frame: Option<(Pos2, Vec<(String, u32)>)>,
     /// The track that was touched last: there the keyboard plays and what is copied goes.
     pub chosen: Option<String>,
+    /// The mixer is what is seen over the tracks, and not the rack.
+    pub mixing: bool,
     copied: Option<Copied>,
     editing: Option<(String, u32)>,
     grab: Option<Grab>,
@@ -191,7 +193,7 @@ pub struct Sequencer {
 
 impl Default for Sequencer {
     fn default() -> Self {
-        Sequencer { zoom: 2.6, left: 0.0, tall: 1, snap: 1, follow: true, selected: None, also: Vec::new(), tool: Tool::Select, frame: None, chosen: None, copied: None, editing: None, grab: None, moving: None, seen: None, held: None, grids: Grids::default(), tuner: Tuner::default(), block: 1, place: None, lifted: None, view: None, came: 0.0 }
+        Sequencer { zoom: 2.6, left: 0.0, tall: 1, snap: 1, follow: true, selected: None, also: Vec::new(), tool: Tool::Select, frame: None, chosen: None, mixing: false, copied: None, editing: None, grab: None, moving: None, seen: None, held: None, grids: Grids::default(), tuner: Tuner::default(), block: 1, place: None, lifted: None, view: None, came: 0.0 }
     }
 }
 
@@ -258,6 +260,16 @@ impl Sequencer {
 
     fn has(&self, id: &str, n: u32) -> bool {
         self.selected.iter().chain(&self.also).any(|s| s.0 == id && s.1 == n)
+    }
+
+    /// Brings a track to view, whatever was open.
+    pub fn bring(&mut self, id: String) {
+        (self.chosen, self.seen, self.editing) = (Some(id), None, None);
+    }
+
+    /// From the tracks to the place that is not seen: the rack or the mixer.
+    fn other(&self, id: &str) -> (Icon, &'static str, Action) {
+        if self.mixing { (Icon::Rack, "See in the rack", Action::Show(id.into())) } else { (Icon::Mixer, "See in the mixer", Action::Strip(id.into())) }
     }
 
     /// The track of notes that was chosen, or the first one.
@@ -455,6 +467,12 @@ impl Sequencer {
                     self.editing = None;
                 }
                 ui.label(RichText::new(format!("{}, clip {}", module.id, clip.clip)).color(hue::ink()));
+                if self.mixing || project.channel_of(&module.id).is_some() {
+                    let (icon, about, go) = self.other(&module.id);
+                    if look::button(ui, icon, about, false, None, true).on_hover_text(about).clicked() {
+                        actions.push(go);
+                    }
+                }
                 let audio = matches!(clip.content, Content::Audio(_));
                 ui.label(RichText::new(if audio { "drag a note: up its pitch, to a side its time, Shift is fine · double click: in tune · Delete: as it was · right click: cut, join" } else { "draw: click adds or removes, drag gives length, right click velocity · select: arrows, Ctrl+A, Ctrl+D, copy and paste" }).color(hue::dim()).size(11.0));
             } else {
@@ -665,6 +683,10 @@ impl Sequencer {
                     if r.clicked() {
                         self.chosen = Some(module.id.clone());
                     }
+                    let other = (self.mixing || project.channel_of(&module.id).is_some()).then(|| self.other(&module.id));
+                    if r.double_clicked() && other.is_some() {
+                        actions.push(self.other(&module.id).2);
+                    }
                     if r.drag_started_by(PointerButton::Primary) {
                         self.moving = Some(module.id.clone());
                     }
@@ -674,7 +696,7 @@ impl Sequencer {
                     tracks.push((module.id.clone(), row));
                     r.context_menu(|ui| track_menu(ui, project, module, actions));
                     let chosen = self.chosen.as_ref() == Some(&module.id);
-                    name(ui, head, project, module, chosen, controller, actions);
+                    name(ui, head, project, module, chosen, other.filter(|_| chosen || ui.rect_contains_pointer(head)), controller, actions);
                     let lane = row.with_min_x(lanes.left());
                     let painter = ui.painter().with_clip_rect(lane.intersect(ui.clip_rect()));
                     painter.rect_filled(lane, 0.0, if chosen { hue::rgb(33, 34, 38) } else { hue::rgb(24, 25, 28) });
@@ -1395,7 +1417,7 @@ impl Sequencer {
     }
 }
 
-fn name(ui: &mut Ui, rect: Rect, project: &Project, module: &Module, chosen: bool, controller: &Controller, actions: &mut Vec<Action>) {
+fn name(ui: &mut Ui, rect: Rect, project: &Project, module: &Module, chosen: bool, other: Option<(Icon, &str, Action)>, controller: &Controller, actions: &mut Vec<Action>) {
     ui.painter().rect_filled(rect, 4.0, if chosen { hue::hot() } else { hue::rgb(35, 36, 40) });
     ui.painter().rect_filled(rect.with_max_x(rect.left() + 4.0), CornerRadius { nw: 4, sw: 4, ne: 0, se: 0 }, color_of(module));
     // while it waits to record, what matters is what comes in
@@ -1408,7 +1430,7 @@ fn name(ui: &mut Ui, rect: Rect, project: &Project, module: &Module, chosen: boo
     // the buttons go beside the name, or under it if the track is tall
     let two = rect.height() > 50.0;
     let line = if two { rect.with_max_y(rect.top() + 30.0) } else { rect.with_max_y(rect.bottom() - if rect.height() > 32.0 { 6.0 } else { 3.0 }) };
-    let count = [project.channel_of(&module.id).is_some(), module.spec().param("rec").is_some()].into_iter().filter(|c| *c).count() as f32 * 2.0;
+    let count = [project.channel_of(&module.id).is_some(), module.spec().param("rec").is_some()].into_iter().filter(|c| *c).count() as f32 * 2.0 + other.is_some() as u8 as f32;
     let words = rect.with_max_x(rect.right() - if two { 6.0 } else { 8.0 + 22.0 * count });
     ui.painter().with_clip_rect(words.intersect(ui.clip_rect())).text(pos2(rect.left() + 12.0, line.center().y), Align2::LEFT_CENTER, module.title(), if chosen { look::strong(12.5) } else { FontId::proportional(12.5) }, if chosen { hue::bright() } else { hue::ink() });
     meter(ui, Rect::from_min_max(pos2(rect.left() + 12.0, rect.bottom() - 5.0), pos2(rect.right() - 6.0, rect.bottom() - 2.0)), level);
@@ -1433,6 +1455,15 @@ fn name(ui: &mut Ui, rect: Rect, project: &Project, module: &Module, chosen: boo
     }
     switch(ui, module, "monitor", "in", hue::lit());
     switch(ui, module, "rec", "R", hue::rgb(240, 60, 50));
+    if let Some((icon, about, go)) = other {
+        let spot = Rect::from_center_size(pos2(x - 10.0, if two { rect.top() + 42.0 } else { line.center().y }), vec2(20.0, 18.0));
+        let r = ui.interact(spot, Id::unique(("track way", &module.id)), Sense::click());
+        r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("track {}: {}", module.id, about.to_lowercase())));
+        look::icon(ui.painter(), Rect::from_center_size(spot.center(), Vec2::splat(13.0)), icon, if r.hovered() { hue::lit() } else { hue::dim() });
+        if r.on_hover_text(format!("{about}. A double click on the name does it too")).clicked() {
+            actions.push(go);
+        }
+    }
 }
 
 /// A track of a block sounds in a place, or it does not.
@@ -1700,6 +1731,13 @@ fn track_menu(ui: &mut Ui, project: &Project, module: &Module, actions: &mut Vec
         if g != module.groove {
             actions.push(Action::Drag(format!("Groove of {id}"), vec![track(None, None, Some(g))]));
         }
+    }
+    ui.separator();
+    if ui.button("See it in the rack").clicked() {
+        actions.push(Action::Show(id.clone()));
+    }
+    if project.channel_of(id).is_some() && ui.button("See it in the mixer").clicked() {
+        actions.push(Action::Strip(id.clone()));
     }
     ui.separator();
     if ui.button("Duplicate").on_hover_text("With its clips, its players and its channel").clicked() {

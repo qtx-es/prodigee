@@ -11,7 +11,7 @@ use crate::screen;
 use crate::widgets::*;
 use eframe::egui::epaint::CubicBezierShape;
 use eframe::egui::*;
-use prodigee_core::catalog::{Param, Place, Port, Scale, SignalKind, Spec, Track};
+use prodigee_core::catalog::{Param, Place, Port, Scale, SignalKind, Spec};
 use prodigee_core::live::Controller;
 use prodigee_core::ops::Op;
 use prodigee_core::library;
@@ -77,6 +77,10 @@ pub enum Action {
     Voices(bool),
     /// A sound of the library of recorded instruments, in a module or in a new one.
     Library(Option<String>, &'static str),
+    /// Bring the strip of a module to view in the desk.
+    Strip(String),
+    /// Bring the track of a module to view in the sequencer.
+    Track(String),
 }
 
 /// The files that were let go over the window now.
@@ -331,6 +335,7 @@ impl Rack {
             let mut top = pos2((space.center().x - wide / 2.0).round(), space.top() + 8.0);
             let mut jacks = HashMap::new();
             let mut places = Vec::new();
+            let along = chosen.map(|c| project.along(c)).unwrap_or_default();
             for (at, tall) in shown.into_iter().zip(heights) {
                 let module = &project.modules[at];
                 let rect = Rect::from_min_size(top, vec2(wide, tall));
@@ -345,7 +350,7 @@ impl Rack {
                 }
                 // while it is drawn, the lights are its own
                 let _worn = hue::put_on(&module.kind);
-                let face = self.case(ui, rect, at, project, controller, chosen == Some(module.id.as_str()), &mut actions);
+                let face = self.case(ui, rect, at, project, controller, chosen, along.contains(&module.id.as_str()), &mut actions);
                 if !self.back {
                     menus(ui, rect, module, project, takes, &mut actions);
                 }
@@ -366,12 +371,16 @@ impl Rack {
         actions
     }
 
+    /// Whatever was folded, it is going to be seen.
+    pub fn unfold(&mut self, id: &str) {
+        self.folded.remove(id);
+    }
+
     /// The back is always whole, for its cables.
     fn folds(&self, module: &Module) -> bool {
         !self.back && !self.equalizers && self.folded.contains(&module.id)
     }
 
-    /// The box, its name and its buttons. Returns the space that is left.
     /// The one that is dragged by its head: where it would go, and there it goes.
     fn drag(&mut self, ui: &mut Ui, project: &Project, places: &[Rect], actions: &mut Vec<Action>) {
         let Some(id) = &self.moving else { return };
@@ -415,12 +424,15 @@ impl Rack {
         above.galley(pos2(card.left() + 14.0, card.center().y - words.size().y / 2.0), words, hue::bright());
     }
 
+    /// The box, its name and its buttons. Returns the space that is left. `along`
+    /// if the track that is chosen goes through it.
     #[allow(clippy::too_many_arguments)]
-    fn case(&mut self, ui: &mut Ui, rect: Rect, at: usize, project: &Project, controller: &Controller, chosen: bool, actions: &mut Vec<Action>) -> Rect {
+    fn case(&mut self, ui: &mut Ui, rect: Rect, at: usize, project: &Project, controller: &Controller, track: Option<&str>, along: bool, actions: &mut Vec<Action>) -> Rect {
         let module = &project.modules[at];
         let count = project.modules.len();
         let spec = module.spec();
         let id = &module.id;
+        let chosen = track == Some(id.as_str());
         let [r, g, b] = spec.color;
         let own = hue::own(r, g, b);
         // quiet, so that the eye goes to what is lit
@@ -454,6 +466,13 @@ impl Rack {
         if chosen && solid {
             ui.painter().rect_stroke(rect, 6.0, Stroke::new(1.5, hue::lit().gamma_multiply(0.8)), StrokeKind::Outside);
         }
+        if along {
+            // a thread of light joins all that the chosen track goes through
+            ui.painter().rect_filled(Rect::from_min_max(pos2(rect.left() - 8.0, rect.top() + 1.0), pos2(rect.left() - 5.5, rect.bottom() - 1.0)), 1.0, hue::lit().gamma_multiply(0.55));
+        }
+        // whatever is empty in it, under all of its controls
+        let body = ui.interact(rect, Id::unique(("case body", id)), Sense::click());
+        let strip = id == OUT || spec.kind == "channel" || project.channel_of(id).is_some();
         if !self.equalizers {
             // under its buttons, which are asked first
             let r = ui.interact(head, Id::unique(("case head", id)), Sense::drag());
@@ -490,7 +509,7 @@ impl Rack {
         if let Some(d) = worn.filter(|_| !self.back) {
             // where nothing else is
             let taken = if spec.sampler { 612.0 } else if spec.player() { 680.0 } else if module.kind == "audio" { 472.0 } else { 446.0 };
-            let room = Rect::from_x_y_ranges(head.left() + taken..=head.right() - if spec.outputs.first().is_none_or(|p| p.signal == SignalKind::Audio) { 268.0 } else { 86.0 }, head.y_range());
+            let room = Rect::from_x_y_ranges(head.left() + taken..=head.right() - if spec.outputs.first().is_none_or(|p| p.signal == SignalKind::Audio) { 268.0 } else { 108.0 }, head.y_range());
             said = dress::title(ui.painter(), d, room, spec.title);
         }
         if !said {
@@ -499,20 +518,31 @@ impl Rack {
 
         let r = ui.interact(head.with_min_x(head.left() + start - 2.0).with_max_x(head.left() + x), Id::unique(("case name", id)), Sense::click());
         r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{id} name")));
-        if r.clicked() && spec.track != Track::None {
-            self.seen = Some(id.clone());
-            actions.push(Action::Choose(id.clone()));
+        if (r.clicked() || body.clicked()) && let Some(track) = project.track_of(id, track) {
+            // it is where the hand is: the rack does not move
+            self.seen = Some(track.id.clone());
+            actions.push(Action::Choose(track.id.clone()));
         }
-        if folds && r.double_clicked() && !self.folded.remove(id) {
-            self.folded.insert(id.clone());
+        let named = body.double_clicked() && body.interact_pointer_pos().is_some_and(|p| head.contains(p));
+        if strip && (r.double_clicked() || named) {
+            actions.push(Action::Strip(id.clone()));
         }
         let config = PopupCloseBehavior::CloseOnClickOutside;
         Popup::context_menu(&r).close_behavior(config).show(|ui| {
             if let Some(name) = crate::sequencer::named(ui, Id::unique(("module name", id)), module.name.as_deref().unwrap_or("")) {
                 actions.push(Action::Edit(format!("Name of {id}"), vec![Op::Track { id: id.clone(), name: Some(name), color: None, groove: None }]));
             }
+            if strip && ui.button("See it in the mixer").on_hover_text("A double click on its name does it too").clicked() {
+                actions.push(Action::Strip(id.clone()));
+                ui.close();
+            }
+            if project.track_of(id, track).is_some() && ui.button("See its track").clicked() {
+                actions.push(Action::Track(id.clone()));
+                ui.close();
+            }
+            ui.separator();
             let folded = self.folded.contains(id);
-            if ui.button(if folded { "Unfold" } else { "Fold" }).on_hover_text("A double click on its name does it too").clicked() {
+            if ui.button(if folded { "Unfold" } else { "Fold" }).on_hover_text("The arrow beside its name does it too").clicked() {
                 if !self.folded.remove(id) {
                     self.folded.insert(id.clone());
                 }
@@ -538,7 +568,7 @@ impl Rack {
                 }
             }
         });
-        r.on_hover_text("Drag to move it. Right click: name, fold, duplicate, keep in a file");
+        r.on_hover_text(if strip { "Click: its track. Double click: the mixer. Drag to move it. Right click for the rest" } else { "Drag to move it. Right click for the rest" });
 
         if spec.place == Place::Desk && !self.back {
             text(ui, head.left_center() + vec2(250.0, 0.5), Align2::LEFT_CENTER, "its controls are in the mixer", 10.5, if worn.is_some() { quiet } else { hue::faint() });
@@ -572,6 +602,9 @@ impl Rack {
         }
         if id != OUT && button(0.0, look::Icon::Close, "Remove", true) {
             actions.push(Action::Edit(format!("Remove {id}"), project.ops_to_remove(id)));
+        }
+        if strip && (along || ui.rect_contains_pointer(head)) && button(3.0, look::Icon::Mixer, "See in the mixer", true) {
+            actions.push(Action::Strip(id.clone()));
         }
         face.shrink(GAP)
     }

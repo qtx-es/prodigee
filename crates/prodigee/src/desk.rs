@@ -41,12 +41,15 @@ pub struct Desk {
     /// The room is seen instead of the strips.
     pub placing: bool,
     room: Room,
-    /// The channel of the track that is chosen.
+    /// The channel of the track that is chosen, and that track.
     track: Option<String>,
+    chosen: Option<String>,
     /// The knobs of a channel, to give them to another.
     copied: Option<BTreeMap<String, f32>>,
     /// What is looked for among the effects for a send.
     wanted: String,
+    /// One that was asked for: it is brought to view.
+    pub bring: Option<String>,
 }
 
 /// Parts of a strip that are seen alone, for the screens where all of it does
@@ -299,10 +302,11 @@ impl Desk {
         if self.placing {
             return self.room.show(ui, project, controller);
         }
+        self.chosen = chosen.map(str::to_string);
         let mut actions = Vec::new();
         let channels: Vec<&Module> = project.modules.iter().filter(|m| m.kind == "channel").collect();
         let track = chosen.and_then(|id| project.channel_of(id)).map(|m| m.id.clone());
-        let fresh = track != self.track;
+        let bring = self.bring.take().or(track.clone().filter(|_| track != self.track));
         self.track = track;
         let Some(master) = project.module(OUT) else { return actions };
         Panel::top("pages").exact_size(32.0).resizable(false).frame(Frame::new().fill(hue::panel()).inner_margin(Margin::symmetric(8, 3))).show(ui, |ui| {
@@ -337,7 +341,10 @@ impl Desk {
             if let Some(n) = channels.iter().position(|m| Some(&m.id) == self.track.as_ref()) {
                 let strip = Rect::from_min_size(area.min + vec2(n as f32 * WIDE, 0.0), vec2(WIDE - 1.0, tall));
                 ui.painter().rect_stroke(strip.with_min_y(strip.bottom() - foot + 1.0).shrink(1.0), 5.0, Stroke::new(1.5, hue::lit().gamma_multiply(0.8)), StrokeKind::Inside);
-                if fresh && !(ui.clip_rect().left() <= strip.left() && strip.right() <= ui.clip_rect().right()) {
+            }
+            if let Some(n) = channels.iter().position(|m| Some(&m.id) == bring.as_ref()) {
+                let strip = Rect::from_min_size(area.min + vec2(n as f32 * WIDE, 0.0), vec2(WIDE - 1.0, tall));
+                if !(ui.clip_rect().left() <= strip.left() && strip.right() <= ui.clip_rect().right()) {
                     ui.scroll_to_rect(strip, None);
                 }
             }
@@ -450,6 +457,9 @@ impl Desk {
         let id = &module.id;
         let spec = module.spec();
         let master = id == OUT;
+        let track = project.track_of(id, self.chosen.as_deref()).map(|m| m.id.clone());
+        // whatever is empty in it, under all of its controls
+        let body = ui.interact(rect, Id::unique(("strip body", id)), Sense::click());
         let half = rect.width() / 2.0;
         let mut y = rect.top() + 4.0;
         if !master {
@@ -502,7 +512,10 @@ impl Desk {
         ui.painter().rect_filled(line, if hue::light() { 7.0 } else { 4.0 }, paper);
         let name = if master { "MASTER".into() } else { room::title(project, module) };
         let arrow = if module.route.is_some() { " >" } else { "" };
-        ui.painter().with_clip_rect(line).text(line.center(), Align2::CENTER_CENTER, format!("{name}{arrow}"), look::strong(12.0), words);
+        // the way to the rack is seen in the one that is chosen and in the one under the hand
+        let way = (!master && (self.track.as_ref() == Some(id) || ui.rect_contains_pointer(rect))).then(|| line.with_min_x(line.right() - 19.0));
+        let place = way.map_or(line, |w| line.with_max_x(w.left()));
+        ui.painter().with_clip_rect(place).text(place.center(), Align2::CENTER_CENTER, format!("{name}{arrow}"), look::strong(12.0), words);
         if master {
             // what goes for all of the mix
             let r = ui.interact(line, Id::unique(("strip name", id)), Sense::click());
@@ -520,8 +533,25 @@ impl Desk {
         }
         let r = ui.interact(line, Id::unique(("strip name", id)), Sense::click());
         r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{id} strip")));
-        let r = r.on_hover_text(module.route.as_ref().map_or("To the master".into(), |to| format!("To {to}")));
-        let open = (r.clicked() || r.secondary_clicked()).then_some(SetOpenCommand::Toggle);
+        let goes = module.route.as_ref().map_or("To the master".into(), |to| format!("To {to}"));
+        let r = r.on_hover_text(format!("{goes}. {}", if track.is_some() { "Click: its track. Double click: the rack. Right click for the rest" } else { "Click for its menu" }));
+        if (r.clicked() || body.clicked()) && let Some(track) = &track {
+            // it is where the hand is: the desk does not move
+            self.track = Some(id.clone());
+            actions.push(Action::Choose(track.clone()));
+        }
+        let mut show = r.double_clicked() && track.is_some();
+        if let Some(spot) = way {
+            let r = ui.interact(spot, Id::unique(("strip way", id)), Sense::click());
+            r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("See in the rack {id}")));
+            look::icon(ui.painter(), Rect::from_center_size(spot.center(), Vec2::splat(13.0)), look::Icon::Rack, if r.hovered() { words } else { words.gamma_multiply(0.7) });
+            show |= r.on_hover_text("See it in the rack").clicked();
+        }
+        if show {
+            actions.push(Action::Show(track.clone().unwrap_or(id.clone())));
+        }
+        // where no track comes, there is only its menu
+        let open = (r.clicked() && track.is_none() || r.secondary_clicked()).then_some(SetOpenCommand::Toggle);
         Popup::menu(&r).open_memory(open).close_behavior(PopupCloseBehavior::CloseOnClickOutside).show(|ui| self.strip_menu(ui, module, project, actions));
     }
 
@@ -622,6 +652,16 @@ impl Desk {
                 ui.close();
             }
         });
+        let track = project.track_of(id, self.chosen.as_deref()).map(|m| m.id.clone());
+        if ui.button("See it in the rack").clicked() {
+            actions.push(Action::Show(track.clone().unwrap_or(id.clone())));
+            ui.close();
+        }
+        if let Some(track) = track && ui.button("See its track").clicked() {
+            actions.push(Action::Track(track));
+            ui.close();
+        }
+        ui.separator();
         if ui.button("Parallel channel").on_hover_text("Another channel with the same sound, to crush it and add it below").clicked() {
             if let Some(from) = project.cable_to(id, "in") {
                 let new = free(project, &format!("{}_par", id.strip_suffix("_ch").unwrap_or(id)));

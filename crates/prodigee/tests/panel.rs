@@ -1347,8 +1347,7 @@ fn macros_folds_and_patches() {
     shot(&mut h, "macros");
     // folded, its knobs are not there
     h.run_steps(30);
-    let at = rect(&h, "synth1 name").center();
-    double_click(&mut h, at);
+    h.get_by_label("Fold synth1").click();
     h.run_steps(2);
     assert!(h.query_by_label("synth1 cutoff").is_none());
     let data = prodigee_core::file::save(&h.state().project().part("synth1"), &Default::default()).unwrap();
@@ -2559,6 +2558,68 @@ fn the_rack_goes_with_the_tracks() {
     h.get_by_label("Fold pad").click();
     h.run_steps(5);
     assert!(h.query_by_label("pad cutoff").is_none() && h.query_by_label("Unfold pad").is_some());
+}
+
+/// One click chooses a track in the three places, and two go to the other place.
+#[test]
+fn the_rack_the_mixer_and_the_tracks_go_together() {
+    let mut h = sized((prodigee_core::songs::SONGS[3].make)().0, 900.0);
+    let before = h.state().project().clone();
+    let mixer = |h: &Harness<App>| h.query_by_label("out strip").is_some();
+    // the button to go is in the chosen track, so it says which one it is
+    let chosen = |h: &Harness<App>, id: &str| h.query_by_label(&format!("track {id}: see in the {}", if mixer(h) { "rack" } else { "mixer" })).is_some();
+    let seen = |h: &Harness<App>, what: &str| h.query_by_label(what).is_some_and(|n| n.rect().top() > 40.0 && n.rect().bottom() < 560.0 && n.rect().left() >= 0.0 && n.rect().right() < 1440.0);
+    let twice = |h: &mut Harness<App>, what: &str| {
+        let r = rect(h, what);
+        double_click(h, r.left_center() + vec2(r.width().min(80.0) / 2.0, 0.0));
+        h.hover_at(pos2(720.0, 5.0));
+        h.run_steps(60);
+    };
+    // from a track to its strip, and from there to its instrument
+    twice(&mut h, "track bass");
+    assert!(mixer(&h) && seen(&h, "bass_ch strip"));
+    assert!(chosen(&h, "bass") && h.query_by_label("See in the rack bass_ch").is_some());
+    let at = rect(&h, "drums_ch strip").center();
+    click(&mut h, at);
+    h.hover_at(pos2(720.0, 5.0));
+    h.run_steps(30);
+    assert!(mixer(&h) && chosen(&h, "drums") && !chosen(&h, "bass"), "a click only chooses");
+    twice(&mut h, "bass_ch strip");
+    assert!(!mixer(&h) && seen(&h, "bass name") && chosen(&h, "bass"));
+    // the button does what the double click does, and back
+    h.get_by_label("track bass: see in the mixer").click();
+    h.run_steps(60);
+    assert!(mixer(&h) && seen(&h, "bass_ch strip"));
+    // the tracks come back from a strip, although they were put away
+    h.key_press(Key::F7);
+    h.run_steps(5);
+    assert!(h.query_by_label("track bass").is_none());
+    let at = rect(&h, "bass_ch strip").center();
+    right_click(&mut h, at);
+    h.get_by_label("See its track").click();
+    h.run_steps(20);
+    assert!(h.query_by_label("track bass").is_some() && chosen(&h, "bass"));
+    // nothing of this changes the song
+    assert!(*h.state().project() == before);
+}
+
+/// An effect is of its track: a click on it chooses the track, and the rack stays.
+#[test]
+fn an_effect_chooses_its_track() {
+    let mut h = sized((prodigee_core::songs::SONGS[3].make)().0, 3000.0);
+    let project = h.state().project().clone();
+    let tracks: Vec<String> = project.modules.iter().filter(|m| m.spec().track != prodigee_core::catalog::Track::None).map(|m| m.id.clone()).collect();
+    let mut tried = 0;
+    for m in project.modules.iter().filter(|m| !tracks.contains(&m.id)) {
+        let Some(track) = project.track_of(&m.id, None) else { continue };
+        let Some(was) = h.query_by_label(&format!("{} name", m.id)).map(|n| n.rect()).filter(|r| r.top() > 60.0 && r.bottom() < 2500.0) else { continue };
+        click(&mut h, was.center());
+        h.run_steps(20);
+        assert!(h.query_by_label(&format!("track {}: see in the mixer", track.id)).is_some(), "{} is of {}", m.id, track.id);
+        assert_eq!(rect(&h, &format!("{} name", m.id)), was, "the rack stays");
+        tried += 1;
+    }
+    assert!(tried > 2, "{tried}");
 }
 
 #[test]
