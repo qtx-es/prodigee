@@ -338,7 +338,7 @@ pub fn credits(project: &Project) -> Vec<String> {
             continue;
         }
         let line = if crate::sung::studio(m) {
-            if crate::voice::torn(voice) { "the Extreme Metal Vocals Dataset by M. Tailleur, J. Pinquier, L. Millot, C. Vogel and M. Lagrange (CC BY 4.0)" } else { "VocalSet by J. Wilkins, P. Seetharaman, A. Wahl and B. Pardo (CC BY 4.0)" }
+            if crate::voice::metal(voice) { "the Extreme Metal Vocals Dataset by M. Tailleur, J. Pinquier, L. Millot, C. Vogel and M. Lagrange (CC BY 4.0)" } else { "VocalSet by J. Wilkins, P. Seetharaman, A. Wahl and B. Pardo (CC BY 4.0)" }
         } else if crate::voice::tongue(voice) == crate::lyrics::Tongue::Spanish {
             "the Sharvard Corpus by V. Aubanel, M. L. García Lecumberri and M. Cooke (CC BY 4.0)"
         } else {

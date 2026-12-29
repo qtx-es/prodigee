@@ -240,10 +240,10 @@ Cole, close: voice=Cole force=0.2 air=2.5 breath=0.35 vibrato=0.1
 Cole, country: voice=Cole force=0.55 scoop=0.6 glide=0.1 vibrato=0.35 rate=5.8
 Reed, rock: voice=Reed force=0.85 scoop=0.4 human=0.6 vibrato=0.25
 Reed, late radio: voice=Reed force=0.25 air=1 vibrato=0.15 glide=0.08
-Knox, preacher: voice=Knox talk=0.6 rough=0.25 whisper=0.1 force=0.7 vibrato=0.05 human=0.7 vel=1
-Dax, floats and breaks: voice=Dax whisper=0.25 rough=0.3 force=0.5 vibrato=0.2 scoop=0.45 glide=0.1 human=0.6 vel=1
-Raven, riot: voice=Raven talk=0.8 rough=0.65 force=0.9 vibrato=0 human=0.8
-Crowd that shouts: voice=Ivor singers=6 apart=0.9 width=1 talk=0.9 rough=0.45 force=0.9 vibrato=0 human=1 level=-2.6
+Knox, preacher: voice=Knox talk=0.5 force=0.7 vibrato=0.05 human=0.7 vel=1
+Dax, floats: voice=Dax force=0.4 vibrato=0.2 scoop=0.45 glide=0.1 human=0.6 vel=1
+Raven, riot: voice=Raven talk=0.8 force=0.95 vibrato=0 human=0.8
+Crowd that shouts: voice=Ivor singers=6 apart=0.9 width=1 talk=0.75 force=0.95 vibrato=0 human=1 level=-2.6
 Cole and a shadow: voice=Cole singers=2 apart=0.5 width=0.4 force=0.4 level=-2.8
 = Others
 Choir of six: singers=6 apart=0.8 width=1 vibrato=0.3 human=0.6 vowel=oo level=-2.4

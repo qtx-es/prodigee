@@ -295,12 +295,10 @@ const HIGH: [u8; 3] = [62, 60, 57];
 const TOP: [u8; 3] = [65, 62, 60];
 
 fn voices(s: &mut Song) {
-    // he says it, higher than who talks, and each part takes more of his throat
+    // he says it, higher than who talks, and near the microphone when the band is quiet
     s.add("singer", "voice", "Knox, raps angry", json!({"semi": 3}));
-    s.turns("voice", "rough", &[(0.0, 0.22), (RISE - 2.0, 0.35), (RISE + 2.0 * BAR - 2.0, 0.45), (CHORUS - 2.0, 0.38), (VERSE2 - 2.0, 0.35), (RISE2 - 2.0, 0.4), (RISE2 + 2.0 * BAR - 2.0, 0.5), (CHORUS2 - 2.0, 0.42), (QUIET - 2.0, 0.0), (BUILD - 2.0, 0.15), (BUILD + BAR - 2.0, 0.35), (BUILD + 2.0 * BAR - 2.0, 0.55), (BUILD + 3.0 * BAR - 2.0, 0.8), (LAST - 2.0, 0.6), (LAST + 4.0 * BAR - 2.0, 0.7), (LAST + 8.0 * BAR - 2.0, 0.85), (STOP, 0.25)]);
-    s.turns("voice", "whisper", &[(0.0, 0.0), (QUIET - 2.0, 0.3), (BUILD - 2.0, 0.25), (BUILD + BAR - 2.0, 0.0), (STOP, 0.2)]);
-    s.turns("voice", "force", &[(0.0, 0.8), (QUIET - 2.0, 0.4), (BUILD - 2.0, 0.8)]);
-    // the throat is what is torn: the desk adds less of its own
+    s.turns("voice", "force", &[(0.0, 0.95), (QUIET - 2.0, 0.3), (BUILD - 2.0, 0.9)]);
+    s.turns("voice", "talk", &[(0.0, 0.75), (QUIET - 2.0, 0.45), (BUILD - 2.0, 0.75)]);
     s.add("preamp", "voice_iron", "Voice in front", json!({"drive": 4}));
     s.add("comp", "voice_rap", "Rap", json!({}));
     s.add("saturator", "voice_hot", "Hot tube", json!({"drive": 8}));

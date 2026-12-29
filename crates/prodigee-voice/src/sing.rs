@@ -3,7 +3,6 @@
 use crate::model::{Example, MEL, Model, RATE, Score};
 use crate::curve::{curve, moments};
 use crate::net::Rows;
-use crate::throat;
 use crate::weights::Store;
 use prodigee_core::dsp::{Noise, Resampler, fft};
 use prodigee_core::lyrics::Tongue;
@@ -13,8 +12,6 @@ use std::path::Path;
 
 /// The steps that the network was taught to do it in.
 const STEPS: usize = 4;
-/// The number of the example of who screams, after the three forces.
-const SCREAM: u8 = 3;
 /// The number of the first sound of Spanish, that was taught here.
 const SPANISH: usize = 2830;
 const FRAMES: f64 = 50.0;
@@ -98,7 +95,7 @@ pub fn score(p: &Phrase) -> Score {
 /// Somebody who sings, in one of their ways, by a few seconds of them.
 pub struct Person {
     pub name: String,
-    /// 0 soft, 1 as usual, 2 pushed, 3 screamed: not everybody has it.
+    /// 0 soft, 1 as usual, 2 pushed.
     pub force: u8,
     pub example: Example,
     /// What takes all of them to the same loudness.
@@ -143,9 +140,7 @@ impl Singers {
     /// `None` if `go_on` says that nobody wants it.
     pub fn sing(&self, p: &Phrase, go_on: &dyn Fn(f32) -> bool) -> Result<Option<Take>, String> {
         let name = prodigee_core::voice::NAMES[p.voice];
-        let find = |force: u8| self.people.iter().find(|x| x.name == name && x.force == force);
-        // who can scream has an example of it, and what is torn starts from there
-        let person = (p.way.rough > 0.0).then(|| find(SCREAM)).flatten().or_else(|| find(p.way.force)).ok_or_else(|| format!("{name} does not sing aside"))?;
+        let person = self.people.iter().find(|x| x.name == name && x.force == p.way.force).ok_or_else(|| format!("{name} does not sing aside"))?;
         let language = (p.tongue == Tongue::Spanish) as usize;
         if language == 1 && !self.spanish {
             return Err("the folder library/voices does not have Spanish".into());
@@ -157,28 +152,8 @@ impl Singers {
             dice.tick();
         }
         let noise = gauss(&mut dice, score.places.len() * MEL);
-        // the other ways of the same phrase: with the same noise they go at once, sound by sound
-        let air = (p.way.whisper > 0.0).then(|| find(0)).flatten();
-        let parts = 1 + (p.way.rough > 0.0) as usize + air.is_some() as usize;
-        let done = std::cell::Cell::new(0);
-        let sing = |example: &Example, score: &Score| {
-            let mel = self.model.sing(example, score, language, Rows { wide: MEL, x: noise.clone() }, STEPS, &|x| go_on((done.get() as f32 + x) / parts as f32))?;
-            done.set(done.get() + 1);
-            Some(self.model.sound(&mel))
-        };
-        let Some(mut x) = sing(&person.example, &score) else { return Ok(None) };
-        if parts > 1 {
-            // without a pitch that says how, a throat that screams does it, and another one whispers
-            let bare = Score { hertz: vec![0.0; score.hertz.len()], ..score.clone() };
-            if p.way.rough > 0.0 {
-                let Some(scream) = sing(&person.example, &bare) else { return Ok(None) };
-                x = throat::torn(p, &x, &scream, &score.hertz);
-            }
-            if let Some(near) = air {
-                let Some(whisper) = sing(&near.example, &bare) else { return Ok(None) };
-                x = throat::airy(p, &x, &whisper);
-            }
-        }
+        let Some(mel) = self.model.sing(&person.example, &score, language, Rows { wide: MEL, x: noise }, STEPS, go_on) else { return Ok(None) };
+        let x = self.model.sound(&mel);
         let mut y = finish(&x, person.gain);
         strength(p, &mut y);
         Ok(Some(Take::new(2.0 * RATE as f32, y.clone(), y)))

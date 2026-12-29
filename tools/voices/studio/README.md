@@ -14,7 +14,7 @@ The network that sings is [SoulX-Singer](https://github.com/Soul-AILab/SoulX-Sin
 | `full.py`, `alive.py` | the long network against the short one, and how much the pitch of a held note moves: ours against real ones |
 | `people.py` | (`people 16`, or `spanish NAME`) writes `library/voices/people` and `library/voices/spanish` |
 
-| `torn.py` | (`x 8`, with `EMVD` the folder of the Extreme Metal Vocals Dataset) adds to `people` those who shout and scream |
+| `metal.py` | (`x 8`, with `EMVD` the folder of the Extreme Metal Vocals Dataset) adds to `people` those who rap and shout |
 
 What had to be found out:
 
@@ -25,9 +25,9 @@ What had to be found out:
 - A vowel that is held in another note is said again with the kind 3, and its last consonants only in the last note.
 - In Spanish each sound has its exact moment. When they shared the syllable in equal parts, long notes came out as *le-le-le*.
 - With only the part that reads, Spanish stopped getting better at 0.278 of loss and long notes were repeated. With the addition inside of the layers it goes on.
-- Nobody of the first eight raps or shouts, because their pushed example is scales of a school of singing on five vowels, without a word. A screamed example is not enough either: with a pitch drawn for it, the network sings clean with the colour of that person (13 dB from what repeats to what does not, where the person has 1). **Without a pitch it screams as the example does** (1 dB), but it is understood worse (31 of 56 words, and 48 with the pitch). So the same phrase is made twice, from the same noise, which leaves both in step; the clean one goes through a throat that is torn (`throat.rs`), and the scream comes through in the accents. A whisper is the same with a soft example.
+- Nobody of the first eight raps or shouts, because their pushed example is scales of a school of singing on five vowels, without a word. A clear and high voice of somebody who comes from metal, that says words, is a better one.
+- **It does not scream.** With a pitch drawn for it, the network sings clean also from a screamed example. Without a pitch it tears as the example does, but to a person it is somebody who breathes in. That laid over the clean take, with noise and a throat torn by calculation, was the worst of all: *ghosts*. What is left to try is to teach it with real screams.
 - People who shout never hold a note: in 70 shouts of [BERSt](https://huggingface.co/datasets/chocobearz/BERSt) the pitch moves 37 semitones in a second, and in the first rap that was made here 7. `talk` draws that: up to the accent, and down.
 - Who shouts is some ten semitones over who talks: the notes of a rap have to be written higher.
-- A voice that is torn does not want a desk that tears it more: with the drive that the clean one had, words were lost.
 - Several of that collection say the words of songs that are known. Look for them before taking anybody: the four who are here had no match.
 - Write the sounds of the aligner in one form of Unicode (NFC) before looking for them: the nasal vowels come in two pieces.

@@ -201,8 +201,8 @@ pub fn low(which: usize) -> bool {
     matches!(NAMES[which.min(NAMES.len() - 1)], "Bruno" | "Hugo" | "Cole" | "Reed" | "Knox" | "Dax" | "Ivor")
 }
 
-/// Somebody who also shouts and screams.
-pub fn torn(voice: f64) -> bool {
+/// Somebody who comes from metal: they rap and shout.
+pub fn metal(voice: f64) -> bool {
     matches!(NAMES[which(voice)], "Knox" | "Dax" | "Ivor" | "Raven")
 }
 

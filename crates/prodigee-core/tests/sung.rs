@@ -90,23 +90,18 @@ fn the_demo_songs_bring_what_they_sing() {
     assert!(left.is_empty(), "nobody sings these: {left:?}");
 }
 
-/// One person whispers a part and screams another: each phrase is sung as the knobs
-/// are when it starts, and what was sung before there were these is still the same.
+/// One person sings a part and says another: each phrase is sung as the knobs are
+/// when it starts, and what was sung before is still the same.
 #[test]
 fn a_singer_changes_along_the_song() {
     let notes = [(0.0, 60, 4.0), (32.0, 62, 4.0)];
     let mut p = project(json!({"voice": "Knox"}), &notes, "stay stay", json!({}));
     let plain = sung::all(&p);
     let set = |p: &mut Project, op: Value| p.apply(&[serde_json::from_value::<Op>(op).unwrap()]).map(|_| ()).unwrap();
-    set(&mut p, json!({"op": "automate", "id": "s", "param": "rough", "points": [{"step": 0, "value": 0}, {"step": 40, "value": 0}, {"step": 40.1, "value": 0.8}]}));
-    let torn = sung::all(&p);
-    assert_eq!((torn[0].way.rough, torn[1].way.rough), (0.0, 0.8));
-    assert!(torn[0].key == plain[0].key && torn[1].key != plain[1].key);
-    for key in ["whisper", "talk"] {
-        let mut q = p.clone();
-        set(&mut q, json!({"op": "set", "id": "s", "params": {key: 0.5}}));
-        assert!(sung::moved(&q, &p) && sung::all(&q)[0].key != torn[0].key, "{key}");
-    }
+    set(&mut p, json!({"op": "automate", "id": "s", "param": "talk", "points": [{"step": 0, "value": 0}, {"step": 40, "value": 0}, {"step": 40.1, "value": 0.8}]}));
+    let said = sung::all(&p);
+    assert_eq!((said[0].way.talk, said[1].way.talk), (0.0, 0.8));
+    assert!(said[0].key == plain[0].key && said[1].key != plain[1].key);
     // whose voice it is, is said
     assert!(prodigee_core::library::credits(&p).iter().any(|c| c.contains("Extreme Metal Vocals")));
 }

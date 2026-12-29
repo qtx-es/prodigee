@@ -159,9 +159,8 @@ fn high(s: &mut Song) {
     s.moves("strings_ch", "level", &[(CALM + 128.0, -14.0), (CLIMB, -10.0), (THIRD - 4.0, -5.0)]);
 
     // somebody who smiles: a machine when it shouts, and a person when all of it is quiet
-    s.add("singer", "robot", "Knox, preacher", json!({"force": 0.7, "vibrato": 0.2, "whisper": 0}));
-    s.turns("robot", "rough", &[(0.0, 0.4), (SECOND - 34.0, 0.5), (CALM - 2.0, 0.0), (CLIMB, 0.6), (LAST - 34.0, 0.7), (LAST + 200.0, 0.85), (OUT, 0.0)]);
-    s.turns("robot", "whisper", &[(0.0, 0.0), (CALM - 2.0, 0.3), (CALM + 128.0, 0.18), (CALM + 192.0, 0.08), (CLIMB, 0.0), (OUT, 0.4)]);
+    s.add("singer", "robot", "Knox, preacher", json!({"force": 0.7, "vibrato": 0.2}));
+    s.turns("robot", "force", &[(0.0, 0.8), (CALM - 2.0, 0.6), (CLIMB, 0.8), (OUT, 0.6)]);
     s.turns("robot", "talk", &[(0.0, 0.6), (CALM - 2.0, 0.0), (CLIMB, 0.6), (OUT, 0.0)]);
     s.add("ladders", "robot_low", "Somebody bigger", json!({"mix": 0.3}));
     s.add("weather", "robot_wire", "A wire that sings", json!({"mix": 0.12}));
@@ -170,7 +169,7 @@ fn high(s: &mut Song) {
     s.chain("robot robot_low robot_wire robot_full robot_ch");
     s.moves("robot_low", "mix", &[(0.0, 0.3), (CALM - 1.0, 0.3), (CALM, 0.0), (CLIMB, 0.0), (CLIMB + 1.0, 0.3)]);
     s.moves("robot_wire", "mix", &[(0.0, 0.12), (CALM - 1.0, 0.12), (CALM, 0.0), (CLIMB, 0.0), (CLIMB + 1.0, 0.12)]);
-    s.turns("robot_ch", "level", &[(0.0, -2.5), (CALM - 2.0, 2.5), (CLIMB, -2.0), (OUT, 2.0)]);
+    s.turns("robot_ch", "level", &[(0.0, 0.2), (CALM - 2.0, 4.0), (CLIMB, 0.4), (OUT, 3.5)]);
     s.moves("robot_ch", "send2", &[(0.0, -30.0), (CALM - 1.0, -30.0), (CALM, -13.0), (CLIMB, -13.0), (CLIMB + 1.0, -30.0)]);
     let shows: Vec<N> = vec![(0.0, 53, 3.2, 0.95), (4.0, 53, 1.5, 0.75), (6.0, 53, 1.7, 0.8), (8.0, 56, 6.0, 1.0), (16.0, 53, 3.2, 0.95), (20.0, 51, 1.5, 0.75), (22.0, 53, 1.7, 0.85), (24.0, 58, 7.0, 1.0)];
     for (at, name) in [(FIRST - 32.0, "It shows them"), (SECOND - 32.0, "It shows them"), (THIRD - 32.0, "It shows them"), (LAST - 32.0, "It shows them"), (LAST + 224.0, "It shows them")] {

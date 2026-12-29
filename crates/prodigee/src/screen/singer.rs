@@ -74,7 +74,7 @@ pub(super) fn show(s: &mut Screen) {
         let about = match (here, voice::tongue(which as f64)) {
             (false, _) => "not made",
             (_, Tongue::Spanish) => "español",
-            _ if voice::torn(which as f64) => "english, torn",
+            _ if voice::metal(which as f64) => "english, metal",
             _ => "english",
         };
         text.text(pos2(card.left() + 29.0, card.top() + 27.0), Align2::LEFT_TOP, about, FontId::proportional(10.0), shade(ink, 0.75));

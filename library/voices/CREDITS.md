@@ -7,7 +7,7 @@ They are sung by a network, [SoulX-Singer](https://github.com/Soul-AILab/SoulX-S
 | File | From | By | License |
 |---|---|---|---|
 | `people`: Alba, Vera, Bruno, Hugo, Skye, June, Cole and Reed | [VocalSet 1.2](https://zenodo.org/records/1442513): three examples of some seconds of each of eight singers (f7, f3, m7, m11, f5, f9, m3, m6), singing soft, as usual and pushed, as a spectrum and its pitch | J. Wilkins, P. Seetharaman, A. Wahl and B. Pardo, 2018 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
-| `people`: Knox, Dax, Ivor and Raven | [Extreme Metal Vocals Dataset 1.1](https://zenodo.org/records/17813678): four examples of some seconds of each of four of its singers (27, 15, 19 and 20), with a clear voice low, middle and high, and in a hardcore scream, as a spectrum and its pitch | M. Tailleur, J. Pinquier, L. Millot, C. Vogel, M. Lagrange, A. Marmoret and B. Pasdeloup, 2025 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| `people`: Knox, Dax, Ivor and Raven | [Extreme Metal Vocals Dataset 1.1](https://zenodo.org/records/17813678): three examples of some seconds of each of four of its singers (27, 15, 19 and 20), with a clear voice low, middle and high, as a spectrum and its pitch | M. Tailleur, J. Pinquier, L. Millot, C. Vogel, M. Lagrange, A. Marmoret and B. Pasdeloup, 2025 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | `spanish`: what the network learnt here to sing in Spanish | [The Sharvard Corpus](https://zenodo.org/records/3547446) | V. Aubanel, M. L. García Lecumberri and M. Cooke, 2014 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 
 Their names are invented. What is sung in `library/sung` was made with them, for the demo songs.

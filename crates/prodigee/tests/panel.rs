@@ -2455,7 +2455,7 @@ fn a_singer_is_chosen_by_its_card() {
     h.run_steps(3);
     let get = |h: &Harness<App>, key: &str| h.state().project().module("s").unwrap().params.get(key).copied().unwrap_or(0.0);
     shot(&mut h, "singer_studio");
-    assert!(h.query_by_label("s turn").is_some() && h.query_by_label("s rough").is_some() && h.query_by_label("s size").is_none());
+    assert!(h.query_by_label("s turn").is_some() && h.query_by_label("s force").is_some() && h.query_by_label("s rough").is_none());
     h.get_by_label("s June").click();
     h.run_steps(3);
     assert_eq!(prodigee_core::voice::NAMES[get(&h, "voice") as usize], "June");
@@ -2469,7 +2469,7 @@ fn a_singer_is_chosen_by_its_card() {
     h.get_by_label("s Mine").click();
     h.run_steps(3);
     shot(&mut h, "singer_live");
-    assert!(h.query_by_label("s turn").is_none() && h.query_by_label("s size").is_some());
+    assert!(h.query_by_label("s turn").is_none() && h.query_by_label("s rough").is_some());
 }
 
 /// All that can be added is in view in a screen of a common size.

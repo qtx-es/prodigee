@@ -227,9 +227,7 @@ fn strings(s: &mut Song) {
 
 fn voices(s: &mut Song) {
     s.add("singer", "voice", "Skye, close", json!({"force": 0.5, "vel": 0.8, "scoop": 0.4, "human": 0.55}));
-    // she nearly says the verses, opens in what she asks for, and it breaks her a little the last time
-    s.turns("voice", "whisper", &[(0.0, 0.3), (CHORUS - 2.0, 0.12), (THIRD - 2.0, 0.28), (AGAIN - 2.0, 0.1), (BRIDGE - 2.0, 0.35), (LAST - 2.0, 0.06), (OUT - 2.0, 0.4)]);
-    s.turns("voice", "rough", &[(0.0, 0.0), (CHORUS - 2.0, 0.08), (THIRD - 2.0, 0.0), (AGAIN - 2.0, 0.14), (BRIDGE - 2.0, 0.0), (LAST - 2.0, 0.22), (OUT - 2.0, 0.0)]);
+    // she nearly says the verses, and opens in what she asks for
     s.turns("voice", "talk", &[(0.0, 0.12), (CHORUS - 2.0, 0.0), (THIRD - 2.0, 0.12), (AGAIN - 2.0, 0.0), (BRIDGE - 2.0, 0.2), (LAST - 2.0, 0.0)]);
     s.turns("voice", "force", &[(0.0, 0.5), (AGAIN - 2.0, 0.6), (BRIDGE - 2.0, 0.5), (LAST - 2.0, 0.7), (OUT - 2.0, 0.45)]);
     s.add("preamp", "voice_iron", "Voice in front", json!({}));
@@ -257,7 +255,7 @@ fn voices(s: &mut Song) {
     s.says("voice", "Slow lightning, stay with me tonight.");
 
     // the others only come when they are asked to stay
-    s.add("singer", "others", "Doubled", json!({"voice": "Skye", "whisper": 0.25, "scoop": 0.35, "human": 0.55}));
+    s.add("singer", "others", "Doubled", json!({"voice": "Skye", "scoop": 0.35, "human": 0.55}));
     s.add("channel", "others_ch", "", json!({"level": -2, "send2": -10, "hpf_on": "on", "hpf": 200, "hmf": -2, "hmf_freq": 2500}));
     s.chain("others others_ch");
     let low: Vec<N> = STAY.iter().map(|&(x, p, l, v)| (x, match p { 74 => 70, 72 => 69, 70 => 67, 69 => 65, 67 => 62, _ => 62 }, l, v * 0.8)).collect();

@@ -340,8 +340,6 @@ const OPEN_WIDE: [&[u8]; 4] = [&[49, 57, 59, 64], &[52, 56, 59, 66], &[49, 56, 6
 fn voices(s: &mut Song) {
     // one that whispers and then sings
     s.add("singer", "voice", "Alba, close", json!({"level": -3, "force": 0.6, "vel": 1, "scoop": 0.4, "human": 0.55}));
-    s.turns("voice", "whisper", &[(0.0, 0.35), (BREATH, 0.28), (HONEY - 2.0, 0.12), (NOTHING, 0.42), (ALL - 2.0, 0.05), (AFTER, 0.45)]);
-    s.turns("voice", "rough", &[(0.0, 0.0), (HONEY - 2.0, 0.08), (HONEY + 126.0, 0.14), (NOTHING, 0.0), (ALL - 2.0, 0.2), (ALL + 126.0, 0.3), (AFTER, 0.0)]);
     s.turns("voice", "vibrato", &[(0.0, 0.2), (HONEY - 2.0, 0.4), (NOTHING, 0.2), (ALL - 2.0, 0.5), (AFTER, 0.15)]);
     s.add("saturator", "voice_warm", "Warm voice", json!({}));
     s.add("comp", "voice_comp", "Voice, even", json!({}));
