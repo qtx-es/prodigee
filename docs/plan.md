@@ -108,11 +108,11 @@ In this order. What was here already gets the new part; the rest is a new module
 - [ ] A screen of its own for each new instrument of these rounds
 
 ### 2. Space, time and pitch
-- [ ] Reverb with nine more algorithms: huge and inverted spaces, plates of several metals, distance with early reflections apart, spring, gated, backwards
-- [ ] Delays with characters: tape, buckets, digital of the first years, diffused, backwards, with pitch
-- [ ] Two pitch shifters with delay, feedback and filter
-- [ ] Rotary speaker by itself
-- [ ] Distortion matrix: stages in any order with feedback and filters; many more curves in `heat`
+- [x] Reverb with nine more algorithms: huge and inverted spaces, plates of several metals, distance with early reflections apart, spring, gated, backwards
+- [x] Delays with characters: tape, buckets, digital of the first years, diffused, backwards, with pitch
+- [x] Two pitch shifters with delay, feedback and filter
+- [x] Rotary speaker by itself
+- [x] Distortion matrix: stages in any order with feedback and filters; many more curves in `heat`
 
 ### 3. Instruments
 - [ ] Analog polyphonic synth with circuits to choose: oscillators, five filters without delay in their loop, envelopes, and voices that are not equal

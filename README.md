@@ -142,11 +142,15 @@ With a track chosen, an effect of **Add** goes into it already plugged in, and t
 | Saturator | a 12AX7 stage from Koren's equations, a transformer with the memory of its iron, or a desk |
 | Tape Machine | the hysteresis of Jiles and Atherton as in [Chowdhury, 2019](https://dafx.de/paper-archive/details/Z5Ow_E5YHVxvndTAyeEuzA), the losses of the head, its bump, wow and flutter |
 | Distortion | seven shapes |
-| Multiband Drive | lows, mids and highs, each with its own dirt |
+| Multiband Drive | lows, mids and highs, each with its own dirt, of eighteen curves |
+| Bad Weather | three distortions in any order, side by side, by bands or middle and sides, with a filter each, movement, and a feedback tuned to a note |
 | Moving Filter | two filters that an LFO in time and the level of the sound move |
 | Modulation | chorus, ensemble, flanger, phaser, vibrato, tremolo |
 | Echo | in time, clean or as an old tape |
 | Reverb | sixteen lines that feed each other through an orthogonal matrix with [diffusion inside](https://arxiv.org/abs/1912.08888), five spaces, a decay for the lows and another for the highs, freeze, shimmer and ducking |
+| Nine Skies | nine spaces that are not rooms, or almost: a horizon without walls, plates of steel, gold and glass, a source that goes away, springs, a wall that is cut, backwards, and a cloud |
+| Two Ladders | two voices at another pitch, with delay, filter, and a feedback that makes them climb |
+| Merry-go-round | a horn and a drum that turn, each one with its weight |
 | Stereo | width, and the lows in the center |
 | Sweeper | a phaser of up to 40 stages, a flanger or a filter, moved by an LFO, by the level or by hits |
 | Quartet | four ways to make many out of one: chorus, old chips, partial by partial and grains |

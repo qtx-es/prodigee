@@ -139,7 +139,7 @@ impl Reverb {
 }
 
 /// An echo that only changes the phase.
-fn pass(line: &mut Delay, x: f64, delay: f64, k: f64) -> f64 {
+pub(super) fn pass(line: &mut Delay, x: f64, delay: f64, k: f64) -> f64 {
     let old = line.read(delay - 1.0);
     let new = x - k * old;
     line.push(new);
@@ -147,7 +147,7 @@ fn pass(line: &mut Delay, x: f64, delay: f64, k: f64) -> f64 {
 }
 
 /// Mixes all with all, without losing nor adding anything.
-fn hadamard(x: &mut [f64; LINES]) {
+pub(super) fn hadamard(x: &mut [f64; LINES]) {
     let mut half = LINES / 2;
     while half > 0 {
         for i in (0..LINES).filter(|i| i & half == 0) {

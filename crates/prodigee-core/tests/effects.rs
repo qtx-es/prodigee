@@ -80,6 +80,10 @@ fn the_engine_makes_up_for_what_each_effect_takes() {
         ("heater", json!({"mix": 0})),
         ("exciter", json!({"mix": 0})),
         ("drum_bus", json!({"mix": 0})),
+        ("skies", json!({"mix": 0})),
+        ("ladders", json!({"mix": 0})),
+        ("merry", json!({"mix": 0})),
+        ("weather", json!({"mix": 0})),
         ("stereo", json!({})),
         ("grinder", json!({"mix": 0})),
         ("curves", json!({"mix": 0})),
@@ -724,6 +728,10 @@ fn the_new_dirt_does_not_alias() {
         ("density", json!({"amount": 1, "curve": 0})),
         ("exciter", json!({"air": 1})),
         ("drum_bus", json!({"dirt": 0.8, "clip": 4})),
+        ("merry", json!({"speed": "stop", "drive": 0.8})),
+        ("weather", json!({"a_drive": 18, "c_filter": "off"})),
+        ("weather", json!({"a_bend": "corners", "a_drive": 15, "b_mix": 0, "c_filter": "off"})),
+        ("weather", json!({"a_bend": "one side", "a_drive": 18, "b_mix": 0, "c_filter": "off"})),
     ] {
         let [l, _] = through(kind, params, &x, &x, 0.0);
         let first = tone(&l[20000..68000], 5000.0);
@@ -825,11 +833,13 @@ fn the_song_is_finished_by_listening() {
         {"op": "connect", "from": "end.out", "to": "out.insert_return"}])).unwrap();
     p.apply(&ops).unwrap();
     let takes = Takes::new();
-    for lufs in [-14.0, -9.0] {
+    std::thread::scope(|scope| for lufs in [-14.0, -9.0] {
+        let (p, takes) = (&p, &takes);
+        scope.spawn(move || {
         let mut q = p.clone();
-        let ops = prodigee_core::modules::finisher::ops_to_finish(&q, &takes, "end", lufs).unwrap();
+        let ops = prodigee_core::modules::finisher::ops_to_finish(&q, takes, "end", lufs).unwrap();
         q.apply(&ops).unwrap();
-        let sound = render(&q, &takes, SR, 0.0, q.end(), 0.0, &["out"]).tracks.remove("out").unwrap();
+        let sound = render(&q, takes, SR, 0.0, q.end(), 0.0, &["out"]).tracks.remove("out").unwrap();
         let now = prodigee_core::analysis::measure(&sound, SR);
         let end = q.module("end").unwrap();
         let of = |key: &str| end.get(end.spec().param(key).unwrap());
@@ -837,6 +847,102 @@ fn the_song_is_finished_by_listening() {
         assert!((now.loudness_lufs - lufs).abs() < 1.2, "{}", now.loudness_lufs);
         assert!(sound.iter().map(|x| to_db(true_peak(x))).fold(-90.0, f64::max) < -0.8);
         assert!(of("air") > 0.0);
-    }
+        });
+    });
     assert!(prodigee_core::modules::finisher::ops_to_finish(&p, &takes, "dark", -10.0).is_err());
+}
+
+#[test]
+fn each_sky_lasts_what_it_says() {
+    let mut click = vec![0.0; 4800];
+    click[1000] = 1.0;
+    for sky in ["horizon", "steel", "gold", "glass", "distance", "spring", "cloud"] {
+        for decay in [1.5f64, 5.0] {
+            let params = json!({"sky": sky, "size": 0.4, "decay": decay, "high_decay": 0.4, "damp": 5000, "low_cut": 10, "high_cut": 20000, "mix": 1, "predelay": 0});
+            let [l, r] = through("skies", params, &click, &click, decay * 1.6);
+            let (mid, high) = (fade(&l, 500.0, 1500.0), fade(&l, 9000.0, 14000.0));
+            println!("{sky} {decay}: {mid:.2} {high:.2}");
+            assert!((mid / decay - 1.0).abs() < 0.3, "{sky}: {mid} s and not {decay}");
+            assert!(high < mid, "{sky}: {mid} {high}");
+            let (a, b) = (&l[4800..], &r[4800..]);
+            let alike = a.iter().zip(b).map(|(a, b)| a * b).sum::<f64>() / (a.iter().map(|a| a * a).sum::<f64>() * b.iter().map(|a| a * a).sum::<f64>()).sqrt();
+            assert!(alike.abs() < if sky == "spring" { 0.8 } else { 0.35 }, "{sky}: both sides are alike, {alike}");
+        }
+    }
+}
+
+#[test]
+fn walls_are_cut_and_what_goes_backwards_grows() {
+    let mut click = vec![0.0; 4800];
+    click[1000] = 1.0;
+    let of = |params: serde_json::Value| through("skies", params, &click, &click, 1.5)[0].clone();
+    let l = of(json!({"sky": "gated", "decay": 0.4, "mix": 1, "predelay": 0}));
+    let part = |l: &[f64], from: f64, to: f64| level(&l[1000 + (from * SR) as usize..1000 + (to * SR) as usize]);
+    assert!((part(&l, 0.05, 0.15) - part(&l, 0.25, 0.35)).abs() < 5.0 && part(&l, 0.6, 0.8) < part(&l, 0.25, 0.35) - 30.0, "{} {} {}", part(&l, 0.05, 0.15), part(&l, 0.25, 0.35), part(&l, 0.6, 0.8));
+    let l = of(json!({"sky": "backwards", "decay": 0.8, "mix": 1, "predelay": 0}));
+    assert!(part(&l, 0.6, 0.78) > part(&l, 0.1, 0.3) + 12.0 && part(&l, 1.1, 1.3) < part(&l, 0.6, 0.78) - 30.0);
+    let l = of(json!({"sky": "horizon", "rise": 0.8, "decay": 2, "mix": 1, "predelay": 0}));
+    assert!(part(&l, 0.45, 0.65) > part(&l, 0.0, 0.12) + 4.0, "it does not rise: {} {}", part(&l, 0.45, 0.65), part(&l, 0.0, 0.12));
+}
+
+#[test]
+fn a_ladder_goes_to_its_note_without_fluttering() {
+    // a chord: the pieces have to match for all of its notes
+    let x: Vec<f64> = (0..96000).map(|i| [220.0, 277.18, 329.63].iter().map(|f| 0.12 * (TAU * f * i as f64 / SR).sin()).sum()).collect();
+    for semis in [-12, -5, 3, 7, 12] {
+        let up = 2f64.powf(semis as f64 / 12.0);
+        let [l, _] = through("ladders", json!({"a_semi": semis, "a_pan": 0, "b_level": -60, "mix": 1}), &x, &x, 0.0);
+        let l = &l[40000..88000];
+        let right = [220.0, 277.18, 329.63].map(|f| (-4..=4).map(|h| tone(l, f * up + h as f64)).fold(-200.0, f64::max));
+        let wrong = [220.0f64, 277.18, 329.63].map(|f| tone(l, f * up * 1.03).max(tone(l, f * up * 0.97)));
+        println!("{semis}: {right:.1?} {wrong:.1?} {:.1}", level(l) - level(&x));
+        for (right, wrong) in right.iter().zip(wrong) {
+            assert!(*right > -26.5 && wrong < right - 12.0, "{semis}: {right} {wrong}");
+        }
+    }
+    let hit: Vec<f64> = (0..96000).map(|i| if i < 2000 { 0.5 * (TAU * 500.0 * i as f64 / SR).sin() } else { 0.0 }).collect();
+    // each repeat, one octave more
+    let [l, _] = through("ladders", json!({"a_semi": 12, "a_delay": 0.4, "a_back": 0.7, "a_pan": 0, "b_level": -60, "mix": 1}), &hit, &hit, 0.0);
+    let near = |from: f64, freq: f64| { let a = (from * SR) as usize; tone(&l[a..a + 6000], freq) };
+    assert!(near(0.4, 1000.0) > near(0.4, 2000.0) + 10.0 && near(0.84, 2000.0) > near(0.84, 1000.0) + 10.0, "{} {} {} {}", near(0.4, 1000.0), near(0.4, 2000.0), near(0.84, 2000.0), near(0.84, 1000.0));
+}
+
+#[test]
+fn the_box_turns() {
+    let x = sine(3000.0, 0.3, 6.0);
+    let [l, r] = through("merry", json!({"speed": "fast", "quick": 6, "horn_time": 0.1, "drive": 0, "wood": 0}), &x, &x, 0.0);
+    // six times a second it is louder, and not at the same time in both sides
+    let slow = |x: &[f64]| -> Vec<f64> { x[96000..].as_chunks::<480>().0.iter().map(|c| level(c)).collect() };
+    let (a, b) = (slow(&l), slow(&r));
+    let (most, least) = (a.iter().copied().fold(f64::MIN, f64::max), a.iter().copied().fold(f64::MAX, f64::min));
+    assert!(most - least > 6.0, "{most} {least}");
+    let peaks = a.windows(3).filter(|w| w[1] > w[0] && w[1] >= w[2] && w[1] > most - 1.5).count() as f64 / (a.len() as f64 / 100.0);
+    assert!((peaks - 6.18).abs() < 0.6, "{peaks} turns in a second");
+    assert!(a.iter().zip(&b).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max) > 3.0);
+}
+
+/// Whatever is chosen, the storm stays inside: every curve with every route, all
+/// back into itself.
+#[test]
+fn bad_weather_does_not_get_out_of_hand() {
+    let x = noise(0.6, 0.7, 6);
+    let spec = prodigee_core::catalog::spec("weather").unwrap();
+    let names = |key: &str| match spec.param(key).unwrap().scale { prodigee_core::catalog::Scale::Choice(names) => names, _ => panic!() };
+    std::thread::scope(|scope| {
+        for (n, bend) in names("a_bend").iter().enumerate() {
+            let (x, routes, filters) = (&x, names("route"), names("a_filter"));
+            scope.spawn(move || {
+                for (k, route) in routes.iter().enumerate() {
+                    for back in [0.0, 1.0, -1.0] {
+                        let filter = filters[(n + k) % filters.len()];
+                        let [l, r] = through("weather", json!({"route": route, "a_bend": bend, "a_drive": 42, "b_bend": bend, "b_drive": 20, "a_filter": filter, "a_reso": 1, "b_filter": "peak", "b_reso": 1, "back": back, "a_level": 12}), x, x, 0.5);
+                        let top = l.iter().chain(&r).fold(0.0f64, |m, x| m.max(x.abs()));
+                        assert!(top.is_finite() && top < 32.0, "{bend}, {route}, {filter}, {back}: {top}");
+                        let mean = l[l.len() - 12000..].iter().sum::<f64>() / 12000.0;
+                        assert!(mean.abs() < 0.05, "{bend}, {route}, {back}: it stands at {mean}");
+                    }
+                }
+            });
+        }
+    });
 }

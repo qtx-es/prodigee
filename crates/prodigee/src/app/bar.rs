@@ -10,8 +10,8 @@ const SHELVES: [&[(&str, &[&str])]; 5] = [
     &[("Synthesizers", &["synth", "twin", "modular", "graintable", "prism", "bassline", "layers", "operators", "object"]), ("Samplers", &["sampler", "elastic", "slicer"])],
     &[("Keyboards and strings", &["piano", "electric", "organ", "real_guitar", "guitar", "mallets", "world"]), ("Voice", &["singer", "choir", "tuner"]), ("Drums", &["beat_drum", "drums_808", "drums", "pads"]), ("Sound and MIDI", &["audio", "midi_out"])],
     &[(BEFORE, &["arp", "chords", "note_echo", "note_tool", "chance", "drummer", "lanes", "beat", "steps"]), ("Control", &["lfo", "twolfo", "curve", "blend", "knobs"]), (OTHERS, &["channel", "mixer", "mixer14"])],
-    &[("Tone", &["equalizer", "eq", "filter", "stereo"]), ("Dynamics", &["finisher", "comp", "multiband", "limiter", "gate", "deesser", "transient", "drum_bus", "density", "pump", "gain"]), ("Dirt", &["amp", "preamp", "heater", "exciter", "saturator", "tape", "drive", "heat"])],
-    &[("Space and time", &["reverb", "space", "delay", "echo"]), ("Movement", &["modulation", "sweeper", "quartet", "unison"]), ("Strange", &["vocoder", "trigate", "grinder", "curves", "retro"])],
+    &[("Tone", &["equalizer", "eq", "filter", "stereo"]), ("Dynamics", &["finisher", "comp", "multiband", "limiter", "gate", "deesser", "transient", "drum_bus", "density", "pump", "gain"]), ("Dirt", &["amp", "preamp", "heater", "exciter", "saturator", "tape", "drive", "heat", "weather"])],
+    &[("Space and time", &["reverb", "skies", "space", "delay", "echo", "ladders"]), ("Movement", &["modulation", "merry", "sweeper", "quartet", "unison"]), ("Strange", &["vocoder", "trigate", "grinder", "curves", "retro"])],
 ];
 const BEFORE: &str = "Before an instrument";
 const OTHERS: &str = "Mixers and others";

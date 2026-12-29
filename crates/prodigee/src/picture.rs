@@ -30,7 +30,7 @@ pub fn of(params: &[Param]) -> Option<Picture> {
     }
     let cut = params.iter().position(|p| ["Cutoff", "Freq"].contains(&p.label) && p.unit == "Hz")?;
     let ring = named(&["Reso", "Peak"])?;
-    let kind = params.iter().position(|p| p.label == "Type" && matches!(p.scale, Scale::Choice(_)));
+    let kind = params.iter().position(|p| ["Type", "Filter"].contains(&p.label) && matches!(p.scale, Scale::Choice(_)));
     Some(Picture::Filter(kind, cut, ring))
 }
 

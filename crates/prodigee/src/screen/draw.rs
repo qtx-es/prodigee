@@ -2,7 +2,7 @@
 //! 64 bits, and what is drawn with 32.
 
 use prodigee_core::dsp;
-use prodigee_core::modules::{comp, equalizer, filter, reverb};
+use prodigee_core::modules::{comp, equalizer, filter, reverb, skies, weather};
 use prodigee_core::ops::Op;
 use prodigee_core::tone;
 
@@ -41,6 +41,15 @@ pub fn filtered(kind: usize, cutoff: f32, reso: f32, freq: f32) -> f32 {
 /// Seconds that each frequency lasts in the reverb.
 pub fn fade(values: &[f32], freq: f32) -> f32 {
     reverb::fade(&up(values), freq as f64) as f32
+}
+/// How loud a sky is so many seconds after a hit, in dB.
+pub fn sky(values: &[f32], t: f32) -> f32 {
+    skies::seen(&up(values), t as f64) as f32
+}
+/// What a stage of the distortion makes of each level.
+pub fn bent(values: &[f32], stage: usize, levels: &[f32]) -> Vec<f32> {
+    let values = up(values);
+    levels.iter().map(|x| weather::seen(&values, stage, *x as f64) as f32).collect()
 }
 /// The power of each part of the spectrum.
 pub fn powers(x: &[f32]) -> Vec<f32> {

@@ -1,25 +1,25 @@
+use super::bends::{BENDS, curve, heard as loud, tick};
 use crate::catalog::{Place, Preset, Spec, Track, audio, choice, lin, log};
 use crate::dsp::{Fine, Quad, Ramp, Smooth, Split, Still, db, to_db};
 use crate::engine::{BLOCK, Context, Inputs, Processor, SAID, Signal};
 
-const STYLES: &[&str] = &["warm", "tube", "clip", "diode", "fold", "fuzz"];
 
 crate::params! {
     low_freq: log("Low to mid", "Bands", 40.0, 1000.0, 180.0, "Hz"),
     high_freq: log("Mid to high", "Bands", 1000.0, 12000.0, 3200.0, "Hz"),
     level: lin("Level", "Bands", -24.0, 12.0, 0.0, "dB"),
     mix: lin("Mix", "Bands", 0.0, 1.0, 1.0, ""),
-    low_style: choice("Style", "Low", STYLES, 0),
+    low_style: choice("Style", "Low", BENDS, 0),
     low_drive: lin("Drive", "Low", 0.0, 42.0, 6.0, "dB"),
     low_bias: lin("Bias", "Low", 0.0, 1.0, 0.0, ""),
     low_level: lin("Level", "Low", -18.0, 18.0, 0.0, "dB"),
     low_mix: lin("Mix", "Low", 0.0, 1.0, 1.0, ""),
-    mid_style: choice("Style", "Mid", STYLES, 0),
+    mid_style: choice("Style", "Mid", BENDS, 0),
     mid_drive: lin("Drive", "Mid", 0.0, 42.0, 6.0, "dB"),
     mid_bias: lin("Bias", "Mid", 0.0, 1.0, 0.0, ""),
     mid_level: lin("Level", "Mid", -18.0, 18.0, 0.0, "dB"),
     mid_mix: lin("Mix", "Mid", 0.0, 1.0, 1.0, ""),
-    high_style: choice("Style", "High", STYLES, 0),
+    high_style: choice("Style", "High", BENDS, 0),
     high_drive: lin("Drive", "High", 0.0, 42.0, 6.0, "dB"),
     high_bias: lin("Bias", "High", 0.0, 1.0, 0.0, ""),
     high_level: lin("Level", "High", -18.0, 18.0, 0.0, "dB"),
@@ -55,31 +55,6 @@ const PRESETS: &[Preset] = &[
 ];
 
 /// What each style does, and its integral. `z` is the sound with its gain.
-fn curve(style: usize, z: f64) -> f64 {
-    match style {
-        0 => z.tanh(),
-        // the grid conducts before the plate closes
-        1 => if z > 0.0 { 1.0 - (-z).exp() } else { 1.4 * (z / 1.4).tanh() },
-        2 => z.clamp(-1.0, 1.0),
-        3 => z / (1.0 + z * z).sqrt(),
-        4 => z.sin(),
-        _ => if z > 0.0 { z.tanh() } else { 0.45 * (z / 0.45).tanh() },
-    }
-}
-
-fn integral(style: usize, z: f64) -> f64 {
-    let ln_cosh = |x: f64| x.abs() + (-2.0 * x.abs()).exp().ln_1p() - std::f64::consts::LN_2;
-    let bent = |z: f64, k: f64| k * k * ln_cosh(z / k);
-    match style {
-        0 => ln_cosh(z),
-        1 => if z > 0.0 { z + (-z).exp() - 1.0 } else { bent(z, 1.4) },
-        2 => if z.abs() < 1.0 { 0.5 * z * z } else { z.abs() - 0.5 },
-        3 => (1.0 + z * z).sqrt(),
-        4 => -z.cos(),
-        _ => if z > 0.0 { ln_cosh(z) } else { bent(z, 0.45) },
-    }
-}
-
 struct Heat {
     split: Split,
     up: [Quad; 3],
@@ -115,13 +90,13 @@ impl Processor for Heat {
             let (style, drive, bias, level, mix) = (q[0] as usize, 10f64.powf(q[1] / 20.0), q[2] * 0.7, 1.0 + (db(q[3]) - 1.0) * whole, q[4] * whole);
             // a sound of -17 dB comes out as loud as it came in
             const USUAL: f64 = 0.14;
-            let heard = (curve(style, bias + USUAL * drive) - curve(style, bias - USUAL * drive)).abs() / 2.0;
+            let heard = if style > 5 { loud(style, bias, drive).max(0.02) } else { (curve(style, bias + USUAL * drive) - curve(style, bias - USUAL * drive)).abs() / 2.0 };
             let make = USUAL / if style == 4 { heard.max(0.5 * (USUAL * drive).min(1.0)) } else { heard };
             if !self.settled {
                 self.gains[k].jump(drive);
                 self.makes[k].jump(make);
                 for (smooth, still) in self.smooth[k].iter_mut().zip(&mut self.still[k]) {
-                    smooth.tick(bias, |z| curve(style, z), |z| integral(style, z));
+                    tick(smooth, style, bias);
                     still.rest(curve(style, bias));
                 }
             }
@@ -135,7 +110,7 @@ impl Processor for Heat {
             for c in 0..2 {
                 for (i, x) in fine[c].iter_mut().enumerate() {
                     let z = *x * gains[i / 4];
-                    let y = self.smooth[k][c].tick(z + bias, |z| curve(style, z), |z| integral(style, z));
+                    let y = tick(&mut self.smooth[k][c], style, z + bias);
                     let y = self.still[k][c].tick(y, 0.99985);
                     before += z * z;
                     bent += y * y;

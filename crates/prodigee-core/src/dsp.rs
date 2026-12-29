@@ -458,6 +458,7 @@ impl Dry {
     }
 }
 
+#[derive(Clone)]
 pub struct Delay {
     data: Vec<f64>,
     at: usize,

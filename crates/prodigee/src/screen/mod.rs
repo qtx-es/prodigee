@@ -10,6 +10,7 @@ mod players;
 mod plugin;
 pub mod samples;
 mod shape;
+mod space;
 
 pub use equalizer::keys;
 
@@ -34,6 +35,9 @@ pub fn height(spec: &Spec) -> f32 {
         "multiband" | "heat" => 176.0,
         "filter" | "reverb" => 146.0,
         "organ" => 150.0,
+        "weather" => 150.0,
+        "skies" | "ladders" => 120.0,
+        "merry" => 150.0,
         "sampler" | "slicer" | "elastic" | "pads" | "curve" => samples::height(spec.kind) + 6.0,
         kind if spec.player() => players::height(kind) + 6.0,
         _ => 0.0,
@@ -90,6 +94,10 @@ pub fn show(ui: &mut Ui, rect: Rect, module: &Module, project: &Project, takes: 
         "heat" => bands::heat(&mut s),
         "filter" => shape::filter(&mut s),
         "organ" => shape::bars(&mut s),
+        "weather" => space::weather(&mut s),
+        "skies" => space::skies(&mut s),
+        "ladders" => space::ladders(&mut s),
+        "merry" => space::merry(&mut s),
         "sampler" | "slicer" | "elastic" | "pads" | "curve" => samples::show(&mut s, takes),
         _ if module.spec().player() => players::show(&mut s),
         _ => shape::reverb(&mut s),

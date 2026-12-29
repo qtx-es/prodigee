@@ -623,7 +623,7 @@ fn effects_are_plugged_in_where_they_are_asked() {
 fn the_effects_show_what_they_do() {
     let mut p = demo::project();
     let first = p.modules.len();
-    let kinds = ["comp", "multiband", "limiter", "gate", "deesser", "heat", "filter", "reverb"];
+    let kinds = ["comp", "multiband", "limiter", "gate", "deesser", "heat", "filter", "reverb", "weather", "skies", "ladders", "merry"];
     for kind in kinds {
         p.apply(&p.ops_to_insert(kind, "drums")).unwrap();
     }
@@ -639,7 +639,7 @@ fn the_effects_show_what_they_do() {
         p.apply(&[prodigee_core::ops::Op::Move { id, index: i }]).unwrap();
     }
     assert_eq!(p.modules.len(), first + kinds.len());
-    let mut h = sized(p, MockHttpClient::new(), 2724.0);
+    let mut h = sized(p, MockHttpClient::new(), 4300.0);
     let get = |h: &Harness<App>, id: &str, key: &str| {
         let project = h.state().project();
         let m = project.module(id).unwrap();
@@ -655,6 +655,9 @@ fn the_effects_show_what_they_do() {
         ("heat1 mid_drive", "heat1", "mid_drive", vec2(0.0, -20.0)),
         ("filter1 a", "filter1", "a_cutoff", vec2(60.0, 0.0)),
         ("reverb1 tail", "reverb1", "decay", vec2(0.0, -20.0)),
+        ("weather1 b_drive", "weather1", "b_drive", vec2(0.0, -20.0)),
+        ("skies1 tail", "skies1", "decay", vec2(20.0, 0.0)),
+        ("ladders1 a", "ladders1", "a_semi", vec2(0.0, 30.0)),
     ] {
         // the label of the knob is the same: the handle is drawn first
         let at = h.get_all_by_label(handle).next().unwrap().rect().center();
