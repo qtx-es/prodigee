@@ -169,6 +169,10 @@ fn guitars(s: &mut Song) {
     }
     // it starts small, as behind a door, in the middle
     s.moves("left_radio", "mix", &[(0.0, 1.0), (BAND - 0.1, 1.0), (BAND, 0.0)]);
+    // they leave room for who shouts over them
+    for (id, level) in [("left_ch", 1.5), ("right_ch", 4.0)] {
+        s.turns(id, "level", &[(0.0, level), (RISE - 2.0, level - 1.5), (CHORUS - 2.0, level - 3.0), (RIFF2, level), (VERSE2, level - 0.5), (RISE2 - 2.0, level - 1.5), (CHORUS2 - 2.0, level - 3.0), (SOLO, level), (LAST - 2.0, level - 2.5), (STOP, level)]);
+    }
     s.moves("left_ch", "pan", &[(0.0, 0.0), (BAND - 0.1, 0.0), (BAND, -0.35), (RIFF - 0.1, -0.35), (RIFF, -0.8)]);
 
     let riff = |both: bool| blows(&RIFFS, if both { &[0, 7, 12] } else { &[0, 7] });
@@ -291,17 +295,22 @@ const HIGH: [u8; 3] = [62, 60, 57];
 const TOP: [u8; 3] = [65, 62, 60];
 
 fn voices(s: &mut Song) {
-    s.add("singer", "voice", "Cole, on stage", json!({"force": 0.95, "vel": 1, "vibrato": 0.05, "scoop": 0.2, "glide": 0.03, "human": 0.7}));
-    s.add("preamp", "voice_iron", "Voice in front", json!({"drive": 12}));
+    // he says it, higher than who talks, and each part takes more of his throat
+    s.add("singer", "voice", "Knox, raps angry", json!({"semi": 3}));
+    s.turns("voice", "rough", &[(0.0, 0.22), (RISE - 2.0, 0.35), (RISE + 2.0 * BAR - 2.0, 0.45), (CHORUS - 2.0, 0.38), (VERSE2 - 2.0, 0.35), (RISE2 - 2.0, 0.4), (RISE2 + 2.0 * BAR - 2.0, 0.5), (CHORUS2 - 2.0, 0.42), (QUIET - 2.0, 0.0), (BUILD - 2.0, 0.15), (BUILD + BAR - 2.0, 0.35), (BUILD + 2.0 * BAR - 2.0, 0.55), (BUILD + 3.0 * BAR - 2.0, 0.8), (LAST - 2.0, 0.6), (LAST + 4.0 * BAR - 2.0, 0.7), (LAST + 8.0 * BAR - 2.0, 0.85), (STOP, 0.25)]);
+    s.turns("voice", "whisper", &[(0.0, 0.0), (QUIET - 2.0, 0.3), (BUILD - 2.0, 0.25), (BUILD + BAR - 2.0, 0.0), (STOP, 0.2)]);
+    s.turns("voice", "force", &[(0.0, 0.8), (QUIET - 2.0, 0.4), (BUILD - 2.0, 0.8)]);
+    // the throat is what is torn: the desk adds less of its own
+    s.add("preamp", "voice_iron", "Voice in front", json!({"drive": 4}));
     s.add("comp", "voice_rap", "Rap", json!({}));
-    s.add("saturator", "voice_hot", "Hot tube", json!({}));
+    s.add("saturator", "voice_hot", "Hot tube", json!({"drive": 8}));
     s.add("deesser", "voice_ess", "Voice", json!({}));
-    s.add("channel", "voice_ch", "", json!({"level": 0, "send1": -26, "send2": -24, "send3": -60, "hpf_on": "on", "hpf": 120, "lmf": -3, "lmf_freq": 350, "hmf": 3, "hmf_freq": 3000, "hf": 2, "hf_freq": 9000}));
+    s.add("channel", "voice_ch", "", json!({"level": 0, "send1": -26, "send2": -24, "send3": -60, "hpf_on": "on", "hpf": 120, "lmf": -3, "lmf_freq": 350, "hmf": 5, "hmf_freq": 2900, "hf": 3, "hf_freq": 9000}));
     s.chain("voice voice_iron voice_rap voice_hot voice_ess voice_ch");
     // the echo only takes the last word of what matters
     let throws = [CHORUS - 6.0, CHORUS + 12.0, CHORUS + 44.0, CHORUS + 76.0, CHORUS + 108.0, CHORUS2 - 6.0, CHORUS2 + 12.0, CHORUS2 + 44.0, CHORUS2 + 76.0, CHORUS2 + 108.0, STOP + 28.0];
     s.moves("voice_ch", "send3", &std::iter::once((0.0, -60.0)).chain(throws.into_iter().flat_map(|x| [(x - 0.1, -60.0), (x, -9.0), (x + 3.5, -9.0), (x + 3.6, -60.0)])).collect::<Vec<_>>());
-    s.moves("voice_ch", "level", &[(0.0, 2.5), (CHORUS - 2.1, 2.5), (CHORUS - 2.0, 3.5), (VERSE2 - 2.1, 3.5), (VERSE2 - 2.0, 2.5), (CHORUS2 - 2.1, 2.5), (CHORUS2 - 2.0, 3.5), (QUIET - 2.1, 3.5), (QUIET - 2.0, 4.5), (BUILD - 2.1, 4.5), (BUILD - 2.0, 2.5), (LAST - 2.0, 3.5)]);
+    s.moves("voice_ch", "level", &[(0.0, 1.6), (CHORUS - 2.1, 1.6), (CHORUS - 2.0, 2.3), (VERSE2 - 2.1, 2.3), (VERSE2 - 2.0, 1.6), (CHORUS2 - 2.1, 1.6), (CHORUS2 - 2.0, 2.3), (QUIET - 2.1, 2.3), (QUIET - 2.0, 3.8), (BUILD - 2.1, 3.8), (BUILD - 2.0, 1.6), (LAST - 2.0, 2.3)]);
 
     const EVEN: &str = ".oX.ooX.ooX.ooX...";
     const PUSH: &str = ".oXo.oXo.oXoo.X...";
@@ -351,20 +360,29 @@ fn voices(s: &mut Song) {
     s.says("voice", "How I could just cure a man.");
 
     // the others, all at one microphone in the corridor
-    s.add("singer", "gang", "Reed, rock", json!({"singers": 5, "apart": 0.7, "width": 1, "force": 1, "vibrato": 0, "scoop": 0.3, "glide": 0.03, "human": 0.9}));
+    const GANG: [(&str, &str, u8); 3] = [("gang", "Ivor", 2), ("gang_two", "Dax", 2), ("gang_she", "Raven", 1)];
+    for (id, who, many) in GANG {
+        s.add("singer", id, "Crowd that shouts", json!({"voice": who, "singers": many, "apart": 0.7, "semi": if who == "Raven" { 7 } else { 3 }, "level": if many > 1 { -4 } else { -7 }}));
+    }
     s.add("comp", "gang_comp", "Second voices, together", json!({}));
     s.add("saturator", "gang_hot", "Hot tube", json!({}));
     s.add("channel", "gang_ch", "", json!({"level": -1.5, "send1": -12, "send2": -20, "hpf_on": "on", "hpf": 200, "lmf": -2, "lmf_freq": 400}));
     s.chain("gang gang_comp gang_hot gang_ch");
+    s.wire("gang_two.out>gang_comp.in");
+    s.wire("gang_she.out>gang_comp.in");
     const BACK: &str = "......X..oX.......";
     for at in [CHORUS, CHORUS2] {
-        s.clip("gang", "Back", at - 2.0, 8.0 * BAR, 0.0, &said(&[("", OVER), (BACK, OVER), ("", OVER), (BACK, OVER), ("", OVER), (BACK, HIGH), ("", OVER), (BACK, HIGH)], 1.0));
-        s.says("gang", "Cure a man. Not for sale. Cure a man. Not for sale.");
+        for (id, ..) in GANG {
+            s.clip(id, "Back", at - 2.0, 8.0 * BAR, 0.0, &said(&[("", OVER), (BACK, OVER), ("", OVER), (BACK, OVER), ("", OVER), (BACK, HIGH), ("", OVER), (BACK, HIGH)], 1.0));
+            s.says(id, "Cure a man. Not for sale. Cure a man. Not for sale.");
+        }
     }
-    s.clip("gang", "Not for sale", BUILD + 2.0 * BAR - 2.0, 2.0 * BAR, 0.0, &said(&[(SALE, OVER), (SALE, OVER)], 1.0));
-    s.says("gang", "Not for sale. Not for sale.");
     let back = said(&[(GAVE, NEAR), (GAVE, NEAR), (GAVE, NEAR), (GAVE, NEAR), (GAVE, OVER), (GAVE, OVER), (GAVE, OVER), (GAVE, OVER)], 1.0);
-    breaths(s, "gang", "Gave it away", LAST + 4.0 * BAR, &grows(back, 0.88), &[TWICE; 4]);
+    for (id, ..) in GANG {
+        s.clip(id, "Not for sale", BUILD + 2.0 * BAR - 2.0, 2.0 * BAR, 0.0, &said(&[(SALE, OVER), (SALE, OVER)], 1.0));
+        s.says(id, "Not for sale. Not for sale.");
+        breaths(s, id, "Gave it away", LAST + 4.0 * BAR, &grows(back.clone(), 0.88), &[TWICE; 4]);
+    }
 }
 
 fn desk(s: &mut Song) {
@@ -374,9 +392,9 @@ fn desk(s: &mut Song) {
         ("echo", "throw", "Worn tape", json!({"mix": 1, "time": "1/4", "back": 0.35})),
     ]);
     s.finish(json!({"glue": 0.4, "even": 0.3, "color": 0.3, "shine": 0.2, "mono": 110, "low": 0.5, "warm": -1.2, "clear": 1.5, "air": 3, "dense": 0.4, "gain": 1.8}));
-    s.moves("out", "volume", &[(0.0, -1.4), (VERSE - 0.1, -0.9), (VERSE, -1.6), (CHORUS - 0.1, -1.4), (CHORUS, -0.4), (VERSE2 - 0.1, -0.7), (VERSE2, -1.4), (CHORUS2 - 0.1, -1.2), (CHORUS2, -0.4), (QUIET - 0.1, -0.4), (QUIET, -1.4), (LAST - 0.1, -0.9), (LAST, -1.0), (LAST + 8.0 * BAR, -0.6), (STOP, 0.0), (END - 8.0, 0.0), (END - 0.5, -50.0)]);
+    s.moves("out", "volume", &[(0.0, -2.1), (VERSE - 0.1, -1.6), (VERSE, -2.3), (CHORUS - 0.1, -2.1), (CHORUS, -1.1), (VERSE2 - 0.1, -1.4), (VERSE2, -2.1), (CHORUS2 - 0.1, -1.9), (CHORUS2, -1.1), (QUIET - 0.1, -1.1), (QUIET, -2.1), (LAST - 0.1, -1.6), (LAST, -1.7), (LAST + 8.0 * BAR, -1.3), (STOP, -0.7), (END - 8.0, -0.7), (END - 0.5, -50.0)]);
     s.color(1, "drums");
     s.color(3, "bass");
     s.color(5, "left right lead clean");
-    s.color(12, "voice gang");
+    s.color(12, "voice gang gang_two gang_she");
 }

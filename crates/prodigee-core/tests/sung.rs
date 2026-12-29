@@ -90,6 +90,27 @@ fn the_demo_songs_bring_what_they_sing() {
     assert!(left.is_empty(), "nobody sings these: {left:?}");
 }
 
+/// One person whispers a part and screams another: each phrase is sung as the knobs
+/// are when it starts, and what was sung before there were these is still the same.
+#[test]
+fn a_singer_changes_along_the_song() {
+    let notes = [(0.0, 60, 4.0), (32.0, 62, 4.0)];
+    let mut p = project(json!({"voice": "Knox"}), &notes, "stay stay", json!({}));
+    let plain = sung::all(&p);
+    let set = |p: &mut Project, op: Value| p.apply(&[serde_json::from_value::<Op>(op).unwrap()]).map(|_| ()).unwrap();
+    set(&mut p, json!({"op": "automate", "id": "s", "param": "rough", "points": [{"step": 0, "value": 0}, {"step": 40, "value": 0}, {"step": 40.1, "value": 0.8}]}));
+    let torn = sung::all(&p);
+    assert_eq!((torn[0].way.rough, torn[1].way.rough), (0.0, 0.8));
+    assert!(torn[0].key == plain[0].key && torn[1].key != plain[1].key);
+    for key in ["whisper", "talk"] {
+        let mut q = p.clone();
+        set(&mut q, json!({"op": "set", "id": "s", "params": {key: 0.5}}));
+        assert!(sung::moved(&q, &p) && sung::all(&q)[0].key != torn[0].key, "{key}");
+    }
+    // whose voice it is, is said
+    assert!(prodigee_core::library::credits(&p).iter().any(|c| c.contains("Extreme Metal Vocals")));
+}
+
 /// Another person in a song says the same words, also if they come from another
 /// country, and meanwhile there is a sketch in its place.
 #[test]
@@ -102,7 +123,7 @@ fn who_sings_changes_and_the_words_do_not() {
             assert_eq!(said(voice, text), first, "{voice}");
         }
     }
-    for voice in ["Vera", "Reed"] {
+    for voice in ["Vera", "Reed", "Dax", "Raven"] {
         let p = project(json!({"voice": voice, "level": 0, "vibrato": 0}), &[(4.0, 57, 8.0)], "sol", json!({}));
         let phrase = sung::all(&p).remove(0);
         sung::draw(&phrase);

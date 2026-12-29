@@ -7,7 +7,7 @@ use prodigee_core::lyrics::Tongue;
 use prodigee_core::voice::{self, low};
 use prodigee_core::sung;
 
-pub const TALL: f32 = 100.0;
+pub const TALL: f32 = 156.0;
 
 /// How it goes, for all the singers of the rack. The app writes it here.
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -37,14 +37,15 @@ pub(super) fn show(s: &mut Screen) {
     let rect = s.rect;
     s.painter(rect).rect_filled(rect, 4.0, hue::pit());
     let inside = rect.shrink2(vec2(8.0, 7.0));
-    let (cards, below) = (inside.with_max_y(inside.top() + 52.0), inside.with_min_y(inside.top() + 58.0));
+    let (cards, below) = (inside.with_max_y(inside.top() + 108.0), inside.with_min_y(inside.top() + 114.0));
     let now = voice::which(s.get("voice") as f64);
     // by languages, and one's own at the end
     let mut order: Vec<usize> = (0..voice::NAMES.len()).collect();
     order.sort_by_key(|v| (voice::mine(*v as f64), voice::tongue(*v as f64) == Tongue::English));
-    let wide = cards.width() / order.len() as f32;
+    let row = order.len().div_ceil(2);
+    let wide = cards.width() / row as f32;
     for (k, which) in order.into_iter().enumerate() {
-        let card = Rect::from_min_size(cards.min + vec2(k as f32 * wide, 0.0), vec2(wide - 4.0, cards.height()));
+        let card = Rect::from_min_size(cards.min + vec2((k % row) as f32 * wide, (k / row) as f32 * 56.0), vec2(wide - 4.0, 52.0));
         let here = !voice::mine(which as f64) || voice::voice(which as f64).is_some();
         let r = s.handle(card.center(), card.size(), voice::NAMES[which]);
         if r.clicked() && which != now {
@@ -73,6 +74,7 @@ pub(super) fn show(s: &mut Screen) {
         let about = match (here, voice::tongue(which as f64)) {
             (false, _) => "not made",
             (_, Tongue::Spanish) => "español",
+            _ if voice::torn(which as f64) => "english, torn",
             _ => "english",
         };
         text.text(pos2(card.left() + 29.0, card.top() + 27.0), Align2::LEFT_TOP, about, FontId::proportional(10.0), shade(ink, 0.75));

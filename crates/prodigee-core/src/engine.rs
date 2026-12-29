@@ -736,7 +736,7 @@ pub(crate) fn sketch(p: &crate::sung::Phrase) -> Take {
     // the words before the person: those who read English say Spanish badly
     let voice = if crate::voice::tongue(p.voice as f64) == p.tongue { p.voice } else { crate::voice::low(p.voice) as usize + if p.tongue == crate::lyrics::Tongue::English { 2 } else { 0 } };
     // its turn moves it a little, so that two that double are not one
-    let params = serde_json::json!({"engine": 1, "voice": voice, "force": force, "glide": way.glide, "scoop": way.scoop, "human": way.human, "vibrato": way.vibrato, "rate": way.rate * (1.0 + (p.turn % 7) as f64 * 0.01), "wait": way.wait, "vel": way.vel, "tune": (p.turn * 5 % 13) as f64 - 5.0});
+    let params = serde_json::json!({"engine": 1, "voice": voice, "force": force, "glide": way.glide, "scoop": way.scoop, "human": way.human, "vibrato": way.vibrato, "rate": way.rate * (1.0 + (p.turn % 7) as f64 * 0.01), "wait": way.wait, "vel": way.vel, "rough": way.rough, "breath": 0.15 + 0.6 * way.whisper, "tune": (p.turn * 5 % 13) as f64 - 5.0});
     let ops = serde_json::json!([{"op": "tempo", "bpm": 120}, {"op": "add", "kind": "singer", "id": "s", "params": params}, {"op": "clip", "id": "s", "clip": 1, "start": 0, "len": (p.len * 8.0).ceil(), "notes": []}]);
     let done = serde_json::from_value::<Vec<crate::ops::Op>>(ops).map_err(|e| e.to_string()).and_then(|ops| project.apply(&ops).map(|_| ()));
     debug_assert!(done.is_ok(), "{done:?}");

@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicPtr, Ordering::{Acquire, Release}};
 
 /// Their files, in the order of the parameter.
 pub const FILES: [&str; 4] = ["alba", "bruno", "skye", "cole"];
-pub const NAMES: &[&str] = &["Alba", "Bruno", "Skye", "Cole", "Mine", "My English", "Vera", "Hugo", "June", "Reed"];
+pub const NAMES: &[&str] = &["Alba", "Bruno", "Skye", "Cole", "Mine", "My English", "Vera", "Hugo", "June", "Reed", "Knox", "Dax", "Ivor", "Raven"];
 /// Those of the files and those that are made here: the others only sing aside, and
 /// one of these does it while they are not ready.
 const LIVE: usize = FILES.len() + MINE.len();
@@ -193,12 +193,17 @@ pub fn which(voice: f64) -> usize {
 
 /// The language of each one, also of those that are not here.
 pub fn tongue(voice: f64) -> Tongue {
-    if matches!(which(voice), 2 | 3 | 5 | 8 | 9) { Tongue::English } else { Tongue::Spanish }
+    if matches!(which(voice), 2 | 3 | 5 | 8..) { Tongue::English } else { Tongue::Spanish }
 }
 
 /// It is a man, who is at ease an octave lower.
 pub fn low(which: usize) -> bool {
-    matches!(NAMES[which.min(NAMES.len() - 1)], "Bruno" | "Hugo" | "Cole" | "Reed")
+    matches!(NAMES[which.min(NAMES.len() - 1)], "Bruno" | "Hugo" | "Cole" | "Reed" | "Knox" | "Dax" | "Ivor")
+}
+
+/// Somebody who also shouts and screams.
+pub fn torn(voice: f64) -> bool {
+    matches!(NAMES[which(voice)], "Knox" | "Dax" | "Ivor" | "Raven")
 }
 
 /// Somebody sings with it aside, and not only as it is played.
@@ -245,8 +250,13 @@ pub fn load() {
 
 pub fn voice(which_one: f64) -> Option<&'static Voice> {
     let which = which(which_one);
+    // who only sings aside has somebody of the same language and as high
+    let which = match which {
+        0..LIVE => which,
+        _ => 2 * (tongue(which as f64) == Tongue::English) as usize + low(which) as usize,
+    };
     // SAFETY: what is put there is leaked, and nobody changes it after
-    unsafe { places()[if which < LIVE { which } else { which - LIVE }].load(Acquire).as_ref() }
+    unsafe { places()[which].load(Acquire).as_ref() }
 }
 
 /// Puts one that was made here in its place, and it sounds from now on.

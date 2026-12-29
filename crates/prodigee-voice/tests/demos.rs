@@ -19,7 +19,9 @@ fn the_songs_are_sung() {
     for song in SONGS.iter().filter(|s| s.name.to_lowercase().contains(&wanted)) {
         let all = sung::all(&(song.make)().0);
         println!("{}: {} phrases, {:.0} s", song.name, all.len(), all.iter().map(|p| p.len).sum::<f64>());
-        for phrase in all {
+        // `PART=2/3`: several of these at once, each with its share
+        let part = std::env::var("PART").ok().and_then(|p| p.split_once('/').and_then(|(k, n)| Some((k.parse::<usize>().ok()?, n.parse::<usize>().ok()?)))).unwrap_or((1, 1));
+        for phrase in all.into_iter().enumerate().filter(|(i, _)| i % part.1 == part.0 - 1).map(|(_, p)| p) {
             let file = folder.join(format!("{:016x}.flac", phrase.key));
             if file.exists() {
                 continue;

@@ -96,7 +96,7 @@ pub fn drawn(spec: &Spec, group: &str, page: usize) -> bool {
         return group.starts_with("Pattern ") || ["A ", "B ", "C ", "D "].iter().any(|p| group.starts_with(p));
     }
     if spec.kind == "singer" {
-        return if page == 0 { ["Throat", "Line", "Vibrato", "Words"].contains(&group) } else { group == "Studio" };
+        return if page == 0 { ["Throat", "Words"].contains(&group) } else { group == "Studio" };
     }
     if spec.kind == "organ" {
         return group == "Bars";

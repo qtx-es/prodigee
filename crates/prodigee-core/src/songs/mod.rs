@@ -107,6 +107,14 @@ impl Song {
         self.ops.push(json!({"op": "automate", "id": id, "param": param, "points": points}));
     }
 
+    /// A knob that is still in each part of the song: from each of these moments, that value.
+    fn turns(&mut self, id: &str, param: &str, parts: &[(f32, f32)]) {
+        let before = parts.windows(2).map(|w| (w[1].0 - 0.1, w[0].1));
+        let mut points: Vec<(f32, f32)> = parts.iter().copied().chain(before).collect();
+        points.sort_by(|a, b| a.0.total_cmp(&b.0));
+        self.moves(id, param, &points);
+    }
+
     fn color(&mut self, color: u8, ids: &str) {
         for id in ids.split_whitespace() {
             self.ops.push(json!({"op": "track", "id": id, "color": color}));

@@ -10,10 +10,10 @@ const FINE: usize = 200;
 const EACH: usize = 4;
 
 /// Numbers that are always the same for the same phrase.
-struct Dice(u64);
+pub struct Dice(pub u64);
 
 impl Dice {
-    fn next(&mut self) -> f64 {
+    pub fn next(&mut self) -> f64 {
         self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
         let x = (self.0 ^ (self.0 >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
         let x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
@@ -26,14 +26,14 @@ impl Dice {
 }
 
 /// Something that wanders around zero, about so many times in a second.
-struct Wander([(f64, f64); 5]);
+pub struct Wander([(f64, f64); 5]);
 
 impl Wander {
-    fn new(dice: &mut Dice, hertz: f64) -> Wander {
+    pub fn new(dice: &mut Dice, hertz: f64) -> Wander {
         Wander(std::array::from_fn(|i| (TAU * hertz * (0.35 + 0.35 * i as f64) * dice.between(0.85, 1.15), dice.between(0.0, TAU))))
     }
 
-    fn at(&self, t: f64) -> f64 {
+    pub fn at(&self, t: f64) -> f64 {
         self.0.iter().map(|(w, p)| (w * t + p).sin()).sum::<f64>() * 0.63
     }
 }
@@ -72,6 +72,8 @@ pub fn curve(p: &Phrase, frames: usize) -> Vec<f32> {
     let mut wide = vec![0.0; n];
     let mut rate = vec![way.rate; n];
     let human = way.human / 0.4;
+    // what is said has its own middle, and goes further from it than the notes do
+    let middle = p.notes.iter().map(|n| n.pitch as f64).sum::<f64>() / p.notes.len() as f64;
     for (i, note) in p.notes.iter().enumerate() {
         let end = note.at + note.len;
         let before = i.checked_sub(1).map(|b| &p.notes[b]);
@@ -88,16 +90,28 @@ pub fn curve(p: &Phrase, frames: usize) -> Vec<f32> {
         on[point(note.at)..e].fill(true);
         let below = if fresh { 2.8 * way.scoop.sqrt() * dice.between(0.55, 1.4) } else if dice.next() < 0.35 && note.len > 0.3 { 1.4 * way.scoop.sqrt() * dice.between(0.3, 1.0) } else { 0.0 };
         let long = end - vowel;
-        let much = if long > 0.45 { way.vibrato * dice.between(0.85, 1.38) * ((long - 0.3) / 0.6).clamp(0.4, 1.0) } else { 0.0 };
+        let much = if long > 0.45 { (1.0 - way.talk) * way.vibrato * dice.between(0.85, 1.38) * ((long - 0.3) / 0.6).clamp(0.4, 1.0) } else { 0.0 };
         let wait = way.wait * dice.between(0.65, 1.1) * (long.max(0.0).sqrt() + 0.2).min(1.3);
         let (grows, quick) = (dice.between(0.3, 0.5), dice.between(0.98, 1.1));
         let gives = if last { dice.between(0.3, 1.4) * human.min(1.5) } else { 0.0 };
+        // up to the accent, and down from it: nobody who raps holds a note
+        let (top, rise, fall) = if way.talk > 0.0 {
+            let accent = ((note.vel as f64 - 0.8) / 0.2).clamp(0.0, 1.0);
+            (middle + (note.pitch as f64 - middle) * 1.25 + 2.2 * accent + dice.between(-1.2, 1.2), (3.0 + 2.0 * accent) * dice.between(0.7, 1.3), if last { 8.5 } else { 3.5 } * dice.between(0.7, 1.3))
+        } else {
+            (0.0, 0.0, 0.0)
+        };
         for i in s..e {
             let t = i as f64 / FINE as f64;
             let left = end - t;
             goal[i] -= below * (-(t - vowel.min(turns + 0.1)).max(0.0) / if fresh { 0.045 } else { 0.07 }).exp();
             // at the end of a breath the pitch gives way
             goal[i] -= gives * (1.0 - left / 0.13).clamp(0.0, 1.0).powi(2);
+            if way.talk > 0.0 {
+                let (t, peak) = (t - note.at, vowel - note.at + 0.05);
+                let said = if t < peak { top - rise * (1.0 - t.max(0.0) / peak).powf(1.5) } else { top - fall * ((t - peak) / (note.len - peak).max(0.08)).clamp(0.0, 1.0).powf(1.2) };
+                goal[i] += (said - goal[i]) * way.talk;
+            }
             wide[i] = much * ((t - vowel - wait) / grows).clamp(0.0, 1.0).powf(1.3) * if last { (left / 0.12).clamp(0.3, 1.0) } else { 1.0 };
             rate[i] = way.rate * quick * (1.0 + 0.09 * (((t - vowel) / long.max(0.01) - 0.6) / 0.4).clamp(0.0, 1.0));
         }
@@ -110,11 +124,11 @@ pub fn curve(p: &Phrase, frames: usize) -> Vec<f32> {
         }
     }
     // a throat arrives late, and goes a little over
-    let (w, z) = ((2.04 / way.glide.max(0.005)).min(180.0), 0.62);
+    let (w, z) = ((2.04 / (way.glide + (0.012 - way.glide) * way.talk).max(0.005)).min(180.0), 0.62);
     let (mut pitch, mut speed, mut shake, mut turn) = (goal[0], 0.0, 0.0, 0.0);
     let pace = Wander::new(&mut dice, 1.2);
     let much = Wander::new(&mut dice, 1.5);
-    let drift = [(0.5, 0.07), (3.0, 0.045), (9.0, 0.035), (20.0, 0.03)].map(|(hertz, size)| (Wander::new(&mut dice, hertz), size * human));
+    let drift = [(0.5, 0.07), (3.0, 0.045), (9.0, 0.035), (20.0, 0.03)].map(|(hertz, size)| (Wander::new(&mut dice, hertz), size * human + if hertz > 10.0 { 0.27 * way.talk } else { 0.0 }));
     let dt = 1.0 / FINE as f64;
     let mut all = Vec::with_capacity(frames);
     for i in 0..n {

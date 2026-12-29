@@ -8,4 +8,5 @@ pub mod fetch;
 pub mod model;
 pub mod net;
 pub mod sing;
+pub mod throat;
 pub mod weights;
