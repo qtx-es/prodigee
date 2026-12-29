@@ -104,6 +104,9 @@ fn a_singer_changes_along_the_song() {
     assert!(said[0].key == plain[0].key && said[1].key != plain[1].key);
     // whose voice it is, is said
     assert!(prodigee_core::library::credits(&p).iter().any(|c| c.contains("Extreme Metal Vocals")));
+    // and who taught it to shout, only where that is heard
+    let shouts = |p: &Project| prodigee_core::library::credits(p).iter().any(|c| c.contains("BERSt"));
+    assert!(!shouts(&p) && shouts(&(prodigee_core::songs::SONGS.iter().find(|s| s.name.starts_with("How I")).unwrap().make)().0));
 }
 
 /// Another person in a song says the same words, also if they come from another

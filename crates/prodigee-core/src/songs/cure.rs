@@ -296,7 +296,7 @@ const TOP: [u8; 3] = [65, 62, 60];
 
 fn voices(s: &mut Song) {
     // he says it, higher than who talks, and near the microphone when the band is quiet
-    s.add("singer", "voice", "Knox, raps angry", json!({"semi": 3}));
+    s.add("singer", "voice", "Knox, raps angry", json!({"semi": 7, "level": 2}));
     s.turns("voice", "force", &[(0.0, 0.95), (QUIET - 2.0, 0.3), (BUILD - 2.0, 0.9)]);
     s.turns("voice", "talk", &[(0.0, 0.75), (QUIET - 2.0, 0.45), (BUILD - 2.0, 0.75)]);
     s.add("preamp", "voice_iron", "Voice in front", json!({"drive": 4}));
@@ -340,7 +340,7 @@ fn voices(s: &mut Song) {
         s.says("voice", HOOK);
     }
     // near the microphone, almost without voice
-    let near: Vec<N> = said(&[("..X.x.x.o.X.o.....", NEAR), ("", NEAR), ("..X.x.x.o.X.......", NEAR), ("", NEAR), ("..X.o.o.x.X.X.....", NEAR), ("", NEAR), ("..X.o.o.x.X.X.....", NEAR)], 1.0).into_iter().map(|n| (n.0, n.1 - 5, n.2, n.3 * if n.0 < 90.0 { 0.42 } else { 0.55 })).collect();
+    let near: Vec<N> = said(&[("..X.x.x.o.X.o.....", NEAR), ("", NEAR), ("..X.x.x.o.X.......", NEAR), ("", NEAR), ("..X.o.o.x.X.X.....", NEAR), ("", NEAR), ("..X.o.o.x.X.X.....", NEAR)], 1.0).into_iter().map(|n| (n.0, n.1 - 7, n.2, n.3 * if n.0 < 90.0 { 0.42 } else { 0.55 })).collect();
     s.clip("voice", "One hand for the fever", QUIET - 2.0, 8.0 * BAR, 0.0, &near);
     s.says("voice", "One hand for the fever. One hand for the fear. Nobody gets sold here. Nobody gets sold here.");
     const SALE: &str = "..X...x...X.......";
@@ -360,7 +360,7 @@ fn voices(s: &mut Song) {
     // the others, all at one microphone in the corridor
     const GANG: [(&str, &str, u8); 3] = [("gang", "Ivor", 2), ("gang_two", "Dax", 2), ("gang_she", "Raven", 1)];
     for (id, who, many) in GANG {
-        s.add("singer", id, "Crowd that shouts", json!({"voice": who, "singers": many, "apart": 0.7, "semi": if who == "Raven" { 7 } else { 3 }, "level": if many > 1 { -4 } else { -7 }}));
+        s.add("singer", id, "Crowd that shouts", json!({"voice": who, "singers": many, "apart": 0.7, "semi": 7, "level": if many > 1 { 4 } else { 1 }}));
     }
     s.add("comp", "gang_comp", "Second voices, together", json!({}));
     s.add("saturator", "gang_hot", "Hot tube", json!({}));

@@ -12,6 +12,8 @@ They are sung by a network, [SoulX-Singer](https://github.com/Soul-AILab/SoulX-S
 
 Their names are invented. What is sung in `library/sung` was made with them, for the demo songs.
 
+The shouts of *How I Could just Cure a Man* were sung by the same network after it learnt from [BERSt](https://huggingface.co/datasets/chocobearz/BERSt), actors who talk and shout, and they follow the time and the pitch of how some of them, and Knox, said other words. By P. Tuttösí, M. Dhillon, L. Sang, S. Eastwood, P. Bhatia, Q. M. Dinh, A. Kapoor, Y. Jin and A. Lim, 2025, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). What it learnt is not in the program, only what it sang.
+
 ## Live, and before the network comes
 
 They are not recordings: they are measurements, sound by sound, of people who read sentences for research. They were made with `tools/voices/build.py`. All of these are under a license that asks to name them.

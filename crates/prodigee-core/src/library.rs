@@ -348,6 +348,12 @@ pub fn credits(project: &Project) -> Vec<String> {
             all.push(line.into());
         }
     }
+    // the shouts that come with the demo songs were sung by a network that learnt them there
+    if project.modules.iter().any(|m| m.kind == "singer" && crate::sung::studio(m) && crate::voice::metal(m.params.get("voice").copied().unwrap_or(0.0) as f64))
+        && crate::sung::all(project).iter().any(|p| file(&format!("sung/{:016x}.flac", p.key)).is_some())
+    {
+        all.push("BERSt by P. Tuttösí, M. Dhillon, L. Sang, S. Eastwood, P. Bhatia, Q. M. Dinh, A. Kapoor, Y. Jin and A. Lim (CC BY 4.0)".into());
+    }
     all
 }
 
