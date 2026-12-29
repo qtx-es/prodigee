@@ -128,12 +128,18 @@ pub fn mask(p: &[f64]) -> u16 {
     (from_root << key | from_root >> (12 - key)) & 0xfff
 }
 
-fn inside(mask: u16, pitch: i32) -> bool {
+/// The notes of one of `SCALES`, but for the custom one.
+pub fn scaled(scale: usize, key: u32) -> u16 {
+    let mask = MASKS[scale.min(MASKS.len() - 1)];
+    (mask << key | mask >> (12 - key)) & 0xfff
+}
+
+pub fn inside(mask: u16, pitch: i32) -> bool {
     mask >> pitch.rem_euclid(12) & 1 == 1
 }
 
 /// The note that is some places higher in the scale.
-fn climb(mask: u16, mut pitch: i32, places: usize) -> i32 {
+pub fn climb(mask: u16, mut pitch: i32, places: usize) -> i32 {
     for _ in 0..places {
         pitch += 1;
         while !inside(mask, pitch) {

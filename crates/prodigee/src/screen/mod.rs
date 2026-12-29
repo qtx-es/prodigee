@@ -75,7 +75,11 @@ pub fn drawn(spec: &Spec, group: &str, page: usize) -> bool {
         let own = group.rsplit_once(' ').and_then(|(_, n)| n.parse::<usize>().ok());
         return own.is_some_and(|n| n != page + 1) || group == "Who moves whom";
     }
-    if ["beat", "steps"].contains(&spec.kind) {
+    if ["progress", "four_minds"].contains(&spec.kind) {
+        // the chord, or the mind, that is chosen
+        return group.rsplit_once(' ').and_then(|(_, n)| n.parse::<usize>().ok()).is_some_and(|n| n != page + 1);
+    }
+    if ["beat", "steps", "stacked"].contains(&spec.kind) {
         return group.starts_with("Pattern ") || ["A ", "B ", "C ", "D "].iter().any(|p| group.starts_with(p));
     }
     if spec.kind == "organ" {
@@ -117,7 +121,7 @@ pub fn show(ui: &mut Ui, rect: Rect, module: &Module, project: &Project, takes: 
         "ladders" => space::ladders(&mut s),
         "merry" => space::merry(&mut s),
         "sampler" | "slicer" | "elastic" | "pads" | "curve" => samples::show(&mut s, takes),
-        _ if module.spec().player() => players::show(&mut s),
+        _ if module.spec().player() => players::show(&mut s, project),
         _ => shape::reverb(&mut s),
     }
 }

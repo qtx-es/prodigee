@@ -128,11 +128,11 @@ In this order. What was here already gets the new part; the rest is a new module
 - [x] In `prism`: what is missing of the newest wavetable synths
 
 ### 4. Before an instrument
-- [ ] Chord sequencer; chords by key and mood that suggest the next one
-- [ ] Bass line generator
-- [ ] Pattern mutator
-- [ ] Four note generators at once
-- [ ] Steps with several notes each
+- [x] Chord sequencer; chords by key and mood that suggest the next one
+- [x] Bass line generator
+- [x] Pattern mutator
+- [x] Four note generators at once
+- [x] Steps with several notes each
 
 ### 5. To look and to correct
 - [ ] Spectrum analyzer: slope, average, peaks, middle and sides, several tracks one over another, where they hide each other, phase and loudness

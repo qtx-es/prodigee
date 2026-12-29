@@ -248,7 +248,7 @@ The envelopes and the filters are drawn beside their knobs: drag the points or t
 | 808 Drums | the analog drum machine of 1980: its circuits are calculated, with the frequencies that were measured in them, and its toms change into congas |
 | Beat Drum | a digital drum machine as those of 1982: chips of 8 bits that play faster or slower to tune them, and voices that cut each other. What is in the chips is a kit made here by calculation; drop your own WAVs on it (kick.wav, snare.wav, tom.wav…) and each one takes the place of the piece that its name says |
 
-Before an instrument go those that play it: Scales & Chords, Arpeggiator, Lanes, Note Echo, Chance, Note Tool, Step Sequencer, and for drums Drummer and Step Beat. **Write in the track**, in their panel, leaves in the clips the notes that they play. **Knobs** is a box of eight knobs and four buttons, each of which moves as many of other modules as needed.
+Before an instrument go those that play it: Scales & Chords, Arpeggiator, Lanes, Note Echo, Chance, Note Tool, Step Sequencer, Stacked Steps (several notes in each step), What Comes Next (a row of chords that says which ones go well after each other, for a key and a mood), Down Below (makes the bass line of the chords that are held), Four Minds (four generators at once, each at its own pace), Second Thoughts (what repeats changes a bit more in each turn, and goes back), and for drums Drummer and Step Beat. **Write in the track**, in their panel, leaves in the clips the notes that they play. **Knobs** is a box of eight knobs and four buttons, each of which moves as many of other modules as needed.
 
 ### The desk
 

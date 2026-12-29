@@ -102,4 +102,4 @@ pub fn kit_of(module: &crate::project::Module) -> Option<Vec<(&'static str, u8)>
     kit(&module.kind).map(<[_]>::to_vec)
 }
 
-pub use player::{arp, beat, chance, chords, drummer, lanes, note_echo, note_tool, steps};
+pub use player::{arp, beat, chance, chords, drummer, four_minds, lanes, low_line, mutator, note_echo, note_tool, progress, stacked, steps};

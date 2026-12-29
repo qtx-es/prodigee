@@ -40,6 +40,14 @@ fn engine(p: &Project) -> Engine {
 
 /// What the synth plays from the start: step, length, pitch and velocity.
 fn heard(p: &Project, steps: f64) -> Vec<(f64, f64, u8, f64)> {
+    let (all, down) = until(p, steps);
+    assert!(down.is_empty(), "these go on: {down:?}");
+    all
+}
+
+/// The same, and those that did not end yet: where they started and their velocity.
+#[allow(clippy::type_complexity)]
+fn until(p: &Project, steps: f64) -> (Vec<(f64, f64, u8, f64)>, BTreeMap<u8, (f64, f64)>) {
     let mut engine = engine(p);
     engine.handle(Message::Play);
     let per_sample = p.tempo as f64 / 15.0 / SR;
@@ -58,8 +66,15 @@ fn heard(p: &Project, steps: f64) -> Vec<(f64, f64, u8, f64)> {
             }
         }
     }
-    assert!(down.is_empty(), "these go on: {down:?}");
     all.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.2.cmp(&b.2)));
+    (all, down)
+}
+
+/// Those that start in the first 64 steps, of what plays by itself without end.
+fn four_bars(p: &Project) -> Vec<(f64, f64, u8, f64)> {
+    let (mut all, down) = until(p, 64.2);
+    assert!(down.values().all(|d| d.0 > 63.9), "these go on: {down:?}");
+    all.retain(|n| n.0 < 63.9);
     all
 }
 
@@ -192,7 +207,7 @@ fn whatever_happens_no_note_is_left_sounding() {
 
 fn whatever_happens(seed: u32) {
     let players: Vec<_> = CATALOG.iter().filter(|s| s.player()).collect();
-    assert_eq!(players.len(), 9);
+    assert_eq!(players.len(), 14);
     let mut dice = Noise::new(seed);
     let mut dice = move |n: usize| ((dice.tick() * 0.5 + 0.5) * n as f64) as usize % n;
     for round in 0..12 {
@@ -448,4 +463,131 @@ fn the_swing_is_that_of_the_song() {
             assert!((n.0 - wanted).abs() < 0.02, "{start} {cycle}: {} {wanted}", n.0);
         }
     }
+}
+
+/// The song is of 40 steps without a loop, and nothing is written in it.
+fn alone(kind: &str, params: serde_json::Value) -> Project {
+    let mut p = song(&[(kind, params)], json!([]));
+    p.apply(&ops(json!([{"op": "clip", "id": "synth1", "clip": 1, "start": 0, "len": 64, "notes": []}, {"op": "loop", "on": false, "start": 0, "end": 16}]))).unwrap();
+    p
+}
+
+/// Those that start before a step, as step and pitch.
+fn starts(p: &Project, before: f64) -> Vec<(i32, u8)> {
+    four_bars(p).iter().filter(|n| n.0 < before - 0.01).map(|n| (n.0.round() as i32, n.2)).collect()
+}
+
+#[test]
+fn chords_come_one_after_another() {
+    let p = alone("progress", json!({"human": 0, "bass": 0, "c1": "I", "c2": "VI", "c3": "IV", "c4": "V", "c1_kind": "seventh", "c4_change": "dominant", "gate": 0.9}));
+    let notes = starts(&p, 64.0);
+    let at = |step: i32| { let mut n: Vec<u8> = notes.iter().filter(|n| n.0 == step).map(|n| n.1 % 12).collect(); n.sort_unstable(); n };
+    assert_eq!([at(0), at(16), at(32), at(48)], [vec![0, 4, 7, 11], vec![0, 4, 9], vec![0, 5, 9], vec![2, 5, 7, 11]]);
+    // the hands hardly move
+    assert!(notes.iter().all(|n| (50..72).contains(&n.1)), "{notes:?}");
+    // and in D it is the same, higher
+    let q = alone("progress", json!({"human": 0, "bass": 0, "key": "D", "c4": "silence"}));
+    assert_eq!(starts(&q, 1.0).iter().map(|n| n.1 % 12).collect::<std::collections::BTreeSet<_>>(), [2, 6, 9].into());
+    assert!(starts(&q, 64.0).iter().all(|n| n.0 < 48));
+}
+
+#[test]
+fn chords_have_their_names_and_go_somewhere() {
+    use prodigee_core::modules::progress::{name, next};
+    let named = |params: serde_json::Value| {
+        let p = alone("progress", params);
+        let m = p.module("progress1").unwrap();
+        let values: Vec<f64> = m.spec().params.iter().map(|q| m.get(q) as f64).collect();
+        (0..4).map(|k| name(&values, k)).collect::<Vec<_>>()
+    };
+    assert_eq!(named(json!({})), ["C", "Am", "F", "G"]);
+    assert_eq!(named(json!({"c1_kind": "seventh", "c2_kind": "ninth", "c3_kind": "sus 2", "c4_kind": "seventh"})), ["Cmaj7", "Am9", "Fsus2", "G7"]);
+    assert_eq!(named(json!({"c1": "VII", "c2": "VII", "c2_kind": "seventh", "c3_kind": "fifth", "c4_change": "minor"})), ["Bdim", "Bm7b5", "F5", "Gm"]);
+    for scale in 0..10 {
+        for mood in 0..6 {
+            for from in 0..7 {
+                let goes = next(scale, mood, from);
+                assert!(goes.iter().all(|x| (0.0..=1.0).contains(x)) && goes.contains(&1.0));
+                // it is not told to stay where it is
+                assert!(goes[from] < 0.7, "{scale} {mood} {from}: {goes:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_bass_follows_the_chords() {
+    // F minor, and then G major without its root below
+    let notes = json!([{"step": 0, "pitch": 53, "len": 16}, {"step": 0, "pitch": 56, "len": 16}, {"step": 0, "pitch": 60, "len": 16}]);
+    let p = song(&[("low_line", json!({"style": "walks", "pass": 0, "jump": 0, "busy": 0.6, "fill": "never", "low": 28}))], notes);
+    let line = starts(&p, 12.0);
+    assert_eq!(line, [(0, 29), (4, 32), (8, 36)], "root, third and fifth of the chord");
+    // after the chords that come by themselves, none is lost and it is one voice
+    for style in 0..12 {
+        let mut p = alone("low_line", json!({"style": style, "busy": 1}));
+        p.apply(&p.ops_to_insert("progress", "synth1")).unwrap();
+        p.apply(&p.ops_to_play_sooner("progress1")).unwrap();
+        assert_eq!(p.players("synth1").iter().map(|m| m.kind.as_str()).collect::<Vec<_>>(), ["progress", "low_line"]);
+        let all = four_bars(&p);
+        let bars: std::collections::BTreeSet<i32> = all.iter().map(|n| n.0 as i32 / 16).collect();
+        assert!(bars.len() >= 4, "style {style}: {bars:?}");
+        for two in all.windows(2) {
+            assert!(two[0].0 + two[0].1 <= two[1].0 + 0.1, "style {style}: {two:?}");
+        }
+        assert!(all.iter().all(|n| (28..66).contains(&n.2)), "style {style}: {all:?}");
+    }
+}
+
+#[test]
+fn what_repeats_changes_and_goes_back() {
+    let notes: Vec<_> = (0..64).map(|i| json!({"step": i, "pitch": 60 + (i % 16) % 5 * 2, "len": 0.5, "vel": 0.8})).collect();
+    let with = |params: serde_json::Value| {
+        let mut p = song(&[("mutator", params)], json!([]));
+        p.apply(&ops(json!([{"op": "clip", "id": "synth1", "clip": 1, "start": 0, "len": 64, "notes": notes}, {"op": "loop", "on": false, "start": 0, "end": 16}]))).unwrap();
+        let all = starts(&p, 64.0);
+        (0..4).map(|bar| all.iter().filter(|n| n.0 / 16 == bar).map(|n| (n.0 % 16, n.1)).collect::<Vec<_>>()).collect::<Vec<_>>()
+    };
+    let same = with(json!({"change": 0}));
+    assert!(same.iter().all(|bar| bar.len() == 16 && *bar == same[0]));
+    let some = with(json!({"change": 0.5, "back": "2 turns", "rest": 0.5}));
+    assert_eq!([&some[0], &some[2]], [&same[0], &same[0]], "it goes back to how it was");
+    assert!(some[1] != same[0] && some[1] == some[3]);
+    // it goes further each time
+    let far = with(json!({"change": 0.4, "back": "never", "octave": 0, "rest": 0, "more": 0, "twice": 0, "vel": 0, "scale": "major", "firm": 0}));
+    let changes: Vec<usize> = far.iter().map(|bar| bar.iter().zip(&same[0]).filter(|(a, b)| a != b).count()).collect();
+    assert!(changes[0] == 0 && changes[1] > 0 && changes[3] > changes[1], "{changes:?}");
+    assert!(far[1..].iter().flatten().zip(same.iter().flatten().cycle()).all(|(n, was)| n.1 == was.1 || [0, 2, 4, 5, 7, 9, 11].contains(&(n.1 % 12))));
+}
+
+#[test]
+fn four_minds_go_each_at_its_pace() {
+    let p = alone("four_minds", json!({"human": 0, "scale": "chromatic",
+        "m1_rate": "1/8", "m1_steps": 8, "m1_hits": 3, "m1_way": "stays", "m1_low": 60,
+        "m2_rate": "1/16", "m2_steps": 5, "m2_hits": 1, "m2_way": "up", "m2_low": 72, "m2_range": 3, "m2_turn": 0}));
+    let all = starts(&p, 32.0);
+    let of = |low: u8, high: u8| all.iter().filter(|n| (low..high).contains(&n.1)).cloned().collect::<Vec<_>>();
+    // three in eight, as even as can be
+    assert_eq!(of(60, 61), [0, 6, 12, 16, 22, 28].map(|s| (s, 60)));
+    assert_eq!(of(72, 80), [(0, 72), (5, 73), (10, 74), (15, 72), (20, 73), (25, 74), (30, 72)]);
+    // of what is held, nothing else
+    let mut held = song(&[("four_minds", json!({"held": 1, "plays": "while a key is held", "m3_on": 1, "m4_on": 1}))], triad());
+    held.apply(&ops(json!([{"op": "loop", "on": false, "start": 0, "end": 16}]))).unwrap();
+    let notes = pitches(&held);
+    assert!(notes.len() > 8 && notes.iter().all(|n| [0, 4, 7].contains(&(n % 12))), "{notes:?}");
+}
+
+#[test]
+fn a_step_has_several_notes() {
+    let none = json!({"a_s1": 0, "a_s4": 0, "a_s7": 0, "a_s9": 0, "a_s12": 0, "a_s15": 0});
+    let with = |more: serde_json::Value| {
+        let mut params = none.clone();
+        params.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        alone("stacked", params)
+    };
+    let p = with(json!({"key": "C", "scale": "major", "low": 48, "a_s1": 1 + 4 + 16, "a_s5": 32768, "a_l5": 4, "gate": 0.5, "a_s9": 1, "a_r9": 4, "a_s13": 1, "a_c13": 0}));
+    let all: Vec<_> = four_bars(&p).into_iter().filter(|n| n.0 < 15.9).collect();
+    let near = |a: f64, b: f64| (a - b).abs() < 0.02;
+    assert_eq!(all.iter().map(|n| n.2).collect::<Vec<_>>(), [48, 52, 55, 74, 48, 48, 48, 48]);
+    assert!(near(all[3].0, 4.0) && near(all[3].1, 2.0), "{:?}", all[3]);
+    assert!((0..4).all(|k| near(all[4 + k].0, 8.0 + k as f64 * 0.25)), "{all:?}");
 }

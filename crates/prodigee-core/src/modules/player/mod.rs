@@ -8,7 +8,12 @@ pub mod chords;
 pub mod drummer;
 pub mod lanes;
 pub mod note_echo;
+pub mod four_minds;
+pub mod low_line;
+pub mod mutator;
 pub mod note_tool;
+pub mod progress;
+pub mod stacked;
 pub mod steps;
 
 use crate::engine::{BLOCK, Context, MAX_EVENTS, NoteEvent, SAID};
@@ -280,30 +285,49 @@ struct Alone {
     pulse: Pulse,
     /// What has to end, or to be repeated.
     later: Queue,
-    /// The step, with the song stopped.
-    step: i64,
+    /// The step of each lane, with the song stopped.
+    step: [i64; LANES],
     /// The keys that are down, the last one at the end.
     held: Vec<u8>,
     /// The step that sounds, from 1.
     shown: usize,
 }
 
+/// Those that a player can have, each at its own pace.
+const LANES: usize = 4;
+
 /// A step that has to be played.
 struct Now {
     at: usize,
+    lane: usize,
     /// Steps since the start of the song, or since the key.
     step: i64,
     /// The last key that is held.
     key: Option<u8>,
+    /// Those that are held, from the lowest, and how many.
+    held: [u8; 8],
+    many: usize,
+}
+
+/// How long the steps of a lane are, how late the even ones, and how many it has.
+#[derive(Clone, Copy)]
+struct Pace {
+    rate: f64,
+    shuffle: f64,
+    length: i64,
 }
 
 impl Alone {
     fn new() -> Self {
-        Alone { base: Base::default(), pulse: Pulse::default(), later: Queue::new(128), step: 0, held: Vec::with_capacity(128), shown: 0 }
+        Alone { base: Base::default(), pulse: Pulse::default(), later: Queue::new(128), step: [0; LANES], held: Vec::with_capacity(128), shown: 0 }
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn run(&mut self, cx: &Context, on: bool, by_key: bool, rate: f64, shuffle: f64, length: i64, out: &mut Vec<NoteEvent>, mut play: impl FnMut(Now, &mut Base, &mut Queue, &mut Vec<NoteEvent>)) {
+    fn run(&mut self, cx: &Context, on: bool, by_key: bool, rate: f64, shuffle: f64, length: i64, out: &mut Vec<NoteEvent>, play: impl FnMut(Now, &mut Base, &mut Queue, &mut Vec<NoteEvent>)) {
+        self.lanes(cx, on, by_key, &[Pace { rate, shuffle, length }], out, play);
+    }
+
+    fn lanes(&mut self, cx: &Context, on: bool, by_key: bool, paces: &[Pace], out: &mut Vec<NoteEvent>, mut play: impl FnMut(Now, &mut Base, &mut Queue, &mut Vec<NoteEvent>)) {
         let turn = self.base.begin(cx, on, out);
         if let Turn::Bypassed { now } = turn {
             if now {
@@ -334,7 +358,7 @@ impl Alone {
                     }
                 } else if e.vel > 0.0 {
                     if self.held.is_empty() && !cx.playing {
-                        self.step = 0;
+                        self.step = [0; LANES];
                         self.pulse.restart(cx, at);
                     }
                     self.held.push(e.pitch);
@@ -344,11 +368,18 @@ impl Alone {
                 self.shown = 0;
                 continue;
             }
-            let Some(beat) = self.pulse.tick(cx, at, rate, shuffle) else { continue };
-            let step = if cx.playing { beat } else { self.step };
-            self.step += 1;
-            self.shown = step.rem_euclid(length.max(1)) as usize + 1;
-            play(Now { at, step, key: self.held.last().copied() }, &mut self.base, &mut self.later, out);
+            for (lane, pace) in paces.iter().enumerate() {
+                let Some(beat) = self.pulse.tick(cx, at, pace.rate, pace.shuffle) else { continue };
+                let step = if cx.playing { beat } else { self.step[lane] };
+                self.step[lane] += 1;
+                if lane == 0 {
+                    self.shown = step.rem_euclid(pace.length.max(1)) as usize + 1;
+                }
+                let (mut held, many) = ([255; 8], self.held.len().min(8));
+                held[..many].copy_from_slice(&self.held[..many]);
+                held.sort_unstable();
+                play(Now { at, lane, step, key: self.held.last().copied(), held, many }, &mut self.base, &mut self.later, out);
+            }
         }
         self.later.next();
         self.pulse.next(cx);
