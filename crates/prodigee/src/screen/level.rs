@@ -174,7 +174,7 @@ pub fn finisher(s: &mut Screen) {
     loudness(s, right, [said[0], said[1], said[2]], ("Peak under", ceiling, false));
 }
 
-fn loudness(s: &Screen, right: Rect, [momentary, short, whole]: [f32; 3], last: (&str, f32, bool)) {
+pub(super) fn loudness(s: &Screen, right: Rect, [momentary, short, whole]: [f32; 3], last: (&str, f32, bool)) {
     let painter = s.painter(right);
     painter.rect_filled(right, 3.0, PIT);
     let level = |x: f32| if x <= -69.0 { "—".to_string() } else { format!("{x:.1}") };

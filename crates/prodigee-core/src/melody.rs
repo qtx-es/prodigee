@@ -19,6 +19,17 @@ pub const PIECES: usize = 8192;
 /// The shortest one, in seconds.
 pub const SHORTEST: f32 = 0.03;
 
+/// What a sound is taken for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// One voice, or one instrument that plays one note after another.
+    Voice,
+    /// Several notes at once.
+    Several,
+    /// What has no notes: only its time changes.
+    Hits,
+}
+
 /// How a sound was changed: from which one, and which parts of it.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Shape {
@@ -27,6 +38,9 @@ pub struct Shape {
     /// It is not one voice, so only its time changes.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hits: bool,
+    /// Several of its notes sound at once.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub several: bool,
     pub pieces: Vec<Piece>,
 }
 
@@ -46,15 +60,44 @@ pub struct Piece {
     /// How much of what its pitch moves is taken away: with 1 it is a machine.
     #[serde(default)]
     pub flat: f32,
+    /// How much of its slow way from one side to the other is taken away.
+    #[serde(default, skip_serializing_if = "none")]
+    pub drift: f32,
+    /// Its vibrato: -1 is without it, 0 as it was, and 1 twice as wide.
+    #[serde(default, skip_serializing_if = "none")]
+    pub vibrato: f32,
+    /// Semitones that its timbre goes up, without its pitch: the size of who sings.
+    #[serde(default, skip_serializing_if = "none")]
+    pub formant: f32,
+    /// Decibels; -60 is silence.
+    #[serde(default, skip_serializing_if = "none")]
+    pub gain: f32,
+    /// If several sound at once, the pitch that it had: it says which one it is.
+    #[serde(default, skip_serializing_if = "none")]
+    pub key: f32,
+}
+
+fn none(x: &f32) -> bool {
+    *x == 0.0
 }
 
 impl Piece {
     pub fn still(from: f32, to: f32) -> Piece {
-        Piece { from, to, start: from, end: to, pitch: 0.0, flat: 0.0 }
+        Piece { from, to, start: from, end: to, pitch: 0.0, flat: 0.0, drift: 0.0, vibrato: 0.0, formant: 0.0, gain: 0.0, key: 0.0 }
+    }
+
+    /// As it was recorded.
+    pub fn first(&self) -> Piece {
+        Piece { key: self.key, ..Piece::still(self.from, self.to) }
     }
 
     pub fn changed(&self) -> bool {
-        (self.from, self.to, 0.0, 0.0) != (self.start, self.end, self.pitch, self.flat)
+        *self != self.first()
+    }
+
+    /// Something of it is another, besides its place.
+    fn bent(&self) -> bool {
+        [self.pitch, self.flat, self.drift, self.vibrato, self.formant, self.gain].iter().any(|x| *x != 0.0)
     }
 }
 
@@ -62,9 +105,28 @@ impl Shape {
     /// Each one after the other, without holes that cannot be. `long`: seconds
     /// of the take.
     pub fn tidy(&mut self, long: f32) {
-        self.pieces.retain(|p| [p.from, p.to, p.start, p.end, p.pitch, p.flat].iter().all(|x| x.is_finite()) && p.to > p.from && p.from >= 0.0 && p.from < long);
+        self.pieces.retain(|p| [p.from, p.to, p.start, p.end, p.pitch, p.flat, p.drift, p.vibrato, p.formant, p.gain, p.key].iter().all(|x| x.is_finite()) && p.to > p.from && p.from >= 0.0 && p.from < long);
         self.pieces.sort_by(|a, b| a.from.total_cmp(&b.from));
         self.pieces.truncate(PIECES);
+        for p in &mut self.pieces {
+            p.pitch = p.pitch.clamp(-24.0, 24.0);
+            p.flat = p.flat.clamp(0.0, 1.0);
+            p.drift = p.drift.clamp(0.0, 1.0);
+            p.vibrato = p.vibrato.clamp(-1.0, 3.0);
+            p.formant = p.formant.clamp(-12.0, 12.0);
+            p.gain = p.gain.clamp(-60.0, 24.0);
+            p.key = p.key.clamp(0.0, 127.0);
+        }
+        if self.several {
+            // they do not find each other in the way
+            self.pieces.retain_mut(|p| {
+                p.to = p.to.min(long);
+                p.start = p.start.clamp(0.0, (long - SHORTEST).max(0.0));
+                p.end = p.end.min(long).max(p.start + SHORTEST);
+                p.to - p.from >= 0.005
+            });
+            return;
+        }
         let mut before = (0.0, 0.0);
         self.pieces.retain_mut(|p| {
             p.from = p.from.max(before.0);
@@ -75,8 +137,6 @@ impl Shape {
             // there has to be place for it and for those after it
             p.start = p.start.max(before.1).min(long - 0.005);
             p.end = p.end.max(p.start + SHORTEST.min(p.to - p.from)).min(long);
-            p.pitch = p.pitch.clamp(-24.0, 24.0);
-            p.flat = p.flat.clamp(0.0, 1.0);
             before = (p.to, p.end);
             p.end - p.start > 0.002
         });
@@ -84,6 +144,14 @@ impl Shape {
 
     pub fn changed(&self) -> bool {
         self.pieces.iter().any(Piece::changed)
+    }
+
+    pub fn kind(&self) -> Kind {
+        if self.hits { Kind::Hits } else if self.several { Kind::Several } else { Kind::Voice }
+    }
+
+    pub fn new(take: String, kind: Kind, pieces: Vec<Piece>) -> Shape {
+        Shape { take, hits: kind == Kind::Hits, several: kind == Kind::Several, pieces }
     }
 }
 
@@ -107,6 +175,8 @@ pub struct Melody {
     pub loud: Vec<f32>,
     pub notes: Vec<Heard>,
     pub hits: Vec<Heard>,
+    /// Those that are heard if several can sound at once.
+    pub several: Vec<Heard>,
     /// It seems to be a single voice.
     pub sung: bool,
 }
@@ -134,7 +204,36 @@ impl Melody {
             if long { part.iter().filter(sounds).count() } else { 0 }
         }).sum();
         let sung = held * 2 > loud.iter().filter(sounds).count();
-        Melody { pitch, loud, notes, hits, sung }
+        let several = crate::several::notes(take);
+        Melody { pitch, loud, notes, hits, several, sung }
+    }
+
+    /// What it seems to be.
+    pub fn kind(&self) -> Kind {
+        // where something is heard, how many notes that last
+        let most = self.loud.iter().copied().fold(0.0, f32::max);
+        let mut held = vec![0u8; self.loud.len()];
+        for h in self.several.iter().filter(|h| h.to - h.from > 0.18) {
+            let at = |t: f32| (t as f64 / HOP) as usize;
+            held.iter_mut().take(at(h.to)).skip(at(h.from)).for_each(|x| *x += 1);
+        }
+        let (mut all, mut with, mut chords) = (0, 0, 0);
+        for (_, held) in self.loud.iter().zip(held).filter(|(l, _)| **l > most * 0.1) {
+            all += 1;
+            with += (held > 0) as usize;
+            chords += (held > 1) as usize;
+        }
+        // a chord has a pitch too, but often that of none of its notes
+        let pitches = self.pitch.iter().enumerate().filter(|p| *p.1 > 0.0);
+        let is = |i: usize, p: f32| {
+            let at = (i as f64 * HOP) as f32;
+            self.several.iter().any(|h| h.from <= at + 0.03 && h.to > at - 0.03 && h.pitch.is_some_and(|x| (x - p).abs() < 1.0))
+        };
+        let (sum, one) = pitches.fold((0, 0), |(n, one), (i, p)| (n + 1, one + is(i, *p) as usize));
+        if self.sung && (chords * 2 < all || one * 100 > sum * 93) {
+            return Kind::Voice;
+        }
+        if with * 10 > all * 8 && chords * 4 > all { Kind::Several } else { Kind::Hits }
     }
 
     /// The one in the middle of those of a part.
@@ -146,13 +245,15 @@ impl Melody {
     }
 
     /// All the notes with what was changed of some of them.
-    pub fn pieces(&self, shape: Option<&Shape>, hits: bool) -> Vec<Piece> {
-        let mut all: Vec<Piece> = shape.filter(|s| s.hits == hits).map_or(Vec::new(), |s| s.pieces.clone());
+    pub fn pieces(&self, shape: Option<&Shape>, kind: Kind) -> Vec<Piece> {
+        let mut all: Vec<Piece> = shape.filter(|s| s.kind() == kind).map_or(Vec::new(), |s| s.pieces.clone());
         let known = all.len();
-        for h in if hits { &self.hits } else { &self.notes } {
+        let several = kind == Kind::Several;
+        for h in match kind { Kind::Hits => &self.hits, Kind::Voice => &self.notes, Kind::Several => &self.several } {
+            let key = h.pitch.filter(|_| several).unwrap_or(0.0);
             // those that were changed go first
-            if !all[..known].iter().any(|p| p.from < h.to - 0.004 && p.to > h.from + 0.004) {
-                all.push(Piece::still(h.from, h.to));
+            if !all[..known].iter().any(|p| p.from < h.to - 0.004 && p.to > h.from + 0.004 && (p.key - key).abs() < 0.6) {
+                all.push(Piece { key, ..Piece::still(h.from, h.to) });
             }
         }
         all.sort_by(|a, b| a.from.total_cmp(&b.from));
@@ -161,7 +262,12 @@ impl Melody {
 
     /// The pitch that a piece has now.
     pub fn sounds(&self, p: &Piece) -> Option<f32> {
-        self.pitch_in(p.from, p.to).map(|x| x + p.pitch)
+        self.was(p).map(|x| x + p.pitch)
+    }
+
+    /// The one that it had.
+    pub fn was(&self, p: &Piece) -> Option<f32> {
+        if p.key > 0.0 { Some(p.key) } else { self.pitch_in(p.from, p.to) }
     }
 
     /// To be played by an instrument. `step`: that of a second of the take.
@@ -383,7 +489,7 @@ impl Lines {
         let mut spans: Vec<(f64, f64)> = Vec::new();
         for w in self.0.windows(2) {
             let mid = (w[0].0 + w[1].0) / 2.0 / sr;
-            let bent = shape.pieces.iter().any(|p| (p.pitch != 0.0 || p.flat != 0.0) && p.from as f64 <= mid && mid < p.to as f64);
+            let bent = shape.pieces.iter().any(|p| p.bent() && p.from as f64 <= mid && mid < p.to as f64);
             if w[0].0 != w[0].1 || w[1].0 != w[1].1 || bent {
                 match spans.last_mut() {
                     Some(s) if s.1 >= w[0].1 => s.1 = w[1].1,
@@ -417,6 +523,9 @@ impl Take {
         let mut shape = shape.clone();
         shape.tidy(self.seconds());
         let (sr, n) = (self.sr as f64, self.left.len());
+        if shape.several {
+            return crate::several::shaped(self, &shape);
+        }
         let lines = Lines::new(&shape, sr, n as f64);
         let spans = lines.moved(&shape, sr);
         if spans.is_empty() {
@@ -435,6 +544,18 @@ impl Take {
                     // what is at both sides is the sound as it was
                     let edge = if (a == 0 || i >= fade) && (b == n || i + fade <= b - a) { 1.0 } else { (i.min(b - a - i) as f32 / fade as f32).min(1.0) };
                     out[a + i] = out[a + i] * (1.0 - edge) + x * edge;
+                }
+            }
+        }
+        for p in shape.pieces.iter().filter(|p| p.gain != 0.0) {
+            let (a, b) = ((p.start as f64 * sr) as usize, ((p.end as f64 * sr) as usize).min(n));
+            let k = if p.gain <= -60.0 { 0.0 } else { 10f32.powf(p.gain / 20.0) };
+            let fade = ((0.003 * sr) as usize).min(b.saturating_sub(a) / 2).max(1);
+            for x in &mut out {
+                for i in a..b {
+                    // its start is what a hit has: it is soon there
+                    let edge = ((i - a + 1).min(b - i) as f32 / fade as f32).min(1.0);
+                    x[i] *= 1.0 + (k - 1.0) * edge;
                 }
             }
         }
@@ -517,14 +638,34 @@ impl Take {
                 (a, b) => if k.fract() < 0.5 { a.or(b) } else { b.or(a) },
             }
         };
+        // the pitch without what goes and comes several times in a second
+        let slow: Vec<f32> = (0..melody.pitch.len()).map(|k| {
+            let here = melody.pitch[k];
+            if here <= 0.0 {
+                return 0.0;
+            }
+            let same = |i: &usize| melody.pitch[*i] > 0.0 && (melody.pitch[*i] - here).abs() < 2.5;
+            // as far to one side as to the other, so that it does not lean
+            let far = (1..=12).take_while(|d| k >= *d && k + d < melody.pitch.len() && same(&(k - d)) && same(&(k + d))).count();
+            let (mut sum, mut all) = (0.0, 0.0);
+            for i in k - far..=k + far {
+                let w = 1.0 + (std::f32::consts::PI * (i as f32 - k as f32) / (far + 1) as f32).cos();
+                sum += w * melody.pitch[i];
+                all += w;
+            }
+            sum / all
+        }).collect();
         // semitones to add at a moment, without a jump between two notes
         let bend = |at: f64| -> f64 {
             let one = |at: f64| {
                 let t = (at / sr) as f32;
                 let i = shape.pieces.partition_point(|p| p.from <= t);
                 let Some((p, middle)) = i.checked_sub(1).map(|i| (&shape.pieces[i], middles[i])).filter(|(p, _)| t < p.to) else { return 0.0 };
-                let off = pitch(at).map_or(0.0, |x| x - middle as f64);
-                p.pitch as f64 - p.flat as f64 * off
+                let Some(is) = pitch(at) else { return p.pitch as f64 };
+                let slow = slow.get((at / sr / HOP).round() as usize).copied().filter(|s| *s > 0.0).map_or(is, |s| s as f64);
+                // what is left of its movement, and how it is changed
+                let rest = 1.0 - p.flat as f64;
+                p.pitch as f64 - p.flat as f64 * (is - middle as f64) - rest * p.drift as f64 * (slow - middle as f64) + rest * p.vibrato as f64 * (is - slow)
             };
             let side = 0.007 * sr;
             (one(at - side) + 2.0 * one(at) + one(at + side)) / 4.0
@@ -570,13 +711,18 @@ impl Take {
             let before = if i > 0 { gap(i - 1) } else { 1.0 };
             let after = if i + 1 < marks.len() { gap(i) } else { 1.0 };
             let (before, after) = if turned { (after, before) } else { (before, after) };
+            // which note it belongs to: its own voice, and how loud
+            let t = (lines.back(at) / sr) as f32;
+            let of = shape.pieces.partition_point(|p| p.from <= t).checked_sub(1).map(|i| shape.pieces[i]).filter(|p| t < p.to);
+            let throat = of.map_or(1.0, |p| (p.formant as f64 / 12.0).exp2());
+            let gain = of.map_or(1.0, |p| if p.gain <= -60.0 { 0.0 } else { 10f64.powf(p.gain as f64 / 20.0) });
             for k in (at - before).ceil().max(0.0) as usize..((at + after).ceil() as usize).min(n) {
                 let d = k as f64 - at;
                 let part = if d < 0.0 { -d / before } else { d / after };
                 let w = 0.5 + 0.5 * (std::f64::consts::PI * part.min(1.0)).cos();
-                let from = if turned { mid - d } else { mid + d };
-                out[0][k] += between(&self.left, from) * w;
-                out[1][k] += between(&self.right, from) * w;
+                let from = if turned { mid - d * throat } else { mid + d * throat };
+                out[0][k] += between(&self.left, from) * w * gain;
+                out[1][k] += between(&self.right, from) * w * gain;
                 weight[k] += w;
             }
         }
@@ -597,6 +743,16 @@ impl Take {
         let (l, r) = (sides.next().unwrap_or_default(), sides.next().unwrap_or_default());
         Take::new(self.sr, l, r)
     }
+}
+
+/// The same as `place`, but if several can sound at once it goes where it is told.
+pub fn put(pieces: &mut [Piece], i: usize, start: f32, end: f32, long: f32, kind: Kind) {
+    if kind != Kind::Several {
+        return place(pieces, i, start, end, long);
+    }
+    let wide = (end - start).clamp(SHORTEST, long);
+    let start = start.clamp(0.0, long - wide);
+    (pieces[i].start, pieces[i].end) = (start, start + wide);
 }
 
 /// Moves one of them. Those that it touches stay together with it, and give or
@@ -666,7 +822,7 @@ impl Time<'_> {
 
 /// Takes the start of each one to the nearest of `grid` steps of the song.
 /// `much`: how far on the way, from 0 to 1.
-pub fn to_grid(pieces: &mut [Piece], which: &[usize], grid: f32, much: f32, hits: bool, time: &Time, long: f32) {
+pub fn to_grid(pieces: &mut [Piece], which: &[usize], grid: f32, much: f32, kind: Kind, time: &Time, long: f32) {
     let mut which = which.to_vec();
     which.retain(|i| *i < pieces.len());
     which.sort_unstable();
@@ -675,6 +831,6 @@ pub fn to_grid(pieces: &mut [Piece], which: &[usize], grid: f32, much: f32, hits
         let step = time.step(p.start) + time.start;
         let to = time.second(step + ((step / grid).round() * grid - step) * much - time.start);
         // a hit gives its time to the one before, and a note keeps its own
-        place(pieces, i, to, if hits { p.end } else { p.end + to - p.start }, long);
+        put(pieces, i, to, if kind == Kind::Hits { p.end } else { p.end + to - p.start }, long, kind);
     }
 }

@@ -2222,6 +2222,62 @@ fn a_voice_is_corrected_note_by_note() {
     assert!(h.state().project().modules.iter().all(|m| m.clips.is_empty()));
 }
 
+/// Notes as those of a piano, some at once.
+fn plays(notes: &[(f32, f32, f32)], long: f32) -> Take {
+    let mut x = vec![0f32; (long * 48000.0) as usize];
+    for (from, to, key) in notes {
+        let f = 440.0 * ((key - 69.0) / 12.0).exp2();
+        for (i, x) in x.iter_mut().enumerate().skip((from * 48000.0) as usize).take(((to - from + 0.1) * 48000.0) as usize) {
+            let t = i as f32 / 48000.0 - from;
+            let level = (t / 0.004).min(1.0) * (-t * 1.2).exp() * (1.0 - ((t - (to - from)) / 0.1).clamp(0.0, 1.0));
+            *x += 0.12 * level * (1..=10).map(|h| (std::f32::consts::TAU * f * h as f32 * t + h as f32 * 0.7).sin() * (-t * h as f32 * 0.5).exp() / (h as f32).powf(1.2)).sum::<f32>();
+        }
+    }
+    Take::new(48000.0, x.clone(), x)
+}
+
+#[test]
+fn one_note_of_a_chord_is_moved() {
+    let mut p = Project::default();
+    p.apply(&p.ops_to_add("audio")).unwrap();
+    p.apply(&[Op::Tempo { bpm: 120.0 }]).unwrap();
+    let mut h = sized(p, MockHttpClient::new(), 1100.0);
+    let notes = [(0.0, 0.95, 48.0), (0.0, 0.95, 60.0), (0.0, 0.95, 64.0), (0.0, 0.95, 67.0), (1.0, 1.95, 45.0), (1.0, 1.95, 60.0), (1.0, 1.95, 64.0), (1.0, 1.95, 69.0)];
+    h.state_mut().import_take(plays(&notes, 2.1), "keys", None, 0.0);
+    h.run_steps(2);
+    let sound = |h: &Harness<App>| {
+        let clip = &h.state().project().modules.iter().find(|m| m.kind == "audio").unwrap().clips[0];
+        let Content::Audio(s) = &clip.content else { panic!("it is a sound") };
+        s.clone()
+    };
+    let until = |h: &mut Harness<App>, what: &dyn Fn(&Harness<App>) -> bool| {
+        let from = Instant::now();
+        while !what(h) {
+            assert!(from.elapsed() < Duration::from_secs(30), "it does not end");
+            std::thread::sleep(Duration::from_millis(5));
+            h.step();
+        }
+        h.run_steps(2);
+    };
+    let first = sound(&h);
+    let at = rect(&h, "audio1 clip 1").center();
+    double_click(&mut h, at);
+    until(&mut h, &|h| h.query_by_label("audio1 sung 8").is_some());
+    assert!(h.query_by_label("audio1 sung 9").is_none());
+    // the major third, a semitone down
+    let (low, third) = (rect(&h, "audio1 sung 1").center(), rect(&h, "audio1 sung 3").center());
+    let semitone = (low.y - third.y) / 16.0;
+    drag(&mut h, third, third + vec2(0.0, semitone));
+    until(&mut h, &|h| sound(h).take != first.take);
+    let shape = sound(&h).shape.unwrap();
+    assert!(shape.several && shape.pieces.len() == 8);
+    assert!(shape.pieces.iter().enumerate().all(|(i, p)| if i == 2 { (p.pitch + 1.0).abs() < 0.15 } else { p.pitch == 0.0 }), "{:?}", shape.pieces);
+    shot(&mut h, "tune_chord");
+    // the scale is found
+    click_label(&mut h, "Which?");
+    shot(&mut h, "tune_which");
+}
+
 /// Somebody who does not look at what they touch. With PRODIGEE_CHANCE=n it goes
 /// on for n times longer, and PRODIGEE_SEED starts it from another place.
 #[test]
@@ -2645,4 +2701,61 @@ fn what_is_new_is_chosen_and_seen() {
     let name = rect(&h, "guitar1 name");
     assert!(name.top() > 40.0 && name.bottom() < 560.0, "{name}");
     assert!(h.query_by_label("track guitar1").is_some());
+}
+
+#[test]
+fn a_song_is_looked_at_and_known() {
+    let mut p = Project::default();
+    let ops = json!([
+        {"op": "tempo", "bpm": 112},
+        {"op": "add", "kind": "electric", "id": "keys"}, {"op": "add", "kind": "drums", "id": "kit"}, {"op": "add", "kind": "bassline", "id": "low"},
+        {"op": "add", "kind": "progress", "id": "row", "params": {"key": "A", "scale": "minor", "c1": "I", "c2": "VI", "c3": "III", "c4": "VII"}},
+        {"op": "add", "kind": "beat", "id": "hits"}, {"op": "add", "kind": "chords", "id": "scale"},
+        {"op": "add", "kind": "daylight", "id": "tone"},
+        {"op": "add", "kind": "channel", "id": "ch1"}, {"op": "add", "kind": "channel", "id": "ch2"}, {"op": "add", "kind": "channel", "id": "ch3"},
+        {"op": "connect", "from": "row.notes", "to": "keys.notes"}, {"op": "connect", "from": "hits.notes", "to": "kit.notes"},
+        {"op": "connect", "from": "scale.notes", "to": "low.notes"},
+        {"op": "connect", "from": "keys.out", "to": "tone.in"}, {"op": "connect", "from": "tone.out", "to": "ch1.in"},
+        {"op": "connect", "from": "kit.out", "to": "ch2.in"}, {"op": "connect", "from": "low.out", "to": "ch3.in"},
+        {"op": "clip", "id": "low", "clip": 1, "start": 0, "len": 64, "cycle": 4, "notes": [{"step": 0, "pitch": 33, "len": 2}, {"step": 2, "pitch": 45, "len": 1}]},
+        {"op": "move", "id": "tone", "index": 0}
+    ]);
+    p.apply(&serde_json::from_value::<Vec<Op>>(ops).unwrap()).unwrap();
+    let mut h = open(p, MockHttpClient::new());
+    h.get_by_label("+ a track").click();
+    h.run_steps(2);
+    h.get_by_label("kit").click();
+    h.run_steps(3);
+    h.get_by_label("+ a track").click();
+    h.run_steps(2);
+    h.get_by_label("low").click();
+    h.run_steps(3);
+    h.key_press(Key::Space);
+    h.run_steps(150);
+    shot(&mut h, "daylight");
+    h.key_press(Key::Space);
+    h.run_steps(2);
+    h.get_by_label("tone hear the song").click();
+    let limit = Instant::now() + Duration::from_secs(20);
+    while h.query_by_label("The chords in a new track").is_none() {
+        assert!(Instant::now() < limit, "it does not say what it is");
+        std::thread::sleep(Duration::from_millis(10));
+        h.step();
+    }
+    h.run_steps(3);
+    shot(&mut h, "known");
+    assert!(h.query_by_label("A minor").is_some() && h.query_by_label("112.0").is_some());
+    // the scale in front of the bass was in C major
+    h.get_by_label("Players in this key").click();
+    h.run_steps(3);
+    let scale = h.state().project().module("scale").unwrap().params.clone();
+    assert_eq!((scale["key"], scale["scale"]), (9.0, 1.0));
+    let before = h.state().project().modules.len();
+    h.get_by_label("The chords in a new track").click();
+    h.run_steps(3);
+    let project = h.state().project();
+    assert!(project.modules.len() > before);
+    let written = project.modules.iter().find(|m| m.name.as_deref() == Some("Chords")).expect("a new track");
+    let Content::Notes(notes) = &written.clips[0].content else { panic!() };
+    assert!(notes.iter().filter(|n| n.step == 0.0).map(|n| n.pitch % 12).collect::<std::collections::BTreeSet<_>>().is_superset(&[9, 0, 4].into()), "{notes:?}");
 }

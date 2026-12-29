@@ -14,7 +14,8 @@ use anthropic::types::beta::messages::{
 use anthropic::{Client, ConfigError};
 use prodigee_core::analysis::listen;
 use prodigee_core::catalog;
-use prodigee_core::melody::{Melody, Piece, Shape, Time, to_grid, tune};
+use prodigee_core::hearing::Hearing;
+use prodigee_core::melody::{Kind, Melody, Piece, Shape, Time, to_grid, tune};
 use prodigee_core::modules::player::chords::{MASKS, SCALES};
 use prodigee_core::ops::Op;
 use prodigee_core::project::{Clip, Content, Point, Project};
@@ -280,6 +281,10 @@ async fn do_tool(name: &str, call: Given<'_>, out: &Out) -> Result<String, Strin
             Ok(input) => hear(input.from_bar, input.bars, out).await,
             Err(e) => Err(e.to_string()),
         },
+        "find_key" => match call.parse_input::<tools::FindInput>() {
+            Ok(input) => find_key(input, out).await,
+            Err(e) => Err(e.to_string()),
+        },
         "match_tone" => match call.parse_input::<tools::MatchInput>() {
             Ok(input) => match_tone(input, out).await,
             Err(e) => Err(e.to_string()),
@@ -351,7 +356,7 @@ fn tuned(project: &Project, takes: &Takes, input: &tools::TuneInput) -> Result<(
     use std::fmt::Write;
     let clip = project.module(&input.id).ok_or(format!("there is no `{}`", input.id))?.clip(input.clip).ok_or(format!("{} has no clip {}", input.id, input.clip))?;
     let Content::Audio(sound) = &clip.content else { return Err("that clip has notes, and not a recording".into()) };
-    let numbers = [Some(input.strength), input.straight, input.grid, input.semitones];
+    let numbers = [Some(input.strength), input.straight, input.grid, input.semitones, input.drift, input.vibrato, input.throat, input.level];
     if numbers.iter().flatten().any(|x| !x.is_finite()) || input.grid.is_some_and(|g| !(0.1..=64.0).contains(&g)) {
         return Err("a number cannot be: the grid goes from 0.1 to 64 steps".into());
     }
@@ -359,8 +364,10 @@ fn tuned(project: &Project, takes: &Takes, input: &tools::TuneInput) -> Result<(
     let take = takes.get(source).ok_or("its sound is not in the project")?;
     let melody = Melody::of(take);
     let old = sound.shape.as_deref();
-    let hits = old.map_or(!melody.sung, |s| s.hits);
-    let mut pieces = melody.pieces(old, hits);
+    let is = old.map_or_else(|| melody.kind(), |s| s.kind());
+    let kind = input.several.map_or(is, |several| if several { Kind::Several } else { Kind::Voice });
+    let hits = kind == Kind::Hits;
+    let mut pieces = melody.pieces(old, kind);
     let time = Time { project, start: clip.start, offset: sound.offset };
     let end = time.second(clip.inside());
     // those that are heard in this clip, which is how they are counted
@@ -371,8 +378,12 @@ fn tuned(project: &Project, takes: &Takes, input: &tools::TuneInput) -> Result<(
     };
     let before = pieces.clone();
     let much = input.strength.clamp(0.0, 1.0);
-    if hits && (input.scale.is_some() || input.semitones.is_some() || input.straight.is_some()) {
-        return Err("it is not one voice, so only its time can change".into());
+    let voice = [input.straight, input.drift, input.vibrato, input.throat];
+    if hits && (input.scale.is_some() || input.semitones.is_some() || voice.iter().any(Option::is_some)) {
+        return Err("it has no notes, so only its time and its level can change".into());
+    }
+    if kind == Kind::Several && voice.iter().any(Option::is_some) {
+        return Err("several notes sound at once: `straight`, `drift`, `vibrato` and `throat` are for one voice".into());
     }
     if let Some(semitones) = input.semitones {
         which.iter().for_each(|i| pieces[*i].pitch = (pieces[*i].pitch + semitones).clamp(-24.0, 24.0));
@@ -387,10 +398,18 @@ fn tuned(project: &Project, takes: &Takes, input: &tools::TuneInput) -> Result<(
     if let Some(straight) = input.straight {
         which.iter().for_each(|i| pieces[*i].flat = straight.clamp(0.0, 1.0));
     }
-    if let Some(grid) = input.grid {
-        to_grid(&mut pieces, &which, grid, much, hits, &time, take.seconds());
+    for i in &which {
+        let p = &mut pieces[*i];
+        for (new, at, low, high) in [(input.drift, &mut p.drift, 0.0, 1.0), (input.vibrato, &mut p.vibrato, -1.0, 3.0), (input.throat, &mut p.formant, -12.0, 12.0), (input.level, &mut p.gain, -60.0, 24.0)] {
+            if let Some(new) = new {
+                *at = new.clamp(low, high);
+            }
+        }
     }
-    let mut text = format!("{} {}, as number:step of the clip:length in steps{}\n", here.len(), if hits { "hits, in what is not one voice" } else { "notes" }, if hits { "" } else { ":key and cents off it" });
+    if let Some(grid) = input.grid {
+        to_grid(&mut pieces, &which, grid, much, kind, &time, take.seconds());
+    }
+    let mut text = format!("{} {}, as number:step of the clip:length in steps{}\n", here.len(), match kind { Kind::Hits => "hits, in what has no notes", Kind::Several => "notes, several at once", Kind::Voice => "notes" }, if hits { "" } else { ":key and cents off it" });
     for (n, i) in here.iter().enumerate() {
         let p: Piece = pieces[*i];
         let _ = write!(text, "{}:{:.2}:{:.2}", n + 1, time.step(p.start), time.step(p.end) - time.step(p.start));
@@ -403,7 +422,7 @@ fn tuned(project: &Project, takes: &Takes, input: &tools::TuneInput) -> Result<(
     if pieces == before {
         return Ok((text, None));
     }
-    let mut shape = Shape { take: source.clone(), hits, pieces };
+    let mut shape = Shape::new(source.clone(), kind, pieces);
     shape.tidy(take.seconds());
     Ok((text, Some((take.shaped(&melody, &shape), shape))))
 }
@@ -431,6 +450,21 @@ async fn tune_audio(input: tools::TuneInput, out: &Out) -> Result<String, String
     out.send(Event::Edit { summary: format!("Tune a clip of {id}"), ops, reply });
     answer.await.map_err(|_| "the panel is closed".to_string())??;
     Ok(format!("Done. Now it has {text}"))
+}
+
+async fn find_key(input: tools::FindInput, out: &Out) -> Result<String, String> {
+    let bars = input.bars.unwrap_or(16.0);
+    if !(bars.is_finite() && input.from_bar.is_finite()) {
+        return Err("that is not a number of bars".into());
+    }
+    out.send(Event::Working("Listening"));
+    let (project, takes) = out.snapshot().await?;
+    let heard = tokio::task::spawn_blocking(move || match &input.id {
+        Some(id) => Hearing::of_clip(&project, &takes, id, input.clip.unwrap_or(1)),
+        None => Ok(Hearing::of_song(&project, &takes, (input.from_bar.clamp(1.0, 5000.0) - 1.0) * 16.0, bars.clamp(2.0, 128.0) * 16.0)),
+    }).await.map_err(|e| e.to_string())??;
+    let chords: Vec<String> = heard.chords.iter().take(200).map(|c| format!("{:.2}-{:.2} {}", c.from, c.to, c.name())).collect();
+    Ok(format!("{}\nIn seconds: {}", heard.said(), chords.join(", ")))
 }
 
 async fn hear(from_bar: f32, bars: f32, out: &Out) -> Result<String, String> {

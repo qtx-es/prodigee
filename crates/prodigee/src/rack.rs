@@ -38,6 +38,8 @@ pub enum Action {
     Look(Option<u32>),
     /// Give an equalizer the balance of another module or of a recording.
     Match(String, String),
+    /// Find the key, the chords and the tempo of a clip of sound, or of the song.
+    Hear(Option<(String, u32)>),
     /// Set the end of the chain by listening to the song, for this loudness.
     Finish(String, f32),
     /// Hear only a part of a module, or all of it with 0.

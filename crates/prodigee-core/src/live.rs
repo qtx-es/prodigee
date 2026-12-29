@@ -659,6 +659,11 @@ impl Controller {
         self.meters.get(module).map_or(Vec::new(), |m| m.sound())
     }
 
+    /// Its middle and its sides, and longer.
+    pub fn wide(&self, module: &str) -> [Vec<f32>; 2] {
+        self.meters.get(module).map_or(Default::default(), |m| m.wide())
+    }
+
     /// The same of what came in.
     pub fn sound_before(&self, module: &str) -> Vec<f32> {
         self.meters.get(module).map_or(Vec::new(), |m| m.sound_before())

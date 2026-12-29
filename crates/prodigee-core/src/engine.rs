@@ -219,6 +219,8 @@ pub const SAID: usize = 32;
 struct Scope {
     before: Box<[AtomicU32]>,
     after: Box<[AtomicU32]>,
+    /// Half of what one side has over the other.
+    sides: Box<[AtomicU32]>,
     /// For each moment: the peak that came in, the one that went out and what was
     /// taken away, in dB.
     past: Box<[[AtomicU32; 3]]>,
@@ -232,6 +234,8 @@ pub const MOMENTS: usize = 1024;
 
 /// Samples that the panel can see.
 pub const SEEN: usize = 4096;
+/// And those that are kept, for who wants to see the lows well.
+pub const LONG: usize = 4 * SEEN;
 
 pub type Meter = Arc<Gauge>;
 
@@ -250,19 +254,23 @@ impl Gauge {
     /// The last `SEEN` samples, both sides together. The first time there is
     /// only silence.
     pub fn sound(&self) -> Vec<f32> {
-        self.line(&self.scope().after)
+        self.line(&self.scope().after, SEEN)
     }
     /// The same of what came in.
     pub fn sound_before(&self) -> Vec<f32> {
-        self.line(&self.scope().before)
+        self.line(&self.scope().before, SEEN)
+    }
+    /// The last `LONG` samples of its middle and of its sides.
+    pub fn wide(&self) -> [Vec<f32>; 2] {
+        [self.line(&self.scope().after, LONG), self.line(&self.scope().sides, LONG)]
     }
     fn scope(&self) -> &Scope {
-        let line = || (0..SEEN).map(|_| AtomicU32::new(0)).collect();
-        self.scope.get_or_init(|| Scope { before: line(), after: line(), past: (0..MOMENTS).map(|_| Default::default()).collect(), now: AtomicUsize::new(0) })
+        let line = || (0..LONG).map(|_| AtomicU32::new(0)).collect();
+        self.scope.get_or_init(|| Scope { before: line(), after: line(), sides: line(), past: (0..MOMENTS).map(|_| Default::default()).collect(), now: AtomicUsize::new(0) })
     }
-    fn line(&self, line: &[AtomicU32]) -> Vec<f32> {
-        let at = self.at.load(Relaxed);
-        (0..SEEN).map(|i| f32::from_bits(line[(at + i) % SEEN].load(Relaxed))).collect()
+    fn line(&self, line: &[AtomicU32], last: usize) -> Vec<f32> {
+        let at = self.at.load(Relaxed) + LONG - last;
+        (0..last).map(|i| f32::from_bits(line[(at + i) % LONG].load(Relaxed))).collect()
     }
     /// How many moments went by, and the last ones: peak before, peak after and
     /// decibels taken away.
@@ -285,10 +293,13 @@ impl Gauge {
             for i in 0..BLOCK {
                 let (l, r) = signal.map_or((0.0, 0.0), |s| (s.l[i] as f32, s.r[i] as f32));
                 peaks[k] = peaks[k].max(l.abs()).max(r.abs());
-                line[(at + i) % SEEN].store(((l + r) * 0.5).to_bits(), Relaxed);
+                line[(at + i) % LONG].store(((l + r) * 0.5).to_bits(), Relaxed);
+                if k == 1 {
+                    scope.sides[(at + i) % LONG].store(((l - r) * 0.5).to_bits(), Relaxed);
+                }
             }
         }
-        self.at.store((at + BLOCK) % SEEN, Relaxed);
+        self.at.store((at + BLOCK) % LONG, Relaxed);
         let now = scope.now.load(Relaxed);
         let first = at.is_multiple_of(MOMENT);
         for (slot, x) in scope.past[now % MOMENTS].iter().zip(peaks) {

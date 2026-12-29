@@ -1634,6 +1634,10 @@ fn sound_menu(ui: &mut Ui, id: &str, clip: &Clip, sound: &Sound, actions: &mut V
             }
         }).response.on_hover_text("Cut the clip where you want, and choose for each part the best of the times that it was recorded");
     }
+    if ui.button("Key, chords and tempo…").on_hover_text("Listens to it, and says what can be done with that").clicked() {
+        actions.push(Action::Hear(Some((id.into(), clip.clip))));
+        ui.close();
+    }
     let mut ask = |ui: &mut Ui, name: &str, what: Rework| {
         if ui.button(name).clicked() {
             actions.push(Action::Rework(id.into(), clip.clip, what));

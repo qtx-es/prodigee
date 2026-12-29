@@ -374,6 +374,7 @@ pub static CATALOG: &[&Spec] = &[
     &modules::limiter::SPEC,
     &modules::transient::SPEC,
     &modules::finisher::SPEC,
+    &modules::daylight::SPEC,
     &modules::density::SPEC,
     &modules::drum_bus::SPEC,
     &modules::exciter::SPEC,

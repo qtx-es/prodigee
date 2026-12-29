@@ -7,6 +7,7 @@ pub mod channel;
 pub mod comp;
 mod bends;
 mod circuits;
+pub mod daylight;
 pub mod donna;
 pub mod steeple;
 pub mod basil;

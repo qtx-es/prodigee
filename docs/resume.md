@@ -19,7 +19,8 @@ All that was asked for is done, tested and in `main`. There is nothing half made
 | Two drum machines modelled on real ones, an analog one made of circuits and a digital one made of 8-bit chips. The digital one also plays the recordings that are dropped on it | `modules/drums_*.rs`, `modules/beat_drum.rs` |
 | **Reset** (Ctrl+Shift+R): the sound engine stops and starts again where the song was | `App::restart`, `App::reset` in `app.rs` |
 | Other programs work with a song by the Model Context Protocol, in the open window or without one | `mcp.rs`, `outside.rs` |
-| The notes of a recording: heard, moved in pitch and time, put in tune, given to an instrument | `melody.rs`, `tune.rs` |
+| The notes of a recording: heard, moved in pitch and time, put in tune, given to an instrument | `melody.rs`, `several.rs` (some at once), `tune.rs` |
+| Key, chords and tempo of a recording or of the song | `hearing.rs`, `App::hear` |
 | Several files at once, each to its track, also from the command line | `app.rs`, `main.rs` |
 
 ## What was decided, and why
@@ -94,7 +95,7 @@ Build first, and then run the two halves at once; each one takes about a minute:
 
     cargo build --workspace --tests
     python3 tools/suites.py core memory rack arrange surround newer blocks sounds
-    python3 tools/suites.py library guitar singer dsp notes samplers instruments made effects more_effects melody
+    python3 tools/suites.py library guitar singer dsp notes samplers instruments made effects more_effects melody hearing
 
 Then, also at once:
 

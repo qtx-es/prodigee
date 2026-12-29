@@ -6,7 +6,7 @@ use crate::keys::{self, Do};
 use crate::rack::Action;
 use crate::widgets::*;
 use eframe::egui::*;
-use prodigee_core::melody::{HOP, Melody, Piece, Shape, Time, place, to_grid, tune};
+use prodigee_core::melody::{HOP, Kind, Melody, Piece, Shape, Time, put, to_grid, tune};
 use prodigee_core::modules::player::chords::{MASKS, SCALES};
 use prodigee_core::project::{Clip, Module, Project, Sound};
 use prodigee_core::take::{PEAK, Take, Takes};
@@ -47,20 +47,21 @@ pub struct Tuner {
     held: Option<Held>,
     corner: Option<Pos2>,
     /// Said by the person, and not by what was heard.
-    hits: Option<bool>,
+    kind: Option<Kind>,
     grid: usize,
     zoom: f32,
     root: u8,
     scale: usize,
     much: f32,
-    flat: f32,
+    /// Something of the notes that is being changed with the mouse.
+    turning: Option<(&'static str, f32)>,
     /// The clip that is open.
     of: Option<(String, u32)>,
 }
 
 impl Default for Tuner {
     fn default() -> Self {
-        Tuner { heard: None, listening: None, asked: None, now: Vec::new(), chosen: Vec::new(), held: None, corner: None, hits: None, grid: 3, zoom: 14.0, root: 0, scale: 14, much: 1.0, flat: 0.0, of: None }
+        Tuner { heard: None, listening: None, asked: None, now: Vec::new(), chosen: Vec::new(), held: None, corner: None, kind: None, grid: 3, zoom: 14.0, root: 0, scale: 14, much: 1.0, turning: None, of: None }
     }
 }
 
@@ -101,7 +102,8 @@ impl Tuner {
         let id = &module.id;
         let me = (id.clone(), clip.clip);
         if self.of.as_ref() != Some(&me) {
-            (self.of, self.asked, self.held, self.hits) = (Some(me), None, None, None);
+            (self.of, self.asked, self.held, self.kind) = (Some(me), None, None, None);
+            self.turning = None;
             self.chosen.clear();
         }
         let source = sound.shape.as_ref().map_or(&sound.take, |s| &s.take);
@@ -122,9 +124,10 @@ impl Tuner {
             return;
         };
         let shape = self.asked.as_ref().filter(|a| a.0 == *id && a.1 == clip.clip).map(|a| &a.2).or(sound.shape.as_deref()).cloned();
-        let hits = self.hits.or(shape.as_ref().map(|s| s.hits)).unwrap_or(!melody.sung);
-        if self.held.is_none() {
-            self.now = melody.pieces(shape.as_ref(), hits);
+        let kind = self.kind.or(shape.as_ref().map(|s| s.kind())).unwrap_or_else(|| melody.kind());
+        let (hits, several) = (kind == Kind::Hits, kind == Kind::Several);
+        if self.held.is_none() && self.turning.is_none() {
+            self.now = melody.pieces(shape.as_ref(), kind);
         }
         self.chosen.retain(|i| *i < self.now.len());
         let time = Time { project, start: clip.start, offset: sound.offset };
@@ -134,7 +137,7 @@ impl Tuner {
         let here: Vec<usize> = (0..self.now.len()).filter(|i| self.now[*i].end > first + 0.002 && self.now[*i].start < last - 0.002).collect();
         let before = self.now.clone();
         let mut commit = None;
-        self.bar(ui, project, module, clip, &melody, &here, hits, &time, long, &mut commit, actions);
+        self.bar(ui, project, module, clip, &melody, &here, kind, &time, long, &mut commit, actions);
         self.keys(ui, &here, hits, &mut commit);
 
         ScrollArea::both().auto_shrink(false).show(ui, |ui| {
@@ -209,7 +212,7 @@ impl Tuner {
                 }
                 let base = clip.color.map_or(crate::sequencer::color_of(module), crate::sequencer::paint).lerp_to_gamma(Color32::WHITE, 0.15);
                 let color = if picked { LIT } else if p.changed() { base.lerp_to_gamma(Color32::WHITE, 0.25) } else { base };
-                if p.changed() && !hits && let Some(was) = melody.pitch_in(p.from, p.to) {
+                if p.changed() && !hits && let Some(was) = melody.was(&p) {
                     let old = Rect::from_x_y_ranges(x(p.from)..=x(p.to), y(was) - 3.0..=y(was) + 3.0).intersect(field);
                     painter.rect_stroke(old, 2.0, Stroke::new(1.0, Color32::from_white_alpha(45)), StrokeKind::Inside);
                 }
@@ -224,6 +227,11 @@ impl Tuner {
                         let top = take.peaks.get(k(t)..(k(was(at + 2.0)).max(k(t)) + 1).min(take.peaks.len())).map_or(0.0, |p| p.iter().fold(0f32, |m, x| m.max(*x)));
                         let tall = top.min(1.0).powf(0.7) * rect.height() * 0.46;
                         painter.vline(at, rect.center().y - tall..=rect.center().y + tall, Stroke::new(1.5, Color32::from_white_alpha(170)));
+                    } else if several {
+                        // what it has of the sound is not known apart: only how it goes
+                        let k = (t as f64 / HOP).round() as usize;
+                        let loud = (melody.loud.get(k).copied().unwrap_or(0.0) / loudest).powf(0.6) * rect.height() * 0.3;
+                        painter.vline(at, rect.center().y - loud..=rect.center().y + loud, Stroke::new(2.0, color.gamma_multiply(0.5)));
                     } else {
                         let k = (t as f64 / HOP).round() as usize;
                         let loud = (melody.loud.get(k).copied().unwrap_or(0.0) / loudest).powf(0.6) * rect.height() * 0.45;
@@ -268,12 +276,18 @@ impl Tuner {
                         }
                     };
                     let chosen = self.chosen.clone();
-                    edit(ui, "As it was", "Where it was, with its own pitch", &mut |all| chosen.iter().for_each(|c| all[*c] = Piece::still(all[*c].from, all[*c].to)));
+                    edit(ui, "As it was", "Where it was, with its own pitch", &mut |all| chosen.iter().for_each(|c| all[*c] = all[*c].first()));
                     if !hits {
                         edit(ui, "To the nearest note", "", &mut |all| tune(all, &melody, &chosen, 0, 0xfff, 1.0));
-                        edit(ui, "Straight", "Its pitch does not move", &mut |all| chosen.iter().for_each(|c| all[*c].flat = 1.0));
-                        edit(ui, "With all of its vibrato", "", &mut |all| chosen.iter().for_each(|c| all[*c].flat = 0.0));
                     }
+                    if kind == Kind::Voice {
+                        edit(ui, "Straight", "Its pitch does not move", &mut |all| chosen.iter().for_each(|c| all[*c].flat = 1.0));
+                        edit(ui, "Without its drift", "It keeps the vibrato", &mut |all| chosen.iter().for_each(|c| all[*c].drift = 1.0));
+                        edit(ui, "Without its vibrato", "It keeps how it slides", &mut |all| chosen.iter().for_each(|c| all[*c].vibrato = -1.0));
+                        edit(ui, "Its pitch as it was sung", "", &mut |all| chosen.iter().for_each(|c| (all[*c].flat, all[*c].drift, all[*c].vibrato) = (0.0, 0.0, 0.0)));
+                    }
+                    let silent = chosen.iter().all(|c| before.get(*c).is_some_and(|p| p.gain <= -60.0));
+                    edit(ui, if silent { "It sounds again" } else { "Silence it" }, "", &mut |all| chosen.iter().for_each(|c| all[*c].gain = if silent { 0.0 } else { -60.0 }));
                     edit(ui, "Cut it in two here", "", &mut |all| {
                         let half = click.map_or((p.from + p.to) / 2.0, |c| was(c.x)).clamp(p.from + 0.02, (p.to - 0.02).max(p.from + 0.02));
                         let there = p.start + (half - p.from) * (p.end - p.start) / (p.to - p.from);
@@ -321,8 +335,8 @@ impl Tuner {
                         };
                         let p = held.old[held.i];
                         match held.part {
-                            Part::Start => place(&mut new, held.i, to(p.start), p.end, long),
-                            Part::End => place(&mut new, held.i, p.start, to(p.end), long),
+                            Part::Start => put(&mut new, held.i, to(p.start), p.end, long, kind),
+                            Part::End => put(&mut new, held.i, p.start, to(p.end), long, kind),
                             Part::Body => {
                                 let mut order = self.chosen.clone();
                                 order.sort_unstable();
@@ -333,7 +347,7 @@ impl Tuner {
                                 }
                                 for c in order {
                                     let q = held.old[c];
-                                    place(&mut new, c, q.start + shift, q.end + shift, long);
+                                    put(&mut new, c, q.start + shift, q.end + shift, long, kind);
                                 }
                             }
                         }
@@ -372,7 +386,7 @@ impl Tuner {
 
         if let Some(pieces) = commit {
             self.now.clone_from(&pieces);
-            let mut new = Shape { take: source.clone(), hits, pieces };
+            let mut new = Shape::new(source.clone(), kind, pieces);
             new.tidy(long);
             self.asked = Some((id.clone(), clip.clip, new.clone()));
             actions.push(Action::Shape(id.clone(), clip.clip, new, melody));
@@ -380,13 +394,19 @@ impl Tuner {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn bar(&mut self, ui: &mut Ui, project: &Project, module: &Module, clip: &Clip, melody: &Melody, here: &[usize], hits: bool, time: &Time, long: f32, commit: &mut Option<Vec<Piece>>, actions: &mut Vec<Action>) {
+    fn bar(&mut self, ui: &mut Ui, project: &Project, module: &Module, clip: &Clip, melody: &Melody, here: &[usize], kind: Kind, time: &Time, long: f32, commit: &mut Option<Vec<Piece>>, actions: &mut Vec<Action>) {
         // all that is seen, if none is chosen
         let which: Vec<usize> = if self.chosen.is_empty() { here.to_vec() } else { self.chosen.clone() };
         ui.horizontal_wrapped(|ui| {
-            for (name, on, about) in [("Voice", false, "One voice or one instrument: its notes change of pitch and of time"), ("Hits", true, "Drums, or several notes at once: only its time changes")] {
-                if ui.selectable_label(hits == on, name).on_hover_text(about).clicked() && hits != on {
-                    self.hits = Some(on);
+            let hits = kind == Kind::Hits;
+            let kinds = [
+                ("Voice", Kind::Voice, "One voice or one instrument: its notes change of pitch and of time"),
+                ("Several", Kind::Several, "Several notes at once, as a piano or a guitar: each one moves alone"),
+                ("Hits", Kind::Hits, "Drums, or what has no notes: only its time changes"),
+            ];
+            for (name, on, about) in kinds {
+                if ui.selectable_label(kind == on, name).on_hover_text(about).clicked() && kind != on {
+                    (self.kind, self.turning) = (Some(on), None);
                     self.chosen.clear();
                 }
             }
@@ -399,7 +419,7 @@ impl Tuner {
             let grid = GRIDS[self.grid].1;
             if ui.add_enabled(grid > 0.0 && !which.is_empty(), Button::new("To the grid")).on_hover_text("The start of each one, as far as Strength says").clicked() {
                 let mut new = self.now.clone();
-                to_grid(&mut new, &which, grid, self.much, hits, time, long);
+                to_grid(&mut new, &which, grid, self.much, kind, time, long);
                 *commit = Some(new);
             }
             if !hits {
@@ -414,6 +434,17 @@ impl Tuner {
                         ui.selectable_value(&mut self.scale, i, *name);
                     }
                 });
+                if ui.button("Which?").on_hover_text("Finds the scale that its notes have").clicked() {
+                    let mut notes = [0.0; 12];
+                    for i in &which {
+                        if let Some(pitch) = melody.sounds(&self.now[*i]) {
+                            notes[pitch.round().rem_euclid(12.0) as usize % 12] += (self.now[*i].end - self.now[*i].start) as f64;
+                        }
+                    }
+                    if let Some(key) = prodigee_core::hearing::key(&notes, &[]) {
+                        (self.root, self.scale) = (key.root, key.minor as usize);
+                    }
+                }
                 if ui.add_enabled(!which.is_empty(), Button::new("In tune")).on_hover_text("Each one to the nearest note of the scale, as far as Strength says").clicked() {
                     let mut new = self.now.clone();
                     tune(&mut new, melody, &which, self.root, MASKS[self.scale], self.much);
@@ -421,24 +452,35 @@ impl Tuner {
                 }
             }
             called(ui.add(DragValue::new(&mut self.much).range(0.0..=1.0).speed(0.01).max_decimals(2).prefix("Strength ")), "Strength");
-            if !hits {
-                // of those that are chosen, or for them
-                let one = self.chosen.first().map(|i| self.now[*i].flat);
-                let mut flat = one.unwrap_or(self.flat);
-                let r = called(ui.add(DragValue::new(&mut flat).range(0.0..=1.0).speed(0.01).max_decimals(2).prefix("Straight ")), "Straight").on_hover_text("How much of the vibrato and the slides is taken away");
-                if r.changed() {
-                    self.flat = flat;
-                    which.iter().for_each(|i| self.now[*i].flat = flat);
+            // of those that are chosen, or for all that is seen
+            type Field = (&'static str, std::ops::RangeInclusive<f32>, f32, &'static str, fn(&mut Piece) -> &mut f32, &'static str);
+            const FIELDS: [Field; 5] = [
+                ("Straight", 0.0..=1.0, 0.01, "", |p| &mut p.flat, "How much of the vibrato and the slides is taken away"),
+                ("Drift", 0.0..=1.0, 0.01, "", |p| &mut p.drift, "How much of its slow way up or down is taken away; the vibrato stays"),
+                ("Vibrato", -1.0..=3.0, 0.01, "", |p| &mut p.vibrato, "-1 is none, 0 as it was sung and 1 twice as wide"),
+                ("Throat", -12.0..=12.0, 0.05, " st", |p| &mut p.formant, "Who sings, smaller or bigger, with the same pitch"),
+                ("Level", -60.0..=24.0, 0.1, " dB", |p| &mut p.gain, "-60 is silence"),
+            ];
+            for (name, range, speed, unit, field, about) in FIELDS {
+                if name != "Level" && kind != Kind::Voice {
+                    continue;
                 }
-                if r.drag_stopped() || r.lost_focus() && r.changed() {
+                let mut value = which.first().map_or(0.0, |i| *field(&mut self.now[*i]));
+                let r = called(ui.add_enabled(!which.is_empty(), DragValue::new(&mut value).range(range).speed(speed).max_decimals(2).prefix(format!("{name} ")).suffix(unit)), name).on_hover_text(about);
+                if r.changed() {
+                    // until it is let go it is only seen
+                    self.turning = Some((name, value));
+                    which.iter().for_each(|i| *field(&mut self.now[*i]) = value);
+                }
+                if (r.drag_stopped() || r.lost_focus()) && let Some((_, value)) = self.turning.take_if(|t| t.0 == name) {
                     let mut new = self.now.clone();
-                    which.iter().for_each(|i| new[*i].flat = self.flat);
+                    which.iter().for_each(|i| *field(&mut new[*i]) = value);
                     *commit = Some(new);
                 }
             }
             if ui.add_enabled(self.now.iter().any(Piece::changed), Button::new("As it was")).on_hover_text("Those that are chosen, or all").clicked() {
                 let mut new = self.now.clone();
-                which.iter().for_each(|i| new[*i] = Piece::still(new[*i].from, new[*i].to));
+                which.iter().for_each(|i| new[*i] = new[*i].first());
                 *commit = Some(new);
             }
             if !hits && ui.add_enabled(!here.is_empty(), Button::new("To an instrument")).on_hover_text("Its notes, written in a new track that plays them").clicked() {
@@ -473,7 +515,7 @@ impl Tuner {
         }
         let mut new = self.now.clone();
         if keys::hit(ui.ctx(), Do::Remove) {
-            self.chosen.iter().for_each(|i| new[*i] = Piece::still(new[*i].from, new[*i].to));
+            self.chosen.iter().for_each(|i| new[*i] = new[*i].first());
         } else if !hits {
             let press = |m, k| ui.input_mut(|i| i.consume_key(m, k)) as i32 as f32;
             // a tenth of a semitone with Shift

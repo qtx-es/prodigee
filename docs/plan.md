@@ -135,9 +135,9 @@ In this order. What was here already gets the new part; the rest is a new module
 - [x] Steps with several notes each
 
 ### 5. To look and to correct
-- [ ] Spectrum analyzer: slope, average, peaks, middle and sides, several tracks one over another, where they hide each other, phase and loudness
-- [ ] Key, chords and tempo of a sound or of the song
-- [ ] Notes of a recording: several voices at once, their drift, vibrato and formants apart
+- [x] Spectrum analyzer: slope, average, peaks, middle and sides, several tracks one over another, where they hide each other, phase and loudness
+- [x] Key, chords and tempo of a sound or of the song
+- [x] Notes of a recording: several voices at once, their drift, vibrato and formants apart
 - [ ] Amplifier with its valves, bias, transformer and two microphones that are moved
 
 ## Not tried

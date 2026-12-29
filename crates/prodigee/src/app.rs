@@ -39,6 +39,12 @@ mod bar;
 
 /// What was asked, and the changes that do it.
 type Matched = (String, Result<Vec<Op>, String>);
+/// Of which clip, or of the song, where it starts in it, and what was heard.
+struct Known {
+    of: Option<(String, u32)>,
+    start: f32,
+    heard: prodigee_core::hearing::Hearing,
+}
 
 pub(crate) fn config_folder() -> Option<PathBuf> {
     let config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".config")))?;
@@ -113,6 +119,10 @@ pub struct App {
     mixing: bool,
     /// The bands that are being looked for: what was asked, and the changes.
     matching: Option<Receiver<Matched>>,
+    /// The key, the chords and the tempo of something: while it is listened to,
+    /// and what was heard.
+    hearing: Option<Receiver<Result<Known, String>>>,
+    known: Option<Known>,
     /// The effects that are added go to the whole mix.
     to_master: bool,
     /// Below, the sequencer.
@@ -278,6 +288,8 @@ impl App {
             bounce: None,
             mixing: false,
             matching: None,
+            hearing: None,
+            known: None,
             to_master: false,
             arranging: true,
             count_in: true,
@@ -954,6 +966,93 @@ impl App {
             ctx.request_repaint();
         });
         self.matching = Some(receiver);
+    }
+
+    /// Finds in another thread the key, the chords and the tempo of a clip of
+    /// sound, or of the whole song.
+    fn hear(&mut self, ctx: &Context, of: Option<(String, u32)>) {
+        let project = self.project().clone();
+        let start = of.as_ref().and_then(|(id, n)| project.module(id)?.clip(*n)).map_or(0.0, |c| c.start);
+        let (sender, receiver) = channel();
+        let (takes, ctx) = (self.document.takes().clone(), ctx.clone());
+        self.notice = Some("Listening…".into());
+        std::thread::spawn(move || {
+            use prodigee_core::hearing::Hearing;
+            let heard = match &of {
+                Some((id, clip)) => Hearing::of_clip(&project, &takes, id, *clip),
+                None => Ok(Hearing::of_song(&project, &takes, 0.0, project.end())),
+            };
+            let _ = sender.send(heard.map(|heard| Known { of, start, heard }));
+            ctx.request_repaint();
+        });
+        self.hearing = Some(receiver);
+    }
+
+    /// What was heard, and what can be done with it.
+    fn known_window(&mut self, ctx: &Context, actions: &mut Vec<Action>) {
+        let Some(known) = &self.known else { return };
+        let project = self.document.project();
+        let h = &known.heard;
+        let title = known.of.as_ref().map_or("What is heard in the song".to_string(), |(id, _)| format!("What is heard in {id}"));
+        let mut open = true;
+        Window::new(title).id(Id::unique("what is heard")).open(&mut open).collapsible(false).resizable(false).default_width(420.0).show(ctx, |ui| {
+            let say = |ui: &mut Ui, name: &str, big: String, small: String| {
+                ui.vertical(|ui| {
+                    ui.label(RichText::new(name).size(10.0).color(DIM));
+                    ui.label(RichText::new(big).size(22.0).color(LIT));
+                    ui.label(RichText::new(small).size(10.0).color(DIM));
+                });
+            };
+            ui.horizontal(|ui| {
+                say(ui, "Key", h.key.map_or("none".into(), |k| k.name()), h.key.map_or(String::new(), |k| format!("{}or {}", if k.sure < 0.25 { "not sure, " } else { "" }, k.relative().name())));
+                ui.add_space(24.0);
+                say(ui, "Tempo", h.bpm.map_or("free".into(), |b| format!("{b:.1}")), h.bpm.map_or(String::new(), |b| format!("{}or {:.1}", if h.steady < 0.3 { "not sure, " } else { "" }, if b > 110.0 { b / 2.0 } else { b * 2.0 })));
+                ui.add_space(24.0);
+                say(ui, "Tuning", format!("{:+.0}", h.cents), "cents".into());
+            });
+            ui.add_space(8.0);
+            ui.label(RichText::new("Chords").size(10.0).color(DIM));
+            ScrollArea::vertical().max_height(120.0).show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    if h.chords.is_empty() {
+                        ui.label(RichText::new("None is clear").color(DIM));
+                    }
+                    for c in &h.chords {
+                        ui.add(Label::new(RichText::new(c.name()).size(14.0).color(INK))).on_hover_text(format!("From {:.1} to {:.1} s", c.from, c.to));
+                        ui.add_space(4.0);
+                    }
+                });
+            });
+            ui.add_space(8.0);
+            ui.horizontal_wrapped(|ui| {
+                if let Some(bpm) = h.bpm {
+                    if known.of.is_some() && ui.button("The song at this tempo").on_hover_text("What was recorded at another one keeps its own").clicked() {
+                        actions.push(Action::Edit(format!("Tempo of {bpm:.1}"), vec![Op::Tempo { bpm: (bpm * 100.0).round() / 100.0 }]));
+                    }
+                    if let Some((id, clip)) = &known.of {
+                        // the nearest way: twice or half as fast is the same tempo
+                        let song = project.time().bpm(known.start as f64) as f32;
+                        let times = (-2..=2).map(|k| bpm / song * (k as f32).exp2()).min_by(|a, b| a.log2().abs().total_cmp(&b.log2().abs())).unwrap_or(1.0);
+                        if (times - 1.0).abs() > 1e-3 && ui.button(format!("This clip at {song:.1}")).on_hover_text("It lasts more or less, with the same pitch").clicked() {
+                            actions.push(Action::Rework(id.clone(), *clip, crate::sequencer::Rework::Stretch(times as f64, 0.0)));
+                        }
+                    }
+                }
+                if let Some(key) = h.key {
+                    let ops = prodigee_core::hearing::ops_to_key(project, key);
+                    if ui.add_enabled(!ops.is_empty(), Button::new("Players in this key")).on_hover_text("All those that go before an instrument and follow a scale").clicked() {
+                        actions.push(Action::Edit(format!("Everything in {}", key.name()), ops));
+                    }
+                }
+                if !h.chords.is_empty() && ui.button("The chords in a new track").on_hover_text("Written, to be played by any instrument").clicked() {
+                    let ops = h.ops_to_write(project, known.start);
+                    actions.push(Action::Edit("Chords that were heard".into(), ops));
+                }
+            });
+        });
+        if !open {
+            self.known = None;
+        }
     }
 
     /// Listens to the song in another thread to set the end of its chain.
@@ -1722,6 +1821,13 @@ impl eframe::App for App {
             self.keep_bounce(&id, take);
             self.bounce = None;
         }
+        if let Some(Ok(known)) = self.hearing.as_ref().map(|h| h.try_recv()) {
+            (self.hearing, self.notice) = (None, None);
+            match known {
+                Ok(known) => self.known = Some(known),
+                Err(e) => self.notice = Some(e),
+            }
+        }
         if let Some(Ok((label, ops))) = self.matching.as_ref().map(|m| m.try_recv()) {
             self.matching = None;
             self.notice = None;
@@ -1779,6 +1885,7 @@ impl eframe::App for App {
             if self.mixing { self.desk.show(ui, self.document.project(), &self.audio.controller, self.sequencer.chosen.as_deref()) } else { self.rack.show(ui, self.document.project(), self.document.takes(), &self.audio.controller, self.sequencer.chosen.as_deref()) }
         });
         actions.extend(middle.inner);
+        self.known_window(ui.ctx(), &mut actions);
         self.tone(ui.ctx(), &mut actions);
         self.chooser.show(ui.ctx(), &mut self.keys, self.keep);
         if self.studio.rolling() && self.playing() {
@@ -1831,6 +1938,7 @@ impl eframe::App for App {
                 Action::Listen(id, part) => self.audio.controller.listen(&id, part),
                 Action::Match(id, reference) => self.match_tone(ui.ctx(), id, reference),
                 Action::Finish(id, lufs) => self.finish(ui.ctx(), id, lufs),
+                Action::Hear(of) => self.hear(ui.ctx(), of),
                 Action::Keep(id) => self.keep_patch(&id),
                 Action::Equalizer(channel) => {
                     if self.project().equalizer_of(&channel).is_none() {

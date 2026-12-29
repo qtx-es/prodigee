@@ -20,6 +20,15 @@ pub struct ListenInput {
 }
 
 #[derive(Deserialize)]
+pub struct FindInput {
+    pub id: Option<String>,
+    pub clip: Option<u32>,
+    #[serde(default = "one")]
+    pub from_bar: f32,
+    pub bars: Option<f32>,
+}
+
+#[derive(Deserialize)]
 pub struct PluginsInput {
     #[serde(default)]
     pub words: String,
@@ -49,6 +58,17 @@ pub struct TuneInput {
     pub scale: Option<String>,
     #[serde(default)]
     pub straight: Option<f32>,
+    #[serde(default)]
+    pub drift: Option<f32>,
+    #[serde(default)]
+    pub vibrato: Option<f32>,
+    #[serde(default)]
+    pub throat: Option<f32>,
+    #[serde(default)]
+    pub level: Option<f32>,
+    /// If several notes sound at once. Without it, as it seems.
+    #[serde(default)]
+    pub several: Option<bool>,
     #[serde(default)]
     pub grid: Option<f32>,
     #[serde(default = "one")]
@@ -189,7 +209,7 @@ pub struct Tool {
 }
 
 pub fn listed() -> Vec<Tool> {
-    let tool = |name, about, schema| Tool { name, about, schema, reads: matches!(name, "listen" | "plugins" | "get_rack") };
+    let tool = |name, about, schema| Tool { name, about, schema, reads: matches!(name, "listen" | "find_key" | "plugins" | "get_rack") };
     vec![
         tool("edit_rack", "Changes the project. All the operations are applied, in order, or none if one is wrong; then the error says which and why.", schema()),
         tool(
@@ -198,6 +218,16 @@ pub fn listed() -> Vec<Tool> {
             json!({"type": "object", "properties": {
                 "from_bar": {"type": "number", "description": "The first bar is 1, which is what it takes if missing. Choose one where what matters is playing"},
                 "bars": {"type": "number", "description": "1 to 64; 4 if missing"}
+            }}),
+        ),
+        tool(
+            "find_key",
+            "Hears the key, the chords with their seconds, the tempo and the tuning of a clip of recorded sound, or of a part of the song. Use it before writing something that has to go with a recording, or to check what a song has become.",
+            json!({"type": "object", "properties": {
+                "id": {"type": "string", "description": "An audio track; without it, the song"},
+                "clip": {"type": "integer", "description": "Its clip; 1 if missing"},
+                "from_bar": {"type": "number", "description": "Of the song: 1 if missing"},
+                "bars": {"type": "number", "description": "Of the song: 2 to 128; 16 if missing"}
             }}),
         ),
         tool(
@@ -219,13 +249,18 @@ pub fn listed() -> Vec<Tool> {
         ),
         tool(
             "tune_audio",
-            "Hears the notes of a clip of recorded sound, one voice or one instrument, and moves them in pitch and in time, keeping its timbre. With only `id` and `clip` it changes nothing: it tells what is sung, with how many cents each note is off, which also serves to write an accompaniment. The recording is never lost.",
+            "Hears the notes of a clip of recorded sound, a voice or an instrument, also when several sound at once as in a piano or a guitar, and moves each one in pitch, in time and in level, keeping its timbre: a major chord can become minor. With only `id` and `clip` it changes nothing: it tells what is sung, with how many cents each note is off, which also serves to write an accompaniment. The recording is never lost.",
             json!({"type": "object", "properties": {
                 "id": {"type": "string", "description": "The audio track"},
                 "clip": {"type": "integer"},
                 "root": {"enum": ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"], "description": "With `scale`: each note goes to the nearest of that scale"},
                 "scale": {"enum": SCALES[..MASKS.len()]},
                 "straight": {"type": "number", "description": "0 to 1: how much of the vibrato and the slides is taken away"},
+                "drift": {"type": "number", "description": "0 to 1: how much of its slow way up or down is taken away, leaving the vibrato. One voice only"},
+                "vibrato": {"type": "number", "description": "-1 none, 0 as it was, 1 twice as wide, up to 3. One voice only"},
+                "throat": {"type": "number", "description": "Semitones, -12 to 12: a smaller or bigger person with the same pitch. One voice only"},
+                "level": {"type": "number", "description": "dB, -60 (silence) to 24"},
+                "several": {"type": "boolean", "description": "True if several notes sound at once, false for one voice. Without it, as it was heard"},
                 "grid": {"type": "number", "description": "Each note goes to the nearest multiple of so many steps"},
                 "strength": {"type": "number", "description": "0 to 1: how far on the way to the scale and to the grid; 1 if missing. 0.6 to 0.8 sounds like a person"},
                 "notes": {"type": "array", "items": {"type": "integer"}, "description": "Only these, by the number that this tool gives them; without it, all"},

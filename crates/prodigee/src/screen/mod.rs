@@ -2,6 +2,7 @@
 //! handles to change it there. Each one draws over its own module.
 
 mod bands;
+mod daylight;
 mod draw;
 mod equalizer;
 mod level;
@@ -32,6 +33,7 @@ pub fn height(spec: &Spec) -> f32 {
         "knobs" => 34.0,
         "operators" => 156.0,
         _ if spec.plugin.is_some() => 34.0,
+        "daylight" => 336.0,
         "comp" | "limiter" | "gate" | "deesser" | "finisher" => 136.0,
         "multiband" | "heat" => 176.0,
         "filter" | "reverb" => 146.0,
@@ -103,6 +105,7 @@ pub fn show(ui: &mut Ui, rect: Rect, module: &Module, project: &Project, takes: 
         "comp" => level::comp(&mut s),
         "limiter" => level::limiter(&mut s),
         "finisher" => level::finisher(&mut s),
+        "daylight" => daylight::show(&mut s, project),
         "gate" => level::gate(&mut s),
         "deesser" => level::deesser(&mut s),
         "multiband" => bands::multiband(&mut s),

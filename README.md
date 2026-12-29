@@ -72,7 +72,9 @@ What is recorded is moved back by the delay that the sound card declares, so tha
 
 A double click on a clip of audio opens it as notes: each one that is sung or played is where it sounds, with its vibrato drawn. Dragged up or down it changes its pitch, to a side its moment, and by its ends how long it lasts; what is at its sides stretches with it. **In tune** takes them to the nearest note of a scale, **To the grid** to their time, both as far as **Strength** says, and **Straight** takes away the vibrato and the slides. With a right click a note is cut in two or joined with the next. The voice keeps its timbre, what is not touched stays sample by sample as it was, and the recording is kept, so that everything can be changed again another day. **To an instrument** writes its notes in a new track.
 
-It is made for one voice or one instrument at a time. For drums, or for several notes at once, **Hits** cuts where they start and moves only their time.
+There are three ways to hear it, and it chooses one. **Voice** is for one voice or one instrument: each note also has its drift, its vibrato, its level and its throat, that makes who sings smaller or bigger without moving the pitch. **Several** is for a piano, a guitar or anything with some notes at once: each one is taken apart from the others and moves alone, so a major chord becomes minor, or a wrong note is silenced, while the rest stays. **Hits** is for drums: it cuts where they start and moves only their time. **Which?** finds the scale. With several notes, very high ones and octaves can be missed: a short recording of one instrument works better than a whole song.
+
+**Key, chords and tempo...**, with a right click on a clip of audio, hears a recording and says its key, how far from 440 Hz it is, its chords and its tempo, and writes them in the song if you want.
 
 ### Following another machine
 
@@ -144,6 +146,7 @@ With a track chosen, an effect of **Add** goes into it already plugged in, and t
 | Distortion | seven shapes |
 | Multiband Drive | lows, mids and highs, each with its own dirt, of eighteen curves |
 | Bad Weather | three distortions in any order, side by side, by bands or middle and sides, with a filter each, movement, and a feedback tuned to a note |
+| Daylight | touches nothing: the spectrum of what goes through it with slope, average and peaks, middle and sides, other tracks behind and where they hide each other, the phase and the loudness |
 | Moving Filter | two filters that an LFO in time and the level of the sound move |
 | Modulation | chorus, ensemble, flanger, phaser, vibrato, tremolo |
 | Echo | in time, clean or as an old tape |
@@ -261,7 +264,7 @@ Each channel, from top to bottom: input, compressor with side chain, gate, filte
 | Crate | What it has |
 |---|---|
 | `prodigee-core` | the project, its operations, the engine and the modules. It knows nothing of screens, sound cards or networks |
-| `prodigee-ai` | Claude, in its own thread, with seven tools: `edit_rack`, `listen`, `match_tone`, `finish_mix`, `tune_audio`, `plugins` and `get_rack` |
+| `prodigee-ai` | Claude, in its own thread, with eight tools: `edit_rack`, `listen`, `find_key`, `match_tone`, `finish_mix`, `tune_audio`, `plugins` and `get_rack` |
 | `prodigee-plugins` | the plugins of others: it finds them, runs them and opens their windows |
 | `prodigee` | the window and the sound card |
 

@@ -128,6 +128,7 @@ fn a_voice_is_heard_and_tuned() {
     api.push_message_stream(call("t1", "tune_audio", json!({"id": "bass", "clip": 1})));
     api.push_message_stream(call("t2", "tune_audio", json!({"id": "voice", "clip": 1})));
     api.push_message_stream(call("t3", "tune_audio", json!({"id": "voice", "clip": 1, "root": "A", "scale": "major"})));
+    api.push_message_stream(call("t4", "find_key", json!({"id": "voice"})));
     api.push_message_stream(BetaMessage::mock("In tune."));
     let client = api.client();
     let assistant = Assistant::with_client(move || Ok(client.clone()), || {});
@@ -143,6 +144,7 @@ fn a_voice_is_heard_and_tuned() {
     assert!(said[0].contains("not a recording"), "{}", said[0]);
     assert!(said[1].contains("57 A3") && said[1].contains("59 B3 +4") && !said[1].contains("Done"), "{}", said[1]);
     assert!(said[2].contains("Done") && (said[2].contains("59 B3 +0") || said[2].contains("59 B3 -0")), "{}", said[2]);
+    assert!(said[3].contains("cents") && !said[3].contains("error"), "{}", said[3]);
     let sound = |p: &prodigee_core::project::Project| if let prodigee_core::project::Content::Audio(s) = &p.module("voice").unwrap().clip(1).unwrap().content { s.clone() } else { panic!() };
     let new = sound(document.project());
     assert!(new.take != take && new.shape.unwrap().take == take);
