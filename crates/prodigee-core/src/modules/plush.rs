@@ -12,7 +12,6 @@ pub const ON: usize = 0;
 pub const LEVEL: usize = 30;
 const VOICES: usize = 4;
 const SWITCH: &[&str] = &["off", "on"];
-const ARPS: &[&str] = &["off", "up", "down", "up and down", "random", "as played", "all"];
 
 macro_rules! layer {
     ($n:literal, $on:literal, $wave:literal, $oct:literal, $pan:literal) => {
@@ -131,13 +130,7 @@ struct Layer {
     keys: Keys,
     voices: Vec<Voice>,
     noise: Noise,
-    /// The keys that are down, in the order in which they came.
-    held: Vec<(u8, f64)>,
-    /// Samples until the next step, which one it is, and the one that sounds.
-    wait: f64,
-    step: usize,
-    sounding: Vec<u8>,
-    ends: f64,
+    arp: Arp,
     /// For its light.
     loud: f64,
 }
@@ -146,13 +139,12 @@ impl Layer {
     fn new(i: u32, sr: f64) -> Self {
         let mut noise = Noise::new(i * 61 + 11);
         let voices = (0..VOICES).map(|_| Voice { osc: Osc::at(noise.tick() * 0.5 + 0.5), sub: Osc::default(), swarm: Swarm::start(&mut noise, false), sieve: Sieve::new(sr * 2.0), env: Env::default(), door: Env::default(), loud: 0.0 }).collect();
-        Layer { keys: Keys::new(VOICES), voices, noise, held: Vec::with_capacity(32), wait: 0.0, step: 0, sounding: Vec::with_capacity(32), ends: 0.0, loud: 0.0 }
+        Layer { keys: Keys::new(VOICES), voices, noise, arp: Arp::new(i * 7 + 3), loud: 0.0 }
     }
 
-    fn hear(&mut self, e: &NoteEvent, q: &[f64]) {
+    fn hear(keys: &mut Keys, voices: &mut [Voice], e: &NoteEvent, q: &[f64]) {
         let (n, mode) = mode(q[18], VOICES);
-        let voices = &mut self.voices;
-        if let Some(i) = self.keys.hear(e, n, mode, |i| voices[i].door.level * voices[i].env.level.max(1e-3)) {
+        if let Some(i) = keys.hear(e, n, mode, |i| voices[i].door.level * voices[i].env.level.max(1e-3)) {
             let v = &mut voices[i];
             if v.door.level < 1e-4 {
                 v.sieve.clear();
@@ -160,64 +152,6 @@ impl Layer {
             }
             v.env.trigger();
             v.door.trigger();
-        }
-    }
-
-    fn quiet(&mut self, q: &[f64]) {
-        while let Some(pitch) = self.sounding.pop() {
-            self.hear(&NoteEvent { pitch, ..Default::default() }, q);
-        }
-    }
-
-    /// The steps of its arpeggio that fall in this part.
-    fn arpeggio(&mut self, q: &[f64], step: f64) {
-        self.ends -= PART as f64;
-        if self.ends <= 0.0 {
-            self.quiet(q);
-        }
-        if self.held.is_empty() {
-            self.quiet(q);
-            (self.wait, self.step) = (0.0, 0);
-            return;
-        }
-        if self.wait > 0.0 {
-            self.wait -= PART as f64;
-            return;
-        }
-        self.wait += step - PART as f64;
-        let now = self.step;
-        self.step += 1;
-        let of = q[27] as usize;
-        if now % of != q[28] as usize % of {
-            return;
-        }
-        self.quiet(q);
-        let turn = now / of;
-        let octaves = q[25] as usize;
-        let mut order = [(0u8, 0.0); 32];
-        let n = self.held.len().min(32);
-        order[..n].copy_from_slice(&self.held[..n]);
-        if q[23] != 5.0 {
-            order[..n].sort_unstable_by_key(|h| h.0);
-        }
-        let all = n * octaves;
-        self.ends = step * q[26];
-        let i = match q[23] as usize {
-            2 => all - 1 - turn % all,
-            3 => {
-                let round = (2 * all).saturating_sub(2).max(1);
-                let i = turn % round;
-                if i < all { i } else { round - i }
-            }
-            4 => ((self.noise.tick() * 0.5 + 0.5) * all as f64) as usize % all,
-            _ => turn % all,
-        };
-        let range = if q[23] == 6.0 { 0..n } else { i..i + 1 };
-        for i in range {
-            let (note, vel) = order[i % n];
-            let pitch = (note as usize + 12 * (i / n)).min(127) as u8;
-            self.sounding.push(pitch);
-            self.hear(&NoteEvent { pitch, vel, ..Default::default() }, q);
         }
     }
 }
@@ -244,9 +178,9 @@ impl Processor for Plush {
             let q = &p[EACH * n..EACH * (n + 1)];
             if q[ON] < 0.5 {
                 layer.loud = 0.0;
-                if !layer.held.is_empty() || layer.voices.iter().any(|v| v.door.level > 0.0) {
-                    layer.held.clear();
-                    layer.quiet(q);
+                if !layer.arp.held.is_empty() || layer.voices.iter().any(|v| v.door.level > 0.0) {
+                    layer.arp.held.clear();
+                    layer.arp.quiet(|_| ());
                     layer.keys = Keys::new(VOICES);
                     layer.voices.iter_mut().for_each(|v| (v.env, v.door) = Default::default());
                 }
@@ -254,6 +188,7 @@ impl Processor for Plush {
             }
             let plays = q[23] > 0.5;
             let step = (if steps(q[24]) > 0.0 { steps(q[24]) } else { 1.0 }) * cx.step_seconds * cx.sr;
+            let way = ArpWay { order: q[23] as usize, octaves: q[25] as usize, step, gate: q[26], of: q[27] as usize, late: q[28] as usize };
             let env = EnvCoef::new(0, &q[13..], 1.0, fast);
             let door = EnvCoef::new(1, &[0.002, 0.1, 1.0, if q[17] > 0.5 { 0.012 } else { q[16] }], 1.0, fast);
             let wave = q[1] as usize;
@@ -268,18 +203,16 @@ impl Processor for Plush {
                     if e.vel > 0.0 && !(q[21] as u8..=q[22] as u8).contains(&e.pitch) {
                         continue;
                     }
-                    layer.held.retain(|h| h.0 != e.pitch);
-                    if e.vel > 0.0 && layer.held.len() < 32 {
-                        layer.held.push((e.pitch, e.vel));
-                    }
+                    layer.arp.hold(&e);
                     if !plays {
-                        layer.hear(&e, q);
+                        Layer::hear(&mut layer.keys, &mut layer.voices, &e, q);
                     }
                 }
+                let (keys, voices) = (&mut layer.keys, &mut layer.voices);
                 if plays {
-                    layer.arpeggio(q, step);
-                } else if !layer.sounding.is_empty() {
-                    layer.quiet(q);
+                    layer.arp.go(&way, |e| Layer::hear(keys, voices, &e, q));
+                } else {
+                    layer.arp.quiet(|e| Layer::hear(keys, voices, &e, q));
                 }
                 layer.keys.slide(q[19], cx.sr);
                 for (key, v) in layer.keys.keys.iter().zip(&mut layer.voices) {

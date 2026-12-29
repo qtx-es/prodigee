@@ -3,7 +3,7 @@
 //! `library/CREDITS.md` for who recorded them. A song only keeps their names.
 
 use crate::catalog::{SAMPLE_GROUP, Scale};
-use crate::modules::{beat_drum, pads};
+use crate::modules::{beat_drum, crossroads, neighbours, pads};
 use crate::ops::Op;
 use crate::project::{Module, Project, Zone};
 use crate::take::{Take, Takes};
@@ -228,9 +228,30 @@ pub fn put(module: &mut Module, key: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The sounds that a module has by its knobs: which layer, which sound, and
+/// which keys of it, or all of them if there is none.
+pub fn picks(module: &Module) -> Vec<(u8, &'static str, &'static [u8])> {
+    match module.kind.as_str() {
+        "crossroads" => crossroads::picks(module),
+        "neighbours" => neighbours::picks(module),
+        _ => Vec::new(),
+    }
+}
+
+/// All the samples of a module: its own, or those of the sounds it picks.
+pub fn zones(module: &Module) -> std::borrow::Cow<'_, [Zone]> {
+    let picks = picks(module);
+    if picks.is_empty() {
+        return module.zones.as_slice().into();
+    }
+    picks.into_iter().filter_map(|(layer, key, keys)| Some((layer, library().sounds.iter().find(|s| s.key == key)?, keys))).flat_map(|(layer, sound, keys)| {
+        sound.zones.iter().filter(move |z| keys.is_empty() || keys.contains(&z.low)).map(move |z| Zone { layer, gain: z.gain + sound.level, ..z.clone() })
+    }).collect::<Vec<_>>().into()
+}
+
 /// Names of the library that a project uses and are not among the takes.
 fn missing(project: &Project, takes: &Takes) -> Vec<String> {
-    let mut names: Vec<String> = project.modules.iter().flat_map(|m| m.sample.iter().chain(m.zones.iter().map(|z| &z.take))).filter(|t| t.starts_with(MARK) && !takes.contains_key(*t)).cloned().collect();
+    let mut names: Vec<String> = project.modules.iter().flat_map(|m| m.sample.iter().cloned().chain(zones(m).iter().map(|z| z.take.clone())).collect::<Vec<_>>()).filter(|t| t.starts_with(MARK) && !takes.contains_key(t)).collect();
     names.sort_unstable();
     names.dedup();
     names

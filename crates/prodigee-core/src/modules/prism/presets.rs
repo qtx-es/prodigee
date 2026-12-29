@@ -49,4 +49,6 @@ pub static PRESETS: &[Preset] = &[
     p("Sample", "frozen moment", "a_engine=grains a_shape=0.3 a_unison=8 a_detune=8 a_spread=1 grain=0.3 scan=0 spot=0.15 f1_type=lp12 f1_cutoff=5000 e1_attack=0.6 e1_sustain=1 e1_release=2 m1_from=lfo2 m1_to=a_shape m1_amt=0.2 lfo2_rate=0.1 level=-6.2"),
     p("Sample", "shards", "a_engine=grains a_shape=0.5 a_unison=6 a_detune=60 a_spread=1 grain=0.04 scan=0.3 spot=0.8 f1_type=bp f1_cutoff=1800 f1_reso=0.3 e1_attack=0.05 e1_sustain=1 e1_release=0.6 m1_from=lfo1 m1_to=f1_cutoff m1_amt=0.4 lfo1_shape=smooth level=2"),
     p("Sample", "vinyl keys", "a_engine=sample a_shape=0 a_unison=2 a_detune=9 f1_cutoff=2600 f1_drive=6 e1_decay=2 e1_sustain=0.5 e1_release=0.3 drift=0.8 m1_from=lfo1 m1_to=pitch m1_amt=0.006 lfo1_rate=0.7 level=-7.9"),
+    p("Lead", "wide as a road", "a_table=classic a_shape=0.67 a_unison=16 a_detune=32 a_spread=1 b_table=classic b_shape=0.67 b_unison=7 b_semi=12 b_detune=20 b_level=0.4 f1_cutoff=9000 a_after=push a_after_amt=0.3 echo=0.25 hall=0.35 level=-8"),
+    p("Lead", "stairs of light", "a_table=classic a_shape=0.8 a_warp=sync a_warp_amt=0.2 a_after=fold a_after_amt=0.15 m1_from=lfo1 m1_to=a_warp_amt m1_amt=0.4 lfo1_sync=4_bars f1_type=lp24 f1_cutoff=900 f1_env=3 e2_decay=0.2 e1_sustain=0.3 e1_release=0.1 arp=up_and_down arp_oct=2 echo=0.35 hall=0.25"),
 ];

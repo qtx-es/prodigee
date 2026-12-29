@@ -94,7 +94,7 @@ Build first, and then run the two halves at once; each one takes about a minute:
 
     cargo build --workspace --tests
     python3 tools/suites.py core memory rack arrange surround newer blocks sounds
-    python3 tools/suites.py library guitar singer dsp notes samplers instruments effects more_effects melody
+    python3 tools/suites.py library guitar singer dsp notes samplers instruments made effects more_effects melody
 
 Then, also at once:
 
@@ -112,6 +112,8 @@ Good to know:
 
 - `PRODIGEE_SHOTS=folder cargo test -p prodigee --test panel` leaves pictures of the panel. Look at them after touching the interface: `faces*.png` has all the modules.
 - `instruments.rs` tries every instrument and preset by itself: level, that it ends, that it costs little. A new one needs nothing there, but its tuning is worth a test.
+- `PRODIGEE_ONLY="rosin plush"` makes `instruments.rs` and the faces of the panel look only at those, while they are being made.
+- An instrument that chooses recorded sounds with a knob has its `picks` in `library.rs`; a knob that changes them makes a new plan.
 - A new command has to be counted by hand in `ALL`, in `keys.rs`.
 - The guide for other programs has only the first sentence of each `about`: it has to say what the module is.
 - An instrument whose kind can be silent for a while and go on has to be in `Rest::new`, in `engine.rs`.

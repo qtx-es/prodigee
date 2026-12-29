@@ -105,7 +105,7 @@ In this order. What was here already gets the new part; the rest is a new module
 - [x] Envelopes and filters drawn beside their knobs, and moved there; switches that slide; waves with their shape; rows that are full; the color in the head and not behind the knobs
 - [x] The menu Audio as a panel: first if there is sound, then the card and the MIDI
 - [x] The organ has its bars
-- [ ] A screen of its own for each new instrument of these rounds
+- [x] A screen of its own for each new instrument of these rounds
 
 ### 2. Space, time and pitch
 - [x] Reverb with nine more algorithms: huge and inverted spaces, plates of several metals, distance with early reflections apart, spring, gated, backwards
@@ -115,17 +115,17 @@ In this order. What was here already gets the new part; the rest is a new module
 - [x] Distortion matrix: stages in any order with feedback and filters; many more curves in `heat`
 
 ### 3. Instruments
-- [ ] Analog polyphonic synth with circuits to choose: oscillators, five filters without delay in their loop, envelopes, and voices that are not equal
-- [ ] Eight layers of a mono synth, each with its arpeggio and its effects
-- [ ] Synth of dense unisons, four oscillators and two filters
-- [ ] Synth of six oscillators with FM, phase distortion and shaping
-- [ ] Patchable digital synth: phase distortion, fractal resonance, everything into everything
-- [ ] Additive synth: hundreds of partials, two sources that change each other
-- [ ] Bowed strings by calculation
-- [ ] Electric bass by its strings, with fingers, pick and slap
-- [ ] Four layers of recorded and made sound, moved by a point in a square; big ready sounds with an arpeggio
-- [ ] Acoustic kit with its microphones: close, over, room; and its own bus
-- [ ] In `prism`: what is missing of the newest wavetable synths
+- [x] Analog polyphonic synth with circuits to choose: oscillators, five filters without delay in their loop, envelopes, and voices that are not equal
+- [x] Eight layers of a mono synth, each with its arpeggio and its effects
+- [x] Synth of dense unisons, four oscillators and two filters
+- [x] Synth of six oscillators with FM, phase distortion and shaping
+- [x] Patchable digital synth: phase distortion, fractal resonance, everything into everything
+- [x] Additive synth: hundreds of partials, two sources that change each other
+- [x] Bowed strings by calculation
+- [x] Electric bass by its strings, with fingers, pick and slap
+- [x] Four layers of recorded and made sound, moved by a point in a square; big ready sounds with an arpeggio
+- [x] Acoustic kit with its microphones: close, over, room; and its own bus
+- [x] In `prism`: what is missing of the newest wavetable synths
 
 ### 4. Before an instrument
 - [ ] Chord sequencer; chords by key and mood that suggest the next one

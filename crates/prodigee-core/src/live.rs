@@ -313,7 +313,7 @@ impl Controller {
             && project.meters == self.sent.meters
             && project.links == self.sent.links
             && project.modules.len() == self.sent.modules.len()
-            && project.modules.iter().zip(&self.sent.modules).all(|(a, b)| a.id == b.id && a.kind == b.kind && a.clips == b.clips && a.groove == b.groove && a.route == b.route && a.lanes == b.lanes && a.sample == b.sample && a.zones == b.zones && (a.plugin == b.plugin || a.spec().plugin.is_some_and(|p| p.has(a))) && latency(a) == latency(b));
+            && project.modules.iter().zip(&self.sent.modules).all(|(a, b)| a.id == b.id && a.kind == b.kind && a.clips == b.clips && a.groove == b.groove && a.route == b.route && a.lanes == b.lanes && a.sample == b.sample && a.zones == b.zones && (a.plugin == b.plugin || a.spec().plugin.is_some_and(|p| p.has(a))) && latency(a) == latency(b) && crate::library::picks(a) == crate::library::picks(b));
         if same_shape {
             let mut changes = Vec::new();
             if (project.tempo, project.swing, &project.tempos) != (self.sent.tempo, self.sent.swing, &self.sent.tempos) {
@@ -330,8 +330,8 @@ impl Controller {
                 }
             }
             // played higher than before, its samples can need more copies
-            for (new, _) in project.modules.iter().zip(&self.sent.modules).filter(|(a, b)| !a.zones.is_empty() && a.params != b.params) {
-                for (zone, take) in new.zones.iter().filter_map(|z| Some((z, takes.get(&z.take)?))) {
+            for (new, _) in project.modules.iter().zip(&self.sent.modules).filter(|(a, b)| !(a.zones.is_empty() && a.kind != "crossroads") && a.params != b.params) {
+                for (zone, take) in crate::library::zones(new).iter().filter_map(|z| Some((z, takes.get(&z.take)?))) {
                     take.prepare_up_to(copies(project, new, zone, take, self.sr as f64));
                 }
             }

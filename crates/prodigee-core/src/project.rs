@@ -244,6 +244,9 @@ pub struct Zone {
     pub turn: u8,
     /// Those of the same one stop each other, as an open and a closed hat. 0 is none.
     pub choke: u8,
+    /// For the instruments that take several sounds of the library.
+    #[serde(skip)]
+    pub layer: u8,
     /// Where its slices start, in parts of the take.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub slices: Vec<f32>,
@@ -279,6 +282,7 @@ impl Default for Zone {
             reverse: false,
             turn: 0,
             choke: 0,
+            layer: 0,
             slices: Vec::new(),
         }
     }

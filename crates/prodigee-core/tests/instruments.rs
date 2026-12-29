@@ -28,6 +28,7 @@ fn play(kind: &str, preset: Option<&str>, params: Value, notes: Value, steps: f3
         takes.insert("tone".into(), std::sync::Arc::new(Take::new(48000.0, tone.clone(), tone)));
         p.apply(&ops(json!([{"op": "sample", "id": "x", "take": "tone"}]))).unwrap();
     }
+    prodigee_core::library::fill(&p, &mut takes);
     let mut r = render(&p, &takes, SR, 0.0, steps, 0.0, &["x"]);
     r.tracks.remove("x").unwrap()
 }
@@ -90,6 +91,8 @@ fn high_notes_do_not_fold_back() {
         ("steeple", json!({"a_many": 1, "a_way": "forced", "a_x": 0.6, "filter": "off", "filter2": "off", "hall": 0})),
         ("basil", json!({"o1_much": 1, "f1": "off", "e1_sustain": 1, "nerves": 0, "hall": 0})),
         ("basil", json!({"o1_much": 0, "o1_splits": 5, "f1": "off", "e1_sustain": 1, "nerves": 0, "hall": 0})),
+        ("lightyear", json!({"a_fall": 3, "mix": 0, "crowd": 0, "loose": 0, "lens": "off", "a_sustain": 1, "hall": 0})),
+        ("crossroads", json!({"x": 1, "y": 0, "chorus": 0, "hall": 0, "b_sound": "wave saw", "b_wide": 0, "b_cutoff": 18000})),
         ("donna", json!({"filter": "off", "a_sustain": 1, "nerves": 0, "level2": 0})),
         ("donna", json!({"filter": "ladder 24", "cutoff": 9000, "env": 0, "drive": 6, "a_sustain": 1, "nerves": 0, "level2": 0})),
         ("modular", json!({"f1_type": "ladder", "f1_freq": 9000, "f1_drive": 6, "a_sustain": 1})),
@@ -130,7 +133,7 @@ fn high_notes_do_not_fold_back() {
 #[test]
 fn they_are_in_tune() {
     const N: usize = 1 << 17;
-    let mut cases = vec![("piano", json!({"drift": 0, "stretch": 0})), ("bassline", json!({"detune": 0})), ("twin", json!({})), ("modular", json!({})), ("graintable", json!({})), ("donna", json!({"nerves": 0, "level2": 0})), ("steeple", json!({"a_many": 1, "hall": 0})), ("basil", json!({"nerves": 0})), ("plush", json!({"l2_on": "off"})), ("layers", json!({"a_fine2": 0, "age": 0})), ("operators", json!({"age": 0})), ("object", json!({"a_spread": 0})), ("object", json!({"a_spread": 0, "a_tube": "on"})), ("object", json!({"a_level": 0, "c_level": 1})), ("organ", json!({"rotary": "off"}))];
+    let mut cases = vec![("piano", json!({"drift": 0, "stretch": 0})), ("bassline", json!({"detune": 0})), ("twin", json!({})), ("modular", json!({})), ("graintable", json!({})), ("donna", json!({"nerves": 0, "level2": 0})), ("steeple", json!({"a_many": 1, "hall": 0})), ("basil", json!({"nerves": 0})), ("plush", json!({"l2_on": "off"})), ("prism", json!({"drift": 0})), ("prism", json!({"drift": 0, "a_after": "push"})), ("crossroads", json!({"x": 0, "y": 0, "chorus": 0})), ("crossroads", json!({"x": 1, "y": 0, "chorus": 0, "b_sound": "wave saw", "b_wide": 0})), ("lightyear", json!({"mix": 0, "crowd": 0, "loose": 0})), ("low_four", json!({})), ("rosin", json!({"vibrato": 0, "nerves": 0})), ("rosin", json!({"body": "violin", "vibrato": 0, "nerves": 0})), ("rosin", json!({"bow": "plucked", "vibrato": 0, "nerves": 0})), ("layers", json!({"a_fine2": 0, "age": 0})), ("operators", json!({"age": 0})), ("object", json!({"a_spread": 0})), ("object", json!({"a_spread": 0, "a_tube": "on"})), ("object", json!({"a_level": 0, "c_level": 1})), ("organ", json!({"rotary": "off"}))];
     cases.extend(["tines", "reeds", "strings", "small tines"].map(|m| ("electric", json!({"model": m, "age": 0}))));
     // loose grains are never in one place
     cases.extend(["tape", "spectral", "voice"].map(|w| ("elastic", json!({"way": w, "jitter": 0}))));
@@ -140,8 +143,8 @@ fn they_are_in_tune() {
         // the rubato of an ensemble has no exact note
         cases.extend(names.iter().filter(|_| kind != "choir").map(|n| (kind, json!({"instrument": n, "touch": 0.5, "hall": 0}))));
     }
-    let mut wrong = Vec::new();
-    for (kind, params) in cases {
+    let wrong = std::sync::Mutex::new(Vec::new());
+    std::thread::scope(|scope| for part in cases.chunks(cases.len().div_ceil(8)) { let wrong = &wrong; scope.spawn(move || for (kind, params) in part {
         for pitch in [45, 69, 84] {
             let [l, _] = play(kind, None, params.clone(), json!([{"step": 0, "pitch": pitch, "len": 16}]), 24.0);
             let f = 440.0 * ((pitch as f64 - 69.0) / 12.0).exp2();
@@ -154,10 +157,11 @@ fn they_are_in_tune() {
             println!("tune {kind} {} {pitch}: {cents:.1}", params["instrument"]);
             // a bin of the lowest one is 6 cents
             if cents.abs() > 8.0 {
-                wrong.push(format!("{kind} {params} {pitch}: {cents:.1} cents"));
+                wrong.lock().unwrap().push(format!("{kind} {params} {pitch}: {cents:.1} cents"));
             }
         }
-    }
+    }); });
+    let wrong = wrong.into_inner().unwrap();
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
@@ -178,7 +182,7 @@ fn instruments_are_affordable() {
 #[test]
 fn the_pieces_of_a_kit() {
     let hit = |step: f32, pitch: u8| json!({"step": step, "pitch": pitch, "len": 1, "vel": 1.0});
-    for kind in ["drums", "drums_808", "beat_drum"] {
+    for kind in ["drums", "drums_808", "beat_drum", "neighbours"] {
         for (name, pitch) in prodigee_core::modules::kit(kind).unwrap() {
             let [x, _] = play(kind, None, json!({}), json!([hit(0.0, *pitch)]), 8.0);
             let top = x.iter().fold(0.0, |m: f64, x| m.max(x.abs()));

@@ -262,3 +262,99 @@ impl Hall {
         wet
     }
 }
+
+pub const ARPS: &[&str] = &["off", "up", "down", "up and down", "random", "as played", "all"];
+
+/// The keys that are down, played one after another.
+pub struct Arp {
+    /// In the order in which they came.
+    pub held: Vec<(u8, f64)>,
+    /// Samples until the next step, which one it is, and those that sound.
+    wait: f64,
+    step: usize,
+    sounding: Vec<u8>,
+    ends: f64,
+    noise: Noise,
+}
+
+/// How an arpeggio goes: its order in `ARPS`, how many octaves, samples of
+/// each step, how much of it sounds, and which of every so many it plays.
+#[derive(Clone, Copy)]
+pub struct ArpWay {
+    pub order: usize,
+    pub octaves: usize,
+    pub step: f64,
+    pub gate: f64,
+    pub of: usize,
+    pub late: usize,
+}
+
+impl Arp {
+    pub fn new(seed: u32) -> Self {
+        Arp { held: Vec::with_capacity(32), wait: 0.0, step: 0, sounding: Vec::with_capacity(32), ends: 0.0, noise: Noise::new(seed) }
+    }
+
+    /// A key that goes down or up.
+    pub fn hold(&mut self, e: &NoteEvent) {
+        self.held.retain(|h| h.0 != e.pitch);
+        if e.vel > 0.0 && self.held.len() < 32 {
+            self.held.push((e.pitch, e.vel));
+        }
+    }
+
+    pub fn quiet(&mut self, mut out: impl FnMut(NoteEvent)) {
+        while let Some(pitch) = self.sounding.pop() {
+            out(NoteEvent { pitch, ..Default::default() });
+        }
+    }
+
+    /// What it plays in this `PART`.
+    pub fn go(&mut self, way: &ArpWay, mut out: impl FnMut(NoteEvent)) {
+        self.ends -= PART as f64;
+        if self.ends <= 0.0 {
+            self.quiet(&mut out);
+        }
+        if self.held.is_empty() {
+            self.quiet(&mut out);
+            (self.wait, self.step) = (0.0, 0);
+            return;
+        }
+        if self.wait > 0.0 {
+            self.wait -= PART as f64;
+            return;
+        }
+        self.wait += way.step - PART as f64;
+        let now = self.step;
+        self.step += 1;
+        let of = way.of.max(1);
+        if now % of != way.late % of {
+            return;
+        }
+        self.quiet(&mut out);
+        let turn = now / of;
+        let mut order = [(0u8, 0.0); 32];
+        let n = self.held.len().min(32);
+        order[..n].copy_from_slice(&self.held[..n]);
+        if way.order != 5 {
+            order[..n].sort_unstable_by_key(|h| h.0);
+        }
+        let all = n * way.octaves.max(1);
+        self.ends = way.step * way.gate;
+        let i = match way.order {
+            2 => all - 1 - turn % all,
+            3 => {
+                let round = (2 * all).saturating_sub(2).max(1);
+                let i = turn % round;
+                if i < all { i } else { round - i }
+            }
+            4 => ((self.noise.tick() * 0.5 + 0.5) * all as f64) as usize % all,
+            _ => turn % all,
+        };
+        for i in if way.order == 6 { 0..n } else { i..i + 1 } {
+            let (note, vel) = order[i % n];
+            let pitch = (note as usize + 12 * (i / n)).min(127) as u8;
+            self.sounding.push(pitch);
+            out(NoteEvent { pitch, vel, ..Default::default() });
+        }
+    }
+}

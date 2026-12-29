@@ -370,12 +370,12 @@ impl Rest {
             // its response can start with seconds of nothing
             "space" => 8.0,
             "amp" | "tape" | "heat" | "reverb" | "vocoder" | "unison" | "sweeper" | "quartet" | "limiter" | "saturator" | "drive" | "filter" | "modulation" | "multiband" | "deesser" | "comp" | "gate" | "transient" | "channel" | "equalizer" | "eq" | "stereo" => 3.0,
-            "synth" | "twin" | "modular" | "graintable" | "bassline" | "layers" | "operators" | "object" | "electric" | "guitar" | "real_guitar" | "organ" | "elastic" | "piano" | "mallets" | "world" | "choir" | "sampler" | "pads" | "prism" | "drums" | "drums_808" | "beat_drum" | "singer" => 2.0,
+            "synth" | "donna" | "steeple" | "basil" | "lightyear" | "crossroads" | "rosin" | "low_four" | "neighbours" | "twin" | "modular" | "graintable" | "bassline" | "layers" | "operators" | "object" | "electric" | "guitar" | "real_guitar" | "organ" | "elastic" | "piano" | "mallets" | "world" | "choir" | "sampler" | "pads" | "prism" | "drums" | "drums_808" | "beat_drum" | "singer" => 2.0,
             _ => 0.0,
         };
         let knob = match spec.kind {
             "bassline" => Some(("delay", 0.0)),
-            "layers" | "mallets" | "world" | "choir" => Some(("echo", 0.0)),
+            "layers" | "donna" | "steeple" | "basil" | "lightyear" | "crossroads" | "prism" | "mallets" | "world" | "choir" => Some(("echo", 0.0)),
             "tape" => Some(("hiss", -89.5)),
             _ => None,
         };
@@ -656,6 +656,15 @@ pub struct Plan {
 /// what is hardly played higher than it was recorded needs none, and that is
 /// less memory for an instrument of many samples.
 pub fn copies(project: &Project, module: &Module, zone: &Zone, take: &Take, sr: f64) -> usize {
+    // what they are moved by hand and by the arpeggio, and a bit of a wheel
+    match module.kind.as_str() {
+        "neighbours" => return 1,
+        "crossroads" => {
+            let up = ["a_semi", "b_semi", "c_semi", "d_semi"].iter().filter_map(|k| Some(module.get(module.spec().param(k)?))).fold(0.0, f32::max) + (zone.high as f32 - zone.root).max(0.0) + 2.0;
+            return (up as f64 / 12.0 + (take.sr as f64 / sr).log2() - 0.5).ceil().clamp(0.0, COPIES as f64) as usize;
+        }
+        _ => {}
+    }
     if module.kind != "sampler" || project.cable_to(&module.id, "pitch_cv").is_some() {
         return COPIES;
     }
@@ -728,7 +737,7 @@ impl Plan {
                     groove: module.groove,
                     clips: module.clips.iter().filter(|c| !c.mute).map(clip).collect(),
                     sample: module.sample.as_ref().and_then(|s| takes.get(s)).inspect(|t| t.prepare()).cloned(),
-                    zones: module.zones.iter().filter_map(|z| Some((z.clone(), takes.get(&z.take)?.clone()))).inspect(|(z, t)| t.prepare_up_to(copies(project, module, z, t, sr))).collect(),
+                    zones: crate::library::zones(module).iter().filter_map(|z| Some((z.clone(), takes.get(&z.take)?.clone()))).inspect(|(z, t)| t.prepare_up_to(copies(project, module, z, t, sr))).collect(),
                     held: Vec::with_capacity(MAX_HELD),
                     notes: Vec::with_capacity(if spec.track == Track::Notes || spec.player() { 5 * MAX_EVENTS } else { 0 }),
                     preview: None,

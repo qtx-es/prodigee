@@ -7,8 +7,8 @@ use crate::look::{self, Icon, Tint, button, caption, icon, strong};
 /// The browser: columns, and in each one its shelves. What is in none of them
 /// goes to the last one, so that a new module needs nothing here.
 const SHELVES: [&[(&str, &[&str])]; 5] = [
-    &[("Synthesizers", &["synth", "twin", "modular", "graintable", "prism", "donna", "steeple", "plush", "basil", "bassline", "layers", "operators", "object"]), ("Samplers", &["sampler", "elastic", "slicer"])],
-    &[("Keyboards and strings", &["piano", "electric", "organ", "real_guitar", "guitar", "mallets", "world"]), ("Voice", &["singer", "choir", "tuner"]), ("Drums", &["beat_drum", "drums_808", "drums", "pads"]), ("Sound and MIDI", &["audio", "midi_out"])],
+    &[("Synthesizers", &["synth", "twin", "modular", "graintable", "prism", "donna", "steeple", "plush", "basil", "lightyear", "crossroads", "bassline", "layers", "operators", "object"]), ("Samplers", &["sampler", "elastic", "slicer"])],
+    &[("Keyboards and strings", &["piano", "electric", "organ", "real_guitar", "guitar", "low_four", "rosin", "mallets", "world"]), ("Voice", &["singer", "choir", "tuner"]), ("Drums", &["neighbours", "beat_drum", "drums_808", "drums", "pads"]), ("Sound and MIDI", &["audio", "midi_out"])],
     &[(BEFORE, &["arp", "chords", "note_echo", "note_tool", "chance", "drummer", "lanes", "beat", "steps"]), ("Control", &["lfo", "twolfo", "curve", "blend", "knobs"]), (OTHERS, &["channel", "mixer", "mixer14"])],
     &[("Tone", &["equalizer", "eq", "filter", "stereo"]), ("Dynamics", &["finisher", "comp", "multiband", "limiter", "gate", "deesser", "transient", "drum_bus", "density", "pump", "gain"]), ("Dirt", &["amp", "preamp", "heater", "exciter", "saturator", "tape", "drive", "heat", "weather"])],
     &[("Space and time", &["reverb", "skies", "space", "delay", "echo", "ladders"]), ("Movement", &["modulation", "merry", "sweeper", "quartet", "unison"]), ("Strange", &["vocoder", "trigate", "grinder", "curves", "retro"])],

@@ -6,9 +6,13 @@ use crate::dsp::{Delay, Noise, Svf, SvfCoef, pole};
 use crate::take::Take;
 use std::f64::consts::{PI, TAU};
 
-pub const ENGINES: &[&str] = &["wavetable", "spectral", "cloud", "modal", "string", "noise", "sample", "grains", "neural"];
+pub const ENGINES: &[&str] = &["wavetable", "spectral", "cloud", "modal", "string", "noise", "sample", "grains", "neural", "own table"];
 pub const WARPS: &[&str] = &["none", "bend", "sync", "formant", "fm", "self", "fold", "ring"];
-pub const COPIES: usize = 8;
+/// What a wave can go through after its warp.
+pub const AFTERS: &[&str] = &["none", "fold", "ring", "push"];
+/// Samples of each cycle in a take that is a table.
+const CYCLE: usize = 2048;
+pub const COPIES: usize = 16;
 pub const LOOPS: &[&str] = &["off", "on", "both ways"];
 
 /// What the knobs and the modulation ask for, for a few samples.
@@ -18,6 +22,8 @@ pub struct Shape<'a> {
     pub shape: f64,
     pub warp: usize,
     pub amount: f64,
+    pub after: usize,
+    pub after_much: f64,
     /// Cycles per sample.
     pub dt: f64,
     pub copies: usize,
@@ -90,6 +96,8 @@ pub struct Osc {
     /// Samples since the note started.
     age: f64,
     octave: usize,
+    /// How many times faster than the note a warp reads.
+    steep: f64,
     /// What the network said the last time, and parts until the next.
     heard: [f64; HARMONICS],
     wait: u32,
@@ -97,8 +105,9 @@ pub struct Osc {
     air_coef: [SvfCoef; BANDS + 1],
     /// What it is, and how much it changes in each sample.
     air_gain: [[f64; 2]; BANDS + 1],
-    /// Before folding.
+    /// Before folding, once and again.
     last: [f64; 2],
+    push: [f64; 2],
     /// The two last samples, for the feedback.
     fed: [f64; 2],
 }
@@ -143,6 +152,18 @@ pub fn tanh(x: f64) -> f64 {
     x * (27.0 + x * x) / (27.0 + 9.0 * x * x)
 }
 
+/// The mean of the folder between one sample and the next, from its
+/// antiderivative: it aliases much less than its value.
+fn fold(mut y: [f64; 2], much: f64, last: &mut [f64; 2]) -> [f64; 2] {
+    let g = PI / 2.0 * (1.0 + 7.0 * much);
+    for (y, last) in y.iter_mut().zip(last) {
+        let (x, d) = (*y, *y - *last);
+        *y = 0.7 * if d.abs() < 2e-3 { (g * (x + *last) * 0.5).sin() } else { ((g * *last).cos() - (g * x).cos()) / (g * d) };
+        *last = x;
+    }
+    y
+}
+
 impl Osc {
     pub fn new(seed: u32, sr: f64) -> Self {
         let mut noise = Noise::new(seed);
@@ -175,12 +196,14 @@ impl Osc {
             head: 0.0,
             age: 0.0,
             octave: 0,
+            steep: 1.0,
             heard: [0.0; HARMONICS],
             wait: 0,
             air: Default::default(),
             air_coef: AIR.map(|f| SvfCoef::new(f, AIR_Q, sr)),
             air_gain: [[0.0; 2]; BANDS + 1],
             last: [0.0; 2],
+            push: [0.0; 2],
             fed: [0.0; 2],
         }
     }
@@ -219,7 +242,7 @@ impl Osc {
         self.band = Default::default();
         self.air = Default::default();
         self.air_gain = [[0.0; 2]; BANDS + 1];
-        (self.last, self.fed) = ([0.0; 2], [0.0; 2]);
+        (self.last, self.push, self.fed) = ([0.0; 2], [0.0; 2], [0.0; 2]);
     }
 
     fn grain(&mut self, i: usize, s: &Shape) {
@@ -240,6 +263,12 @@ impl Osc {
         self.strike_step = 1.0 / (s.sr * 0.006 * 0.08f64.powf(s.bright));
         match s.engine {
             0 | 2 => self.waves(s),
+            9 => {
+                self.waves(s);
+                // as many copies down as the warp goes fast
+                let long = s.sample.map_or(CYCLE, |t| t.left.len().min(CYCLE)) as f64;
+                self.octave = (s.dt * (s.detune / 12.0).exp2() * self.steep * long / 1.5).max(1.0).log2().ceil() as usize;
+            }
             6 | 7 => {
                 self.waves(s);
                 // the copy of the sample whose highs do not come back as something else
@@ -287,6 +316,7 @@ impl Osc {
             5 => ([1.0 + 2.0 * s.amount; 2], 0.7),
             _ => ([1.0; 2], 0.5),
         };
+        self.steep = slopes[0].max(slopes[1]);
         let fastest = s.dt * (s.detune / 12.0).exp2();
         self.mips = slopes.map(|x| Tables::mip(fastest * x, limit));
     }
@@ -402,7 +432,7 @@ impl Osc {
         self.at += self.at_step;
         self.age += 1.0;
         let mut y = match s.engine {
-            0 => {
+            0 | 9 => {
                 let mut y = [0.0; 2];
                 for i in 0..s.copies {
                     let x = self.wave(i, s, tables, self.at, other);
@@ -464,17 +494,23 @@ impl Osc {
             }),
         };
         match s.warp {
-            6 => {
-                // the mean of the folder between one sample and the next, from its
-                // antiderivative: it aliases much less than its value
-                let g = PI / 2.0 * (1.0 + 7.0 * s.amount);
-                for (y, last) in y.iter_mut().zip(&mut self.last) {
+            6 => y = fold(y, s.amount, &mut self.last),
+            7 => y = y.map(|y| y * (1.0 - s.amount + s.amount * other * 1.8)),
+            _ => {}
+        }
+        match s.after {
+            1 => y = fold(y, s.after_much, &mut self.push),
+            2 => y = y.map(|y| y * (1.0 - s.after_much + s.after_much * other * 1.8)),
+            3 => {
+                // from the integral, as the folder
+                let g = 1.0 + 11.0 * s.after_much * s.after_much;
+                let area = |x: f64| { let x = (g * x).abs(); (x + (-2.0 * x).exp().ln_1p()) / g };
+                for (y, last) in y.iter_mut().zip(&mut self.push) {
                     let (x, d) = (*y, *y - *last);
-                    *y = 0.7 * if d.abs() < 2e-3 { (g * (x + *last) * 0.5).sin() } else { ((g * *last).cos() - (g * x).cos()) / (g * d) };
+                    *y = if d.abs() < 1e-3 { tanh(g * (x + *last) * 0.5) } else { (area(x) - area(*last)) / d } / g.sqrt();
                     *last = x;
                 }
             }
-            7 => y = y.map(|y| y * (1.0 - s.amount + s.amount * other * 1.8)),
             _ => {}
         }
         self.fed = [(y[0] + y[1]) * 0.5, self.fed[0]];
@@ -540,7 +576,20 @@ impl Osc {
     fn wave(&mut self, i: usize, s: &Shape, tables: &Tables, at: f64, other: f64) -> f64 {
         let (phase, dt) = (self.phase[i], self.dt[i]);
         self.phase[i] = wrap(phase + dt);
-        let read = |mip: usize, phase: f64| tables.read(s.table, mip, at, phase);
+        let octave = self.octave;
+        let read = |mip: usize, phase: f64| {
+            if s.engine != 9 {
+                return tables.read(s.table, mip, at, phase);
+            }
+            let Some(take) = s.sample else { return 0.0 };
+            let long = take.left.len().min(CYCLE);
+            let all = (take.left.len() / long.max(1)).max(1);
+            let place = at / (FRAMES - 1) as f64 * (all - 1) as f64;
+            let frame = (place as usize).min(all - 1);
+            let one = |frame: usize| take.read_fine(octave, ((frame * long) as f64 + phase * long as f64).min(take.left.len() as f64 - 1.0))[0];
+            let k = place - frame as f64;
+            if k > 0.0 && frame + 1 < all { one(frame) * (1.0 - k) + one(frame + 1) * k } else { one(frame) }
+        };
         let [first, second] = self.mips;
         match s.warp {
             1 => {

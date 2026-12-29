@@ -11,6 +11,11 @@ pub mod donna;
 pub mod steeple;
 pub mod basil;
 pub mod plush;
+pub mod crossroads;
+pub mod neighbours;
+pub mod lightyear;
+pub mod rosin;
+pub mod low_four;
 pub mod density;
 pub mod ladders;
 pub mod merry;
@@ -84,6 +89,7 @@ pub fn kit(kind: &str) -> Option<&'static [(&'static str, u8)]> {
         "drums" => Some(&drums::PADS),
         "drums_808" => Some(&drums_808::PADS),
         "beat_drum" => Some(&beat_drum::PADS),
+        "neighbours" => Some(neighbours::PIECES),
         _ => None,
     }
 }

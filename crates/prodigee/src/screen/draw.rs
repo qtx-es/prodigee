@@ -2,7 +2,7 @@
 //! 64 bits, and what is drawn with 32.
 
 use prodigee_core::dsp;
-use prodigee_core::modules::{basil, comp, equalizer, filter, reverb, skies, weather};
+use prodigee_core::modules::{basil, comp, equalizer, filter, lightyear, reverb, skies, weather};
 use prodigee_core::ops::Op;
 use prodigee_core::tone;
 
@@ -50,6 +50,10 @@ pub fn sky(values: &[f32], t: f32) -> f32 {
 pub fn turn(values: &[f32], osc: usize, turns: &[f32]) -> Vec<f32> {
     let values = up(values);
     turns.iter().map(|t| basil::seen(&values, osc, *t as f64) as f32).collect()
+}
+/// The sines of the additive synth: frequency and level in dB.
+pub fn stars(values: &[f32], pitch: f32) -> Vec<(f32, f32)> {
+    lightyear::seen(&up(values), pitch as f64).into_iter().map(|(f, a)| (f as f32, a as f32)).collect()
 }
 /// What a stage of the distortion makes of each level.
 pub fn bent(values: &[f32], stage: usize, levels: &[f32]) -> Vec<f32> {

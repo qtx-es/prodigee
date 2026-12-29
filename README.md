@@ -216,7 +216,7 @@ The voices are in `library/voices` (8 MB) and are measurements of people who rea
 
 ### Prism
 
-The big synthesizer. Its two oscillators choose between nine engines: wavetables, 48 separate partials, a cloud of grains, a struck or rubbed body, a string, noise, a sample, grains of that sample, and a neural network. Then come warps, two filters in series, in parallel or split, three envelopes, two LFOs per voice and a matrix of eight slots. The group Body (stretch, bright, decay, bow, spot) belongs to the engines that vibrate: for those, put the sustain of the first envelope at 1.
+The big synthesizer. Its two oscillators choose between ten engines: wavetables, 48 separate partials, a cloud of grains, a struck or rubbed body, a string, noise, a sample, grains of that sample, a wavetable of your own, and a neural network. Each has a second warp after the first, and there are an arpeggio and effects. Then come warps, two filters in series, in parallel or split, three envelopes, two LFOs per voice and a matrix of eight slots. The group Body (stretch, bright, decay, bow, spot) belongs to the engines that vibrate: for those, put the sustain of the first envelope at 1.
 
 **Preset**, in its head, has sounds to start from. **Sample** loads a WAV, which can also be dropped on the module; its pitch is found by itself, and Root corrects it. Presets do not touch the sample. It is saved inside the song.
 
@@ -231,7 +231,16 @@ The envelopes and the filters are drawn beside their knobs: drag the points or t
 | Analog Synth, Twin Filter Synth, Mono Bass | subtractive, from the simplest to one with 32 waves and two filters, and one voice made for basses |
 | Dual Layer Synth, Modular Synth | two synthesizers in one, that melt into each other, and one made of slots with its own matrix |
 | Graintable Synth, Operator Synth | tables of grains, and six operators that move each other as a matrix says |
+| Prima Donna | an analog one whose circuits are chosen: four ways of being tuned, filters calculated as they were soldered, voices that are never equal |
+| Steeple | dense unisons: four oscillators of up to nine copies each, two filters and cables |
+| Basil | a digital one with cables as fast as the sound: sines that are bent and split, and everything into everything |
+| Lightyear | adds up to 256 sines for each note, with two sources that open, hide or attract each other |
+| Eight Cushions | eight small synthesizers in one, each with its part of the keyboard and its arpeggio, that answer each other |
+| Crossroads | four layers, recorded or calculated, and a point that moves between them; with an arpeggio and a gate |
 | Object Synth | things that are hit, plucked, rubbed or blown |
+| Rosin | bowed strings by calculation: the hair catches the string and lets it go, alone or up to six players |
+| Low Four | an electric bass by its strings, with fingers, pick, thumb and pop, that hits its own frets |
+| Loud Neighbours | an acoustic kit in a room, with its close, over and room microphones, and drums taken from several kits |
 | Modeled Piano, Electric Piano, Drawbar Organ | calculated, without samples |
 | Mallets, world and choir | the same, for what is hit, for instruments of many places and for voices |
 | Multi Sampler, Elastic Sampler, Loop Slicer | up to 512 samples over the keyboard, samples whose time and pitch are apart, and loops cut where their hits are |

@@ -554,7 +554,7 @@ fn prism_sounds_and_holds_in_every_position() {
         let peak = peak(&l).max(peak(&r));
         assert!(peak < 6.0, "{case} at {pitch}: peak {peak}");
         // those of samples have none here
-        let quiet = matches!(case["a_engine"].as_u64(), Some(6 | 7)) || case["f1_cutoff"] == 20 || case["a_warp"] == 7 || case["m1_to"] == 20;
+        let quiet = matches!(case["a_engine"].as_u64(), Some(6 | 7 | 9)) || case["f1_cutoff"] == 20 || case["a_warp"] == 7 || case["m1_to"] == 20;
         assert!(quiet || peak > 0.003, "{case} at {pitch} does not sound: {peak}");
     }
 }

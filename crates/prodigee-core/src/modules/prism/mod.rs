@@ -7,19 +7,21 @@ mod osc;
 mod presets;
 mod tables;
 
-use crate::catalog::{Place, SAMPLE_GROUP, Spec, Track, audio, choice, cv, lin, log, notes};
+use crate::catalog::{Place, SAMPLE_GROUP, Spec, Track, audio, choice, cv, lin, log, notes, whole};
 use crate::dsp::*;
 use crate::engine::{BLOCK, Context, Inputs, NoteEvent, Processor, Signal};
 use filter::{Filter, FilterCoef, TYPES};
 use neural::{MODEL, Model};
-use osc::{COPIES, ENGINES, LOOPS, Osc, Shape, WARPS};
+use super::donna::finish;
+use super::voices::{ARPS, Arp, ArpWay, Hall, SYNCS, Tail, steps};
+use osc::{AFTERS, COPIES, ENGINES, LOOPS, Osc, Shape, WARPS};
 use std::f64::consts::{PI, TAU};
 use tables::{NAMES, TABLES, Tables, wrap};
 
 const SHAPES: &[&str] = &["sine", "triangle", "saw", "square", "random", "smooth", "chaos"];
 const SYNC: &[&str] = &["free", "1/16", "1/8", "1/4", "1/2", "1 bar", "2 bars", "4 bars"];
-const COUNT: &[&str] = &["1", "2", "3", "4", "5", "6", "7", "8"];
-const SOURCES: &[&str] = &["none", "env2", "env3", "lfo1", "lfo2", "velocity", "key", "random", "macro1", "macro2", "cv1", "cv2"];
+const COUNT: &[&str] = &["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"];
+const SOURCES: &[&str] = &["none", "env2", "env3", "lfo1", "lfo2", "velocity", "key", "random", "macro1", "macro2", "cv1", "cv2", "macro3", "macro4"];
 const TARGETS: &[&str] = &[
     "pitch", "a_semi", "b_semi", "a_shape", "b_shape", "a_warp_amt", "b_warp_amt", "a_level", "b_level", "detune", "f1_cutoff", "f2_cutoff", "f1_reso",
     "f2_reso", "stretch", "bright", "decay", "bow", "spot", "pan", "volume", "lfo1_rate", "lfo2_rate", "scan",
@@ -35,6 +37,8 @@ crate::params! {
     a_shape: lin("Shape", "Oscillator A", 0.0, 1.0, 0.67, ""),
     a_warp: choice("Warp", "Oscillator A", WARPS, 0),
     a_warp_amt: lin("Amount", "Oscillator A", 0.0, 1.0, 0.0, ""),
+    a_after: choice("And then", "Oscillator A", AFTERS, 0),
+    a_after_amt: lin("How much", "Oscillator A", 0.0, 1.0, 0.3, ""),
     a_semi: lin("Semi", "Oscillator A", -36.0, 36.0, 0.0, "st"),
     a_fine: lin("Fine", "Oscillator A", -100.0, 100.0, 0.0, "ct"),
     a_unison: choice("Unison", "Oscillator A", COUNT, 0),
@@ -46,6 +50,8 @@ crate::params! {
     b_shape: lin("Shape", "Oscillator B", 0.0, 1.0, 0.0, ""),
     b_warp: choice("Warp", "Oscillator B", WARPS, 0),
     b_warp_amt: lin("Amount", "Oscillator B", 0.0, 1.0, 0.0, ""),
+    b_after: choice("And then", "Oscillator B", AFTERS, 0),
+    b_after_amt: lin("How much", "Oscillator B", 0.0, 1.0, 0.3, ""),
     b_semi: lin("Semi", "Oscillator B", -36.0, 36.0, 0.0, "st"),
     b_fine: lin("Fine", "Oscillator B", -100.0, 100.0, 0.0, "ct"),
     b_unison: choice("Unison", "Oscillator B", COUNT, 0),
@@ -99,6 +105,8 @@ crate::params! {
     lfo2_fade: log("Fade in", "LFO 2", 0.001, 10.0, 0.001, "s"),
     macro1: lin("Macro 1", "Macros", 0.0, 1.0, 0.0, ""),
     macro2: lin("Macro 2", "Macros", 0.0, 1.0, 0.0, ""),
+    macro3: lin("Macro 3", "Macros", 0.0, 1.0, 0.0, ""),
+    macro4: lin("Macro 4", "Macros", 0.0, 1.0, 0.0, ""),
     m1_from: choice("From", "Mod 1", SOURCES, 0),
     m1_to: choice("To", "Mod 1", TARGETS, 0),
     m1_amt: lin("Amount", "Mod 1", -1.0, 1.0, 0.0, ""),
@@ -123,11 +131,33 @@ crate::params! {
     m8_from: choice("From", "Mod 8", SOURCES, 0),
     m8_to: choice("To", "Mod 8", TARGETS, 0),
     m8_amt: lin("Amount", "Mod 8", -1.0, 1.0, 0.0, ""),
+    m9_from: choice("From", "Mod 9", SOURCES, 0),
+    m9_to: choice("To", "Mod 9", TARGETS, 0),
+    m9_amt: lin("Amount", "Mod 9", -1.0, 1.0, 0.0, ""),
+    m10_from: choice("From", "Mod 10", SOURCES, 0),
+    m10_to: choice("To", "Mod 10", TARGETS, 0),
+    m10_amt: lin("Amount", "Mod 10", -1.0, 1.0, 0.0, ""),
+    m11_from: choice("From", "Mod 11", SOURCES, 0),
+    m11_to: choice("To", "Mod 11", TARGETS, 0),
+    m11_amt: lin("Amount", "Mod 11", -1.0, 1.0, 0.0, ""),
+    m12_from: choice("From", "Mod 12", SOURCES, 0),
+    m12_to: choice("To", "Mod 12", TARGETS, 0),
+    m12_amt: lin("Amount", "Mod 12", -1.0, 1.0, 0.0, ""),
+    arp: choice("Order", "Arpeggio", ARPS, 0),
+    arp_step: choice("Step", "Arpeggio", SYNCS, 3),
+    arp_oct: whole("Octaves", "Arpeggio", 1.0, 4.0, 1.0, ""),
+    arp_gate: lin("Gate", "Arpeggio", 0.05, 1.0, 0.6, ""),
     mode: choice("Mode", "Voice", &["poly", "mono"], 0),
     glide: log("Glide", "Voice", 0.001, 2.0, 0.001, "s"),
     drift: lin("Drift", "Voice", 0.0, 1.0, 0.1, ""),
     vel: lin("Velocity", "Voice", 0.0, 1.0, 0.7, ""),
     level: lin("Level", "Voice", -60.0, 6.0, -6.0, "dB"),
+    chorus: lin("Chorus", "Effects", 0.0, 1.0, 0.0, ""),
+    c_rate: log("Chorus rate", "Effects", 0.05, 8.0, 0.6, "Hz"),
+    echo: lin("Echo", "Effects", 0.0, 1.0, 0.0, ""),
+    e_time: choice("Echo time", "Effects", SYNCS, 8),
+    e_back: lin("Repeats", "Effects", 0.0, 0.9, 0.4, ""),
+    hall: lin("Hall", "Effects", 0.0, 1.0, 0.0, ""),
 }
 
 pub static SPEC: Spec = Spec {
@@ -142,11 +172,13 @@ pub static SPEC: Spec = Spec {
 - noise: `shape` goes from white to a whistle at the pitch.
 - sample: plays the take that the module has (op `sample`), higher or lower with the notes. `shape` is where it starts, `root` the pitch that it has, `looping` with `loop_start` and `loop_end` (parts of the whole, 0 to 1).
 - grains: small pieces of the sample. `shape` is where they come from, `scan` how fast they go through it without changing the pitch (1 real time, 0 frozen, negative backwards), `spot` how far they scatter, `grain` their length, `unison` how many (use 6 or more).
+- own table: the take of the module read as a wavetable, in cycles of 2048 samples one after another (what other programs save as a table); `shape` moves through them, and the warps and the unison work.
 - neural: a network trained with recordings of real instruments. `shape` and `spot` are a map of 12 instruments, and between them there are others that do not exist. At `spot` 0 are the winds, with `shape` at 0, 0.33, 0.67 and 1: flute, two reeds, brass; at 0.5 violin, low strings, voice, organ; at 1 guitar, piano, mallets, bass. It answers to pitch and velocity as they do; `decay` is the speed of its time (2 is real), `bright` tilts it and `stretch` bends its harmonics. Move it slowly over the map with an LFO.
 Without a sample, sample and grains are silent. `grain` is also for cloud.
 The group Body is shared by both oscillators. For struck and plucked sounds put e1_sustain at 1 and let `decay` do its work.
 Warps, with `*_warp_amt`: bend, sync, formant, fm (by the other oscillator, even if its level is 0) and self (feedback) only work with wavetable and cloud; fold and ring (with the other oscillator) with all, also with samples. `route`: serial is A+B -> 1 -> 2; parallel adds both filters; split sends A to 1 and B to 2. `sub` is a sine an octave down that skips the filters. Filters: comb rings at its cutoff (with key at 1 it is in tune) and disperse turns attacks into chirps. env 2 opens the filters by `f*_env` octaves.
-Modulation: 8 slots, each adds from * amount to its target. At 1 it moves a pitch 24 semitones, a cutoff 5 octaves, `decay` and the rates of the LFOs 4 octaves, detune 100 cents, scan 2, and the rest their whole travel. The LFOs are per voice and go from -1 to 1; random changes with each note; key is 0 at middle C and 1 two octaves up. Give movement: a sound with env3 or an LFO on the shape is much more alive. In mono, notes that overlap slide. CV: cv1 and cv2 go to the matrix, pitch_cv moves 1 semitone.",
+`*_after` is a second warp that comes after the first: fold, ring (with the other oscillator) or push.
+Modulation: 12 slots, each adds from * amount to its target. At 1 it moves a pitch 24 semitones, a cutoff 5 octaves, `decay` and the rates of the LFOs 4 octaves, detune 100 cents, scan 2, and the rest their whole travel. The LFOs are per voice and go from -1 to 1; random changes with each note; key is 0 at middle C and 1 two octaves up. Give movement: a sound with env3 or an LFO on the shape is much more alive. In mono, notes that overlap slide. CV: cv1 and cv2 go to the matrix, pitch_cv moves 1 semitone.",
     color: [44, 78, 104],
     params: PARAMS,
     inputs: &[cv("cv1"), cv("cv2"), cv("pitch_cv"), notes("notes")],
@@ -169,13 +201,16 @@ Modulation: 8 slots, each adds from * amount to its target. At 1 it moves a pitc
             held: Vec::with_capacity(32),
             clock: 0,
             level: Ramp::default(),
+            arp: Arp::new(91),
+            tail: Tail::new(sr),
+            hall: Hall::new(sr),
             down: [Halver::new(), Halver::new()],
         })
     },
 };
 
 const VOICES: usize = 12;
-const SLOTS: usize = 8;
+const SLOTS: usize = 12;
 /// The modulation moves once in each of these samples, and what it moves goes
 /// in a straight line until the next.
 const PART: usize = 16;
@@ -310,13 +345,23 @@ struct Prism {
     held: Vec<u8>,
     clock: u64,
     level: Ramp,
+    arp: Arp,
+    tail: Tail,
+    hall: Hall,
     down: [Halver; 2],
 }
 
-impl Prism {
+/// Who plays the notes.
+struct Hands<'a> {
+    voices: &'a mut [Voice],
+    held: &'a mut Vec<u8>,
+    clock: &'a mut u64,
+}
+
+impl Hands<'_> {
     fn note(&mut self, e: &NoteEvent, mono: bool) {
-        self.clock += 1;
-        let (pitch, clock) = (e.pitch as f64, self.clock);
+        *self.clock += 1;
+        let (pitch, clock) = (e.pitch as f64, *self.clock);
         if mono {
             let v = &mut self.voices[0];
             self.held.retain(|h| *h != e.pitch);
@@ -385,7 +430,7 @@ impl Voice {
                 }
             }
         };
-        sources[5..].copy_from_slice(&[self.vel, (self.pitch - 60.0) / 24.0, self.random, g(P::macro1), g(P::macro2), c.cv[0], c.cv[1]]);
+        sources[5..].copy_from_slice(&[self.vel, (self.pitch - 60.0) / 24.0, self.random, g(P::macro1), g(P::macro2), c.cv[0], c.cv[1], g(P::macro3), g(P::macro4)]);
         let mut mods = [0.0; TARGETS.len()];
         // first the speed of the LFOs, which move the others
         slots(&sources, &mut mods, true);
@@ -411,6 +456,8 @@ impl Voice {
                 table: q(P::a_table) as usize,
                 shape: unit(q(P::a_shape) + mods[T::Shape as usize + i]),
                 warp: q(P::a_warp) as usize,
+                after: q(P::a_after) as usize,
+                after_much: q(P::a_after_amt),
                 amount: unit(q(P::a_warp_amt) + mods[T::Warp as usize + i]),
                 dt: (440.0 * ((pitch - 69.0) / 12.0).exp2() / c.sr).clamp(11.0 / c.sr, 0.2),
                 copies: (q(P::a_unison) as usize + 1).min(COPIES),
@@ -436,7 +483,7 @@ impl Voice {
         });
         let levels: [f64; 2] = std::array::from_fn(|i| unit(nth(P::a_level, OSC, i) + mods[T::Level as usize + i]));
         // one that is not heard only works if the other needs it
-        let used = [0, 1].map(|i| levels[i] + self.gains[i] > 1e-5 || matches!(shapes[1 - i].warp, 4 | 7));
+        let used = [0, 1].map(|i| levels[i] + self.gains[i] > 1e-5 || matches!(shapes[1 - i].warp, 4 | 7) || shapes[1 - i].after == 2);
         if self.struck {
             if fresh {
                 self.sub = 0.0;
@@ -527,10 +574,21 @@ impl Processor for Prism {
         };
         let mut sum = [[0.0; BLOCK * 2]; 2];
         let mut next = 0;
+        let step = steps(g(P::arp_step));
+        let way = ArpWay { order: g(P::arp) as usize, octaves: g(P::arp_oct) as usize, step: if step > 0.0 { step } else { 1.0 } * cx.step_seconds * cx.sr, gate: g(P::arp_gate), of: 1, late: 0 };
         for from in (0..BLOCK).step_by(PART) {
             while next < cx.notes.len() && cx.notes[next].at < from + PART {
-                self.note(&cx.notes[next], mono);
+                self.arp.hold(&cx.notes[next]);
+                if way.order == 0 {
+                    Hands { voices: &mut self.voices, held: &mut self.held, clock: &mut self.clock }.note(&cx.notes[next], mono);
+                }
                 next += 1;
+            }
+            let mut hands = Hands { voices: &mut self.voices, held: &mut self.held, clock: &mut self.clock };
+            if way.order > 0 {
+                self.arp.go(&way, |e| hands.note(&e, mono));
+            } else {
+                self.arp.quiet(|e| hands.note(&e, mono));
             }
             let [l, r] = &mut sum;
             for v in &mut self.voices {
@@ -539,12 +597,16 @@ impl Processor for Prism {
                 }
             }
         }
-        let out = &mut out[0];
-        self.down[0].run(&sum[0], &mut out.l);
-        self.down[1].run(&sum[1], &mut out.r);
+        let mut both = [[0.0; BLOCK]; 2];
+        for (half, (sum, both)) in self.down.iter_mut().zip(sum.iter().zip(&mut both)) {
+            half.run(sum, both);
+        }
+        let after = [g(P::chorus), g(P::c_rate), g(P::echo), g(P::e_time), g(P::e_back), g(P::hall)];
+        if after[0] + after[2] + after[5] > 0.0 {
+            finish(&mut both, &mut self.tail, &mut self.hall, cx, after);
+        }
         for (i, level) in self.level.to(db(g(P::level)), BLOCK).enumerate() {
-            out.l[i] *= level;
-            out.r[i] *= level;
+            (out[0].l[i], out[0].r[i]) = (both[0][i] * level, both[1][i] * level);
         }
     }
 }
