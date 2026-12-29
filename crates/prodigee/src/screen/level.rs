@@ -138,13 +138,49 @@ pub fn limiter(s: &mut Screen) {
     let ceiling = s.get("ceiling");
     s.line(left, "ceiling", y(ceiling), 30.0 / left.height(), INK);
 
+    let [momentary, short, whole, peak, ..] = s.controller.said(s.id);
+    loudness(s, right, [momentary, short, whole], ("True peak", peak, peak > ceiling + 0.1));
+}
+
+/// The end of a chain: what it gives, what each part of it takes away, how loud
+/// it is, and the buttons that listen to the song and set it.
+pub fn finisher(s: &mut Screen) {
+    let (left, right) = s.rect.split_left_right_at_x(s.rect.right() - 170.0);
+    let (left, middle) = left.split_left_right_at_x(left.right() - 190.0);
+    let left = left.with_max_x(left.right() - 6.0);
+    let y = past(s, left, 3.0, -27.0, 0.0);
+    let ceiling = s.get("ceiling");
+    s.line(left, "ceiling", y(ceiling), 30.0 / left.height(), INK);
+    let said = s.controller.said(s.id);
+    let middle = middle.with_max_x(middle.right() - 6.0);
+    let painter = s.painter(middle);
+    painter.rect_filled(middle, 3.0, PIT);
+    painter.text(middle.left_top() + vec2(10.0, 8.0), Align2::LEFT_TOP, "Taken away", FontId::proportional(9.0), DIM);
+    for (i, (name, down)) in [("Glue", said[4]), ("Low", said[5]), ("Mid", said[6]), ("High", said[7]), ("Limiter", said[3])].into_iter().enumerate() {
+        let at = middle.left_top() + vec2(10.0, 22.0 + i as f32 * 12.0);
+        painter.text(at, Align2::LEFT_TOP, name, FontId::proportional(9.5), INK);
+        let bar = Rect::from_min_size(at + vec2(44.0, 3.0), vec2(middle.width() - 66.0, 5.0));
+        painter.rect_filled(bar, 1.0, Color32::from_gray(44));
+        painter.rect_filled(bar.with_max_x(bar.left() + bar.width() * (down / 10.0).clamp(0.0, 1.0)), 1.0, TAKEN);
+    }
+    painter.text(pos2(middle.left() + 10.0, middle.bottom() - 46.0), Align2::LEFT_TOP, "Listen to the song and set it", FontId::proportional(9.0), DIM);
+    let wide = (middle.width() - 24.0) / 3.0;
+    for (i, (name, lufs)) in [("Quiet", -14.0), ("Song", -10.0), ("Loud", -8.0)].into_iter().enumerate() {
+        let at = Rect::from_min_size(pos2(middle.left() + 8.0 + i as f32 * (wide + 4.0), middle.bottom() - 30.0), vec2(wide, 22.0));
+        if samples::button(s, at, name, &format!("finish {name}"), false) {
+            s.actions.push(Action::Finish(s.id.to_string(), lufs));
+        }
+    }
+    loudness(s, right, [said[0], said[1], said[2]], ("Peak under", ceiling, false));
+}
+
+fn loudness(s: &Screen, right: Rect, [momentary, short, whole]: [f32; 3], last: (&str, f32, bool)) {
     let painter = s.painter(right);
     painter.rect_filled(right, 3.0, PIT);
-    let [momentary, short, whole, peak, ..] = s.controller.said(s.id);
     let level = |x: f32| if x <= -69.0 { "—".to_string() } else { format!("{x:.1}") };
     painter.text(right.left_top() + vec2(10.0, 8.0), Align2::LEFT_TOP, "Whole song, LUFS", FontId::proportional(9.0), DIM);
     painter.text(right.left_top() + vec2(10.0, 19.0), Align2::LEFT_TOP, level(whole), FontId::proportional(28.0), LIT);
-    for (i, (name, value, bad)) in [("3 seconds", short, false), ("Now", momentary, false), ("True peak", peak, peak > ceiling + 0.1)].into_iter().enumerate() {
+    for (i, (name, value, bad)) in [("3 seconds", short, false), ("Now", momentary, false), last].into_iter().enumerate() {
         let at = right.left_top() + vec2(10.0, 62.0 + i as f32 * 16.0);
         painter.text(at, Align2::LEFT_TOP, name, FontId::proportional(10.0), DIM);
         painter.text(pos2(right.right() - 52.0, at.y), Align2::RIGHT_TOP, if i == 2 && value <= -100.0 { "—".into() } else { level(value) }, FontId::proportional(11.0), if bad { Color32::from_rgb(240, 90, 70) } else { INK });

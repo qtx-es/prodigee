@@ -73,6 +73,7 @@ All that was asked for is done, tested and in `main`. There is nothing half made
 - **The rack is as wide as there is room**, from 860 to 1200 points, and each row of knobs fills it: never write places in points from the left without asking for the width. The back has only its connectors.
 - **Windows** are made with `look::window`, with one `look::primary` button and `look::segments` for what has few options.
 - **In the desk the fader is what gives** (`Desk::foot_of`): first the sections, and what is left is for it.
+- **`picture.rs`** draws a group of knobs that is an envelope (Attack, Decay, Sustain, Release) or a filter (Cutoff or Freq in Hz, with Reso): a new module has it by itself if its knobs have those names. `rack::balanced` shares the groups among the rows.
 - After touching it, look at the pictures of the test `look`, at 1000, 1440 and 1920 points of width.
 
 ### The singer

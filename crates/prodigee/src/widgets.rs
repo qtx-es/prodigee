@@ -1,4 +1,5 @@
 use crate::look;
+use crate::picture;
 use eframe::egui::*;
 use prodigee_core::catalog::{Param, Scale};
 use std::f32::consts::PI;
@@ -98,6 +99,14 @@ fn dial(ui: &mut Ui, cell: Rect, center: Pos2, k: f32, id: Id, name: &str, p: &P
     ((new != Some(value)).then_some(new).flatten(), shown, hot.then_some(r))
 }
 
+/// A switch that slides, lit when it is on.
+fn slide(ui: &Ui, center: Pos2, on: bool, hot: bool) {
+    let track = Rect::from_center_size(center, vec2(32.0, 16.0));
+    ui.painter().rect(track, 8.0, if on { LIT } else { PIT }, Stroke::new(1.0, if hot { LIT } else { Color32::from_white_alpha(34) }), StrokeKind::Inside);
+    let at = pos2(if on { track.right() - 8.0 } else { track.left() + 8.0 }, center.y);
+    ui.painter().circle_filled(at, 5.2, if on { PIT } else { Color32::from_gray(150) });
+}
+
 /// A little screen with the name of what is chosen; it opens a list.
 pub fn selector(ui: &mut Ui, cell: Rect, id: Id, name: &str, p: &Param, value: f32) -> Option<f32> {
     let Scale::Choice(names) = p.scale else { return None };
@@ -107,10 +116,22 @@ pub fn selector(ui: &mut Ui, cell: Rect, id: Id, name: &str, p: &Param, value: f
     r.widget_info(|| WidgetInfo::labeled(Role::ComboBox, true, format!("{name}: {}", names[at])));
     let switch = names == ["off", "on"];
     let on = switch && at == 1;
-    ui.painter().rect_filled(screen, 4.0, if on { LIT } else { PIT });
-    ui.painter().rect_stroke(screen, 4.0, Stroke::new(1.0, if r.hovered() { LIT } else { Color32::from_white_alpha(28) }), StrokeKind::Inside);
-    let color = if on { PIT } else { LIT };
-    fitted(ui, screen, names[at], color);
+    if !switch {
+        ui.painter().rect_filled(screen, 4.0, PIT);
+        ui.painter().rect_stroke(screen, 4.0, Stroke::new(1.0, if r.hovered() { LIT } else { Color32::from_white_alpha(28) }), StrokeKind::Inside);
+    }
+    if switch {
+        slide(ui, screen.center(), on, r.hovered());
+    } else {
+        // a wave is known sooner by its shape
+        let sign = Rect::from_center_size(screen.left_center() + vec2(13.0, 0.0), vec2(13.0, 8.0));
+        let drawn = screen.width() > 58.0 && names.iter().any(|n| ["sine", "saw"].contains(n)) && picture::wave(ui, sign, names[at], LIT);
+        let open = names.len() > 2 && screen.width() > 50.0;
+        if open {
+            look::icon(ui.painter(), Rect::from_center_size(screen.right_center() - vec2(8.0, 0.0), Vec2::splat(9.0)), look::Icon::Down, if r.hovered() { LIT } else { look::FAINT });
+        }
+        fitted(ui, screen.with_min_x(screen.left() + if drawn { 22.0 } else { 0.0 }).with_max_x(screen.right() - if open { 13.0 } else { 0.0 }), names[at], LIT);
+    }
     label(ui, cell, cell.top() + 38.0, p.label);
 
     let mut new = None;
@@ -121,7 +142,10 @@ pub fn selector(ui: &mut Ui, cell: Rect, id: Id, name: &str, p: &Param, value: f
     } else {
         Popup::menu(&r).show(|ui| {
             for (i, name) in names.iter().enumerate() {
-                if ui.selectable_label(i == at, *name).clicked() {
+                // its shape beside it, if it is a wave
+                let r = ui.add(Button::selectable(i == at, *name).min_size(vec2(118.0, 22.0)));
+                _ = names.iter().any(|n| ["sine", "saw"].contains(n)) && picture::wave(ui, Rect::from_center_size(r.rect.right_center() - vec2(18.0, 0.0), vec2(16.0, 9.0)), name, if i == at { LIT } else { DIM });
+                if r.clicked() {
                     new = Some(i as f32);
                 }
             }

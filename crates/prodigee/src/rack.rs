@@ -1,6 +1,7 @@
 //! The rack: knobs on the front, cables on the back. Everything is drawn from
 //! the catalog, so a new module needs nothing here.
 
+use crate::picture;
 use crate::hand::{self, Now};
 use crate::look;
 use crate::room;
@@ -37,6 +38,8 @@ pub enum Action {
     Look(Option<u32>),
     /// Give an equalizer the balance of another module or of a recording.
     Match(String, String),
+    /// Set the end of the chain by listening to the song, for this loudness.
+    Finish(String, f32),
     /// Hear only a part of a module, or all of it with 0.
     Listen(String, usize),
     /// Write in the clips of an instrument what its players do.
@@ -117,6 +120,8 @@ struct Group {
     rect: Rect,
     /// Its knobs go one under the other.
     strip: bool,
+    /// It draws what its knobs do.
+    picture: bool,
     /// All of its knobs are as wide as this.
     even: Option<f32>,
 }
@@ -144,19 +149,22 @@ fn layout(spec: &Spec, page: usize, wide: f32) -> (Vec<Group>, f32) {
     let tall = CELL.y + GROUP_HEAD;
     let mut free: Vec<f32> = Vec::new();
     let mut groups = Vec::new();
+    // some have a picture beside their knobs
+    let drawn = |params: &std::ops::Range<usize>| if picture::of(&spec.params[params.clone()]).is_some() && spec.kind != "filter" { picture::WIDE + 4.0 } else { 0.0 };
     let mut place = |params: std::ops::Range<usize>| {
-        let wide = spec.params[params.clone()].iter().map(cell_wide).sum::<f32>() + 8.0;
+        let picture = drawn(&params) > 0.0;
+        let wide = spec.params[params.clone()].iter().map(cell_wide).sum::<f32>() + 8.0 + drawn(&params);
         let row = free.iter().position(|x| x + wide <= room).unwrap_or_else(|| {
             free.push(0.0);
             free.len() - 1
         });
-        groups.push(Group { params, rect: Rect::from_min_size(pos2(free[row], above + row as f32 * (tall + GAP)), vec2(wide, tall)), strip: false, even: None });
+        groups.push(Group { params, rect: Rect::from_min_size(pos2(free[row], above + row as f32 * (tall + GAP)), vec2(wide, tall)), strip: false, even: None, picture });
         free[row] += wide + GAP;
     };
     for r in ranges.iter().cloned() {
         // one that is longer than a row is cut in two
         let mut from = r.start;
-        let mut wide = 8.0;
+        let mut wide = 8.0 + drawn(&r);
         for i in r.clone() {
             let cell = cell_wide(&spec.params[i]);
             if wide + cell > room {
@@ -167,21 +175,72 @@ fn layout(spec: &Spec, page: usize, wide: f32) -> (Vec<Group>, f32) {
         }
         place(from..r.end);
     }
+    // in as many rows, but without one alone in the last
+    let wides: Vec<f32> = groups.iter().map(|g: &Group| g.rect.width()).collect();
+    if free.len() > 1 && let Some(cuts) = balanced(&wides, free.len(), room) {
+        groups.sort_by_key(|g| g.params.start);
+        let mut n = 0;
+        for (row, end) in cuts.into_iter().enumerate() {
+            free[row] = 0.0;
+            while n < end {
+                let wide = groups[n].rect.width();
+                groups[n].rect = Rect::from_min_size(pos2(free[row], above + row as f32 * (tall + GAP)), vec2(wide, tall));
+                free[row] += wide + GAP;
+                n += 1;
+            }
+        }
+    }
     let rows = free.len() as f32 * (tall + GAP) - GAP;
     // or as the strips of a mixer, if they are not taller
     let wide = room / ranges.len() as f32;
     let most = ranges.iter().map(|r| r.len()).max().unwrap_or(0) as f32 * CELL.y + GROUP_HEAD;
     if ranges.len() >= 6 && wide >= CELL.x && (spec.kind.starts_with("mixer") || most <= rows && spec.params.iter().all(|p| cell_wide(p) <= wide)) {
-        let groups = ranges.into_iter().enumerate().map(|(i, params)| Group { params, rect: Rect::from_min_size(pos2(i as f32 * wide, above), vec2(wide - 4.0, most)), strip: true, even: None });
+        let groups = ranges.into_iter().enumerate().map(|(i, params)| Group { params, rect: Rect::from_min_size(pos2(i as f32 * wide, above), vec2(wide - 4.0, most)), strip: true, even: None, picture: false });
         return (groups.collect(), most + above);
     }
     // each row as wide as the module, or almost
+    let row_of = |g: &Group| ((g.rect.top() - above) / (tall + GAP)).round() as usize;
+    let pictured: Vec<usize> = groups.iter().filter(|g| g.picture).map(row_of).collect();
     for g in &mut groups {
-        let row = ((g.rect.top() - above) / (tall + GAP)).round() as usize;
-        let k = (room / (free[row] - GAP)).clamp(1.0, 1.45);
+        let row = row_of(g);
+        // pictures can take all that is left; knobs that are too far apart are lost
+        let k = (room / (free[row] - GAP)).clamp(1.0, if pictured.contains(&row) { 2.4 } else { 2.0 });
         (g.rect.min.x, g.rect.max.x) = (g.rect.min.x * k, g.rect.max.x * k);
     }
     (groups, above + rows.max(0.0))
+}
+
+/// Where each row ends, in the order that things have, so that all the rows are
+/// as full as they can be; nothing if they do not fit in so many.
+fn balanced(wides: &[f32], rows: usize, room: f32) -> Option<Vec<usize>> {
+    let n = wides.len();
+    // for each number of rows and of things, how much is left and where the last row starts
+    let mut best = vec![vec![(f32::INFINITY, 0usize); n + 1]; rows + 1];
+    best[0][0].0 = 0.0;
+    for row in 1..=rows {
+        for end in 1..=n {
+            let mut long = -GAP;
+            for start in (0..end).rev() {
+                long += wides[start] + GAP;
+                if long > room {
+                    break;
+                }
+                let left = best[row - 1][start].0 + (room - long).powi(2);
+                if left < best[row][end].0 {
+                    best[row][end] = (left, start);
+                }
+            }
+        }
+    }
+    if best[rows][n].0.is_infinite() {
+        return None;
+    }
+    let mut ends = vec![n];
+    for row in (2..=rows).rev() {
+        ends.push(best[row][*ends.last()?].1);
+    }
+    ends.reverse();
+    Some(ends)
 }
 
 /// How many knobs of a plugin are seen at once. They can have thousands.
@@ -200,7 +259,7 @@ fn even(spec: &Spec, page: usize, above: f32, whole: f32) -> (Vec<Group>, f32) {
                 g.params.end = i + 1;
                 g.rect.max.x += wide;
             }
-            None => groups.push(Group { params: i..i + 1, rect: Rect::from_min_size(pos2(column as f32 * wide, above + row as f32 * (tall + GAP)), vec2(wide - 3.0, tall)), strip: false, even: Some(wide) }),
+            None => groups.push(Group { params: i..i + 1, rect: Rect::from_min_size(pos2(column as f32 * wide, above + row as f32 * (tall + GAP)), vec2(wide - 3.0, tall)), strip: false, even: Some(wide), picture: false }),
         }
     }
     // the same for all of its pages
@@ -353,7 +412,7 @@ impl Rack {
         let [r, g, b] = spec.color;
         let own = Color32::from_rgb(r, g, b);
         // quiet, so that the eye goes to what is lit
-        let color = if self.back { Color32::from_rgb(44, 46, 50) } else { look::mix(own, Color32::from_rgb(40, 42, 47), 0.42) };
+        let color = if self.back { Color32::from_rgb(44, 46, 50) } else { look::mix(own, Color32::from_rgb(40, 42, 46), 0.8) };
         let folds = !self.back && !self.equalizers && spec.place != Place::Desk;
         ui.painter().rect_filled(rect, 6.0, Color32::from_rgb(30, 31, 34));
         for x in [rect.left() + EAR / 2.0, rect.right() - EAR / 2.0] {
@@ -365,7 +424,7 @@ impl Rack {
         ui.painter().rect_filled(plate, 4.0, color);
         let (head, face) = plate.split_top_bottom_at_y(plate.top() + HEAD);
         let round = CornerRadius { nw: 4, ne: 4, sw: 0, se: 0 };
-        ui.painter().rect_filled(head, if face.height() < 4.0 { CornerRadius::same(4) } else { round }, shade(color, 0.7));
+        ui.painter().rect_filled(head, if face.height() < 4.0 { CornerRadius::same(4) } else { round }, if self.back { shade(color, 0.7) } else { look::mix(own, Color32::from_rgb(26, 27, 31), 0.5) });
         ui.painter().rect_filled(Rect::from_min_size(head.min, vec2(4.0, plate.height())), CornerRadius { nw: 4, sw: 4, ne: 0, se: 0 }, look::mix(own, Color32::WHITE, 0.2));
         if chosen {
             ui.painter().rect_stroke(rect, 6.0, Stroke::new(1.5, LIT.gamma_multiply(0.8)), StrokeKind::Outside);
@@ -483,7 +542,10 @@ impl Rack {
         if above > 0.0 {
             // alone, it takes all that there is
             let area = if screen::whole(spec) { face } else { face.with_max_y(face.top() + above - GAP) };
-            screen::show(ui, area, module, project, takes, controller, actions);
+            // while the view changes there can be no room for it
+            if area.height() > (above - GAP) * 0.6 {
+                screen::show(ui, area, module, project, takes, controller, actions);
+            }
         }
         let (groups, _) = layout(spec, screen::page(ui, &module.id), face.width() + 2.0 * EAR + 2.0 * GAP);
         for group in groups {
@@ -496,7 +558,14 @@ impl Rack {
                 ui.painter().with_clip_rect(rect).text(rect.left_top() + vec2(5.0, 2.0), Align2::LEFT_TOP, params[0].group.to_uppercase(), FontId::proportional(9.0), DIM);
             }
             let mut x = rect.left() + 4.0;
-            let k = (rect.width() - 8.0) / params.iter().map(cell_wide).sum::<f32>();
+            let cells = params.iter().map(cell_wide).sum::<f32>();
+            let mut k = (rect.width() - 8.0) / cells;
+            if group.picture && let Some(picture) = picture::of(params) {
+                k = ((rect.width() - 12.0 - picture::WIDE) / cells).clamp(0.9, 1.15);
+                let area = Rect::from_min_max(pos2(x + 1.0, rect.top() + GROUP_HEAD), pos2(rect.right() - 8.0 - cells * k, rect.bottom() - 6.0));
+                picture::show(ui, area, module, params, picture, Now::new(project, controller), actions);
+                x = area.right() + 4.0;
+            }
             for (i, p) in params.iter().enumerate() {
                 let top = rect.top() + GROUP_HEAD;
                 let cell = if let Some(wide) = group.even {
@@ -784,5 +853,25 @@ fn hang(ui: &Ui, a: Pos2, b: Pos2, color: Color32) {
     curve(vec2(0.0, -0.8), Stroke::new(2.5, color));
     for p in [a, b] {
         ui.painter().circle(p, 6.0, shade(color, 0.8), Stroke::new(1.0, Color32::BLACK));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_group_is_left_alone() {
+        assert_eq!(balanced(&[200.0; 6], 2, 1000.0), Some(vec![3, 6]));
+        assert_eq!(balanced(&[600.0, 600.0, 600.0], 2, 1000.0), None);
+        for spec in prodigee_core::catalog::CATALOG {
+            for wide in [860.0, 1100.0, 1200.0] {
+                let (groups, tall) = layout(spec, 0, wide);
+                for (i, g) in groups.iter().enumerate() {
+                    assert!(g.rect.left() >= -0.1 && g.rect.right() <= wide - 2.0 * EAR - 2.0 * GAP + 0.5 && g.rect.bottom() <= tall + 0.5, "{} {i}: {:?}", spec.kind, g.rect);
+                    assert!(groups[..i].iter().all(|o| !o.rect.shrink(0.5).intersects(g.rect.shrink(0.5))), "{} {i} is over another", spec.kind);
+                }
+            }
+        }
     }
 }

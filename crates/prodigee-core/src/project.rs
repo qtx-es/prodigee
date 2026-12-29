@@ -674,6 +674,14 @@ impl Default for Project {
 }
 
 impl Project {
+    /// A new song: the desk already has its bus compressor at work, softly.
+    pub fn fresh() -> Self {
+        let mut project = Project::default();
+        let ops = serde_json::json!([{"op": "set", "id": OUT, "params": {"comp_on": "on", "comp_threshold": -14, "comp_ratio": "2:1", "comp_attack": "10 ms", "comp_release": "auto", "comp_cut": 90}}]);
+        project.apply(&serde_json::from_value::<Vec<crate::ops::Op>>(ops).expect("well written")).expect("the desk has it");
+        project
+    }
+
     pub fn module(&self, id: &str) -> Option<&Module> {
         self.modules.iter().find(|m| m.id == id)
     }

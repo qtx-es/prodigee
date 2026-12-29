@@ -284,6 +284,10 @@ async fn do_tool(name: &str, call: Given<'_>, out: &Out) -> Result<String, Strin
             Ok(input) => match_tone(input, out).await,
             Err(e) => Err(e.to_string()),
         },
+        "finish_mix" => match call.parse_input::<tools::FinishInput>() {
+            Ok(input) => finish_mix(input, out).await,
+            Err(e) => Err(e.to_string()),
+        },
         "tune_audio" => match call.parse_input::<tools::TuneInput>() {
             Ok(input) => tune_audio(input, out).await,
             Err(e) => Err(e.to_string()),
@@ -322,6 +326,17 @@ async fn match_tone(input: tools::MatchInput, out: &Out) -> Result<String, Strin
     let (project, takes) = out.snapshot().await?;
     let summary = format!("Give {} the balance of {}", input.id, input.reference);
     let ops = tokio::task::spawn_blocking(move || prodigee_core::tone::ops_to_match(&project, &takes, &input.id, &input.reference, input.bands.clamp(1, 16))).await.map_err(|e| e.to_string())??;
+    let (reply, answer) = oneshot::channel();
+    out.send(Event::Edit { summary, ops, reply });
+    answer.await.map_err(|_| "the panel is closed".to_string())??;
+    out.snapshot().await.map(|(p, _)| rack(&p))
+}
+
+async fn finish_mix(input: tools::FinishInput, out: &Out) -> Result<String, String> {
+    out.send(Event::Working("Listening"));
+    let (project, takes) = out.snapshot().await?;
+    let summary = format!("Finish the song at {} LUFS", input.lufs);
+    let ops = tokio::task::spawn_blocking(move || prodigee_core::modules::finisher::ops_to_finish(&project, &takes, &input.id, input.lufs)).await.map_err(|e| e.to_string())??;
     let (reply, answer) = oneshot::channel();
     out.send(Event::Edit { summary, ops, reply });
     answer.await.map_err(|_| "the panel is closed".to_string())??;

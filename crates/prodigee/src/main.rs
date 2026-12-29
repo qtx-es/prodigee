@@ -79,7 +79,7 @@ fn main() -> Result<(), String> {
                 (known, Some(PathBuf::from(song)))
             } else {
                 bring = list.iter().map(PathBuf::from).collect();
-                ((Project::default(), Takes::new()), None)
+                ((Project::fresh(), Takes::new()), None)
             }
         }
         _ => return Err(format!("I do not understand that.\n{HELP}")),

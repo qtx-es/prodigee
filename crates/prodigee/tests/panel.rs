@@ -639,7 +639,7 @@ fn the_effects_show_what_they_do() {
         p.apply(&[prodigee_core::ops::Op::Move { id, index: i }]).unwrap();
     }
     assert_eq!(p.modules.len(), first + kinds.len());
-    let mut h = sized(p, MockHttpClient::new(), 2524.0);
+    let mut h = sized(p, MockHttpClient::new(), 2724.0);
     let get = |h: &Harness<App>, id: &str, key: &str| {
         let project = h.state().project();
         let m = project.module(id).unwrap();
@@ -786,6 +786,30 @@ fn an_equalizer_is_compared_and_matched() {
         h.step();
     }
     assert_eq!(value(&h, "b1_on"), 0.0);
+}
+
+/// The end of the chain of the master listens to the song and sets itself.
+#[test]
+fn the_song_is_finished_from_its_screen() {
+    let mut p = demo::project();
+    p.apply(&serde_json::from_value::<Vec<_>>(json!([
+        {"op": "add", "kind": "finisher", "id": "end"}, {"op": "move", "id": "end", "index": 0},
+        {"op": "connect", "from": "out.insert_send", "to": "end.in"}, {"op": "connect", "from": "end.out", "to": "out.insert_return"}])).unwrap()).unwrap();
+    let mut h = open(p, MockHttpClient::new());
+    h.key_press(Key::Space);
+    h.run_steps(20);
+    let of = |h: &Harness<App>, key: &str| { let m = h.state().project().module("end").unwrap(); m.get(m.spec().param(key).unwrap()) };
+    assert_eq!(of(&h, "cut"), 22.0);
+    let at = rect(&h, "end finish Loud").center();
+    click(&mut h, at);
+    let begin = Instant::now();
+    while of(&h, "cut") == 22.0 && begin.elapsed() < Duration::from_secs(40) {
+        std::thread::sleep(Duration::from_millis(20));
+        h.step();
+    }
+    assert_eq!(of(&h, "cut"), 24.0);
+    h.run_steps(20);
+    shot(&mut h, "finisher");
 }
 
 #[test]
@@ -2389,6 +2413,7 @@ fn a_voice_is_made_in_its_window() {
     let mut h = open(Project::default(), MockHttpClient::new());
     h.get_by_label("Audio").click();
     h.run_steps(3);
+    shot(&mut h, "audiomenu");
     h.get_by_label("Your own voice…").click();
     h.run_steps(3);
     shot(&mut h, "studio");

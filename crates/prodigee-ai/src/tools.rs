@@ -34,6 +34,12 @@ pub struct MatchInput {
 }
 
 #[derive(Deserialize)]
+pub struct FinishInput {
+    pub id: String,
+    pub lufs: f64,
+}
+
+#[derive(Deserialize)]
 pub struct TuneInput {
     pub id: String,
     pub clip: u32,
@@ -202,6 +208,14 @@ pub fn listed() -> Vec<Tool> {
                 "reference": {"type": "string", "description": "What to sound like: the id of a module, or the name of a recorded sound"},
                 "bands": {"type": "integer", "description": "How many at most, 1 to 16; 6 if missing"}
             }, "required": ["id", "reference"]}),
+        ),
+        tool(
+            "finish_mix",
+            "Listens to the whole song and sets all the knobs of a `finisher` for a loudness: balance, compression, width and limiter. The finisher has to be connected already, in the insert of the master. Afterwards `listen` and correct what does not suit the song.",
+            json!({"type": "object", "properties": {
+                "id": {"type": "string", "description": "The finisher"},
+                "lufs": {"type": "number", "description": "How loud: -14 quiet, -10 a song, -8 loud"}
+            }, "required": ["id", "lufs"]}),
         ),
         tool(
             "tune_audio",

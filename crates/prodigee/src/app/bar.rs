@@ -10,7 +10,7 @@ const SHELVES: [&[(&str, &[&str])]; 5] = [
     &[("Synthesizers", &["synth", "twin", "modular", "graintable", "prism", "bassline", "layers", "operators", "object"]), ("Samplers", &["sampler", "elastic", "slicer"])],
     &[("Keyboards and strings", &["piano", "electric", "organ", "real_guitar", "guitar", "mallets", "world"]), ("Voice", &["singer", "choir", "tuner"]), ("Drums", &["beat_drum", "drums_808", "drums", "pads"]), ("Sound and MIDI", &["audio", "midi_out"])],
     &[(BEFORE, &["arp", "chords", "note_echo", "note_tool", "chance", "drummer", "lanes", "beat", "steps"]), ("Control", &["lfo", "twolfo", "curve", "blend", "knobs"]), (OTHERS, &["channel", "mixer", "mixer14"])],
-    &[("Tone", &["equalizer", "eq", "filter", "stereo"]), ("Dynamics", &["comp", "multiband", "limiter", "gate", "deesser", "transient", "pump", "gain"]), ("Dirt", &["amp", "saturator", "tape", "drive", "heat"])],
+    &[("Tone", &["equalizer", "eq", "filter", "stereo"]), ("Dynamics", &["finisher", "comp", "multiband", "limiter", "gate", "deesser", "transient", "drum_bus", "density", "pump", "gain"]), ("Dirt", &["amp", "preamp", "heater", "exciter", "saturator", "tape", "drive", "heat"])],
     &[("Space and time", &["reverb", "space", "delay", "echo"]), ("Movement", &["modulation", "sweeper", "quartet", "unison"]), ("Strange", &["vocoder", "trigate", "grinder", "curves", "retro"])],
 ];
 const BEFORE: &str = "Before an instrument";
@@ -150,8 +150,9 @@ impl App {
             ui.spacing_mut().button_padding = vec2(9.0, 6.0);
             ui.menu_button("File", |ui| self.file_menu(ui));
             self.adder(ui, &say);
-            let menu = ui.menu_button("Audio", |ui| self.audio_menu(ui));
-            if menu.response.clicked() {
+            let config = containers::menu::MenuConfig::new().close_behavior(PopupCloseBehavior::CloseOnClickOutside);
+            let (menu, _) = containers::menu::MenuButton::new("Audio").config(config).ui(ui, |ui| self.audio_menu(ui));
+            if menu.clicked() {
                 self.devices = audio::devices();
                 self.outputs = self.midi.outputs();
             }

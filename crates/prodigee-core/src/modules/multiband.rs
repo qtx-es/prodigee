@@ -8,6 +8,9 @@ crate::params! {
     attack: log("Attack", "Bands", 0.0005, 0.2, 0.012, "s"),
     release: log("Release", "Bands", 0.02, 1.5, 0.14, "s"),
     depth: lin("Depth", "Bands", 0.0, 1.0, 1.0, ""),
+    up: lin("Up", "Bands", 0.0, 2.0, 1.0, ""),
+    down: lin("Down", "Bands", 0.0, 2.0, 1.0, ""),
+    time: log("Time", "Bands", 0.1, 10.0, 1.0, "x"),
     level: lin("Level", "Bands", -24.0, 12.0, 0.0, "dB"),
     low_threshold: lin("Thresh", "Low", -50.0, 0.0, -20.0, "dB"),
     low_ratio: log("Ratio", "Low", 1.0, 20.0, 2.5, ":1"),
@@ -26,7 +29,7 @@ crate::params! {
 pub static SPEC: Spec = Spec {
     kind: "multiband",
     title: "Multiband",
-    about: "Three compressors, for the lows, the mids and the highs, whose bands add up again without coloring. Over its threshold each one turns down; `lift` raises what is more than 12 dB below it, which brings out details and tails (with everything high, the crushed sound of electronic music). `depth` is how much of all that is done. For a mix, ratios under 2 and 1 to 3 dB.",
+    about: "Three compressors, for the lows, the mids and the highs, whose bands add up again without coloring. Over its threshold each one turns down; `lift` raises what is more than 12 dB below it, which brings out details and tails (with everything high, the crushed sound of electronic music). `up` and `down` are how much of each of the two is done in all the bands, `time` makes all slower or faster, and `depth` is how much of everything. For a mix, ratios under 2 and 1 to 3 dB.",
     color: [70, 100, 84],
     params: PARAMS,
     inputs: &[audio("in")],
@@ -46,6 +49,8 @@ const PRESETS: &[Preset] = &[
     Preset { name: "Master, even", group: "Mix", params: "low_freq=140 high_freq=3500 attack=0.03 release=0.25 low_threshold=-16 low_ratio=1.8 mid_threshold=-18 mid_ratio=1.5 high_threshold=-24 high_ratio=1.6" },
     Preset { name: "Tight lows", group: "Mix", params: "low_freq=130 attack=0.015 release=0.12 low_threshold=-22 low_ratio=4 low_gain=2 mid_ratio=1 high_ratio=1" },
     Preset { name: "Over the top", group: "Sound", params: "low_freq=120 high_freq=2500 attack=0.012 release=0.12 depth=0.6 low_threshold=-24 low_ratio=8 low_lift=0.7 low_gain=4 mid_threshold=-26 mid_ratio=8 mid_lift=0.7 mid_gain=3 high_threshold=-30 high_ratio=10 high_lift=0.7 high_gain=5" },
+    Preset { name: "Way over", group: "Sound", params: "low_freq=100 high_freq=2600 attack=0.02 release=0.16 depth=0.8 up=1.2 low_threshold=-30 low_ratio=12 low_lift=0.8 low_gain=4 mid_threshold=-28 mid_ratio=12 mid_lift=0.8 mid_gain=2 high_threshold=-32 high_ratio=16 high_lift=0.8 high_gain=4 level=2" },
+    Preset { name: "Way over, a little", group: "Sound", params: "low_freq=100 high_freq=2600 attack=0.02 release=0.16 depth=0.3 low_threshold=-30 low_ratio=12 low_lift=0.8 low_gain=4 mid_threshold=-28 mid_ratio=12 mid_lift=0.8 mid_gain=2 high_threshold=-32 high_ratio=16 high_lift=0.8 high_gain=4 level=-1" },
     Preset { name: "Bring out details", group: "Sound", params: "attack=0.02 release=0.2 low_ratio=1 mid_ratio=1.3 mid_lift=0.35 high_ratio=1.5 high_lift=0.45" },
 ];
 
@@ -69,9 +74,9 @@ impl Processor for Multi {
             let at = first as usize;
             (p[at], 1.0 - 1.0 / p[at + 1], p[at + 2], p[at + 3])
         });
-        let (attack, release) = (pole(g(P::attack), cx.sr), pole(g(P::release), cx.sr));
+        let (attack, release) = (pole(g(P::attack) * g(P::time), cx.sr), pole(g(P::release) * g(P::time), cx.sr));
         let hold = pole(0.03, cx.sr);
-        let depth = g(P::depth);
+        let (depth, up, down) = (g(P::depth), g(P::up), g(P::down));
         let level = db(g(P::level));
         let (l, r) = inputs.audio(0);
         let out = &mut out[0];
@@ -85,10 +90,10 @@ impl Processor for Multi {
                 let level = to_db(self.level[k]);
                 let under = threshold - 12.0 - level;
                 let want = if level > threshold {
-                    -(level - threshold) * slope
+                    -(level - threshold) * slope * down
                 } else if under > 0.0 && level > -70.0 {
                     // what is almost silence is left alone
-                    (under * lift * 0.6).min(18.0) * ((level + 70.0) / 15.0).min(1.0)
+                    (under * lift * 0.6 * up).min(24.0) * ((level + 70.0) / 15.0).min(1.0)
                 } else {
                     0.0
                 };

@@ -1,20 +1,23 @@
-use crate::catalog::{Place, Spec, Track, audio, choice, lin};
-use crate::dsp::{Biquad, BiquadState, Delay, Dry, Hold, Limiter, Ramp, Squash, TruePeak, db, pole};
+use crate::catalog::{Place, Spec, Track, audio, choice, lin, log};
+use crate::dsp::{Biquad, BiquadState, Delay, Dry, Hold, Limiter, Ramp, Squash, TruePeak, db, pole, to_db};
 use crate::engine::{BLOCK, Context, Frame, Inputs, Processor, SAID, Signal};
 use crate::modules::channel::{SENDS, SOURCE, Spot};
 use crate::surround::{self, Binaural, FEEDS, FORMATS, LFE, PAIRS};
 
 const ATTACKS: [f64; 6] = [0.0001, 0.0003, 0.001, 0.003, 0.01, 0.03];
-const RELEASES: [f64; 4] = [0.1, 0.3, 0.6, 1.2];
-const RATIOS: [f64; 3] = [2.0, 4.0, 10.0];
+/// The last one is by itself: quick after a peak, slow after a long part.
+const RELEASES: [f64; 5] = [0.1, 0.3, 0.6, 1.2, 0.09];
+const RATIOS: [f64; 5] = [2.0, 4.0, 10.0, 1.5, 3.0];
 
 crate::params! {
     comp_on: choice("On", "Bus compressor", &["off", "on"], 0),
-    comp_ratio: choice("Ratio", "Bus compressor", &["2:1", "4:1", "10:1"], 0),
+    comp_ratio: choice("Ratio", "Bus compressor", &["2:1", "4:1", "10:1", "1.5:1", "3:1"], 0),
     comp_attack: choice("Attack", "Bus compressor", &["0.1 ms", "0.3 ms", "1 ms", "3 ms", "10 ms", "30 ms"], 4),
-    comp_release: choice("Release", "Bus compressor", &["0.1 s", "0.3 s", "0.6 s", "1.2 s"], 0),
+    comp_release: choice("Release", "Bus compressor", &["0.1 s", "0.3 s", "0.6 s", "1.2 s", "auto"], 0),
     comp_threshold: lin("Thresh", "Bus compressor", -40.0, 0.0, -12.0, "dB"),
     comp_makeup: lin("Makeup", "Bus compressor", 0.0, 15.0, 0.0, "dB"),
+    comp_cut: log("Low cut", "Bus compressor", 20.0, 300.0, 20.0, "Hz"),
+    comp_mix: lin("Mix", "Bus compressor", 0.0, 1.0, 1.0, ""),
     return1: lin("1", "Returns", -60.0, 6.0, 0.0, "dB"),
     return2: lin("2", "Returns", -60.0, 6.0, 0.0, "dB"),
     return3: lin("3", "Returns", -60.0, 6.0, 0.0, "dB"),
@@ -32,7 +35,7 @@ crate::params! {
 pub static SPEC: Spec = Spec {
     kind: "output",
     title: "Master Section",
-    about: "The master of the desk, always there with the id `out`. It adds all the channels by itself, plus the returns of the effects, and passes them through the bus compressor, which glues the mix, the master fader and a safety limiter at -0.3 dB of true peak. A shared effect: out.send1 -> effect.in, effect.out -> out.return1, with the effect at mix 1, and then `send1` of each channel. Effects for the whole mix go after the bus compressor: out.insert_send -> effect.in, effect.out -> out.insert_return. `format` gives the desk loudspeakers around the listener, up to 7.1.4: then each channel is placed with its knobs of Space, `around` says how much of the returns goes to the sides, the back and the ceiling, and `monitor` chooses if without so many loudspeakers it is heard in two or, with headphones, around the head. With a wide format, the effects for the whole mix only take the version for two.",
+    about: "The master of the desk, always there with the id `out`. It adds all the channels by itself, plus the returns of the effects, and passes them through the bus compressor, which glues the mix (on in a new song: 1 to 4 dB are enough; `comp_cut` keeps the kick from moving it, `comp_mix` leaves some of the sound as it was), the master fader and a safety limiter at -0.3 dB of true peak. A shared effect: out.send1 -> effect.in, effect.out -> out.return1, with the effect at mix 1, and then `send1` of each channel. Effects for the whole mix go after the bus compressor: out.insert_send -> effect.in, effect.out -> out.insert_return. `format` gives the desk loudspeakers around the listener, up to 7.1.4: then each channel is placed with its knobs of Space, `around` says how much of the returns goes to the sides, the back and the ceiling, and `monitor` chooses if without so many loudspeakers it is heard in two or, with headphones, around the head. With a wide format, the effects for the whole mix only take the version for two.",
     color: [58, 60, 66],
     params: PARAMS,
     inputs: &[
@@ -66,7 +69,7 @@ pub static SPEC: Spec = Spec {
     zones: 0,
     latency: |_| Limiter::LATE,
     plugin: None,
-    build: |sr| Box::new(Output { returns: Default::default(), comp: Squash::default(), gain: Ramp::default(), limiter: Limiter::default(), lowest: 1.0, release: [pole(0.06, sr), pole(0.6, sr)], wide: Wide::new(sr), alone: false }),
+    build: |sr| Box::new(Output { returns: Default::default(), comp: Squash::default(), lately: 0.0, hears: Default::default(), gain: Ramp::default(), limiter: Limiter::default(), lowest: 1.0, release: [pole(0.06, sr), pole(0.6, sr)], wide: Wide::new(sr), alone: false }),
 };
 
 pub const FORMAT: usize = P::format as usize;
@@ -79,6 +82,9 @@ const PLACED: usize = 256;
 struct Output {
     returns: [Ramp; SENDS],
     comp: Squash,
+    /// How much it has been taking away lately, and the filter of what it hears.
+    lately: f64,
+    hears: [BiquadState; 2],
     gain: Ramp,
     limiter: Limiter,
     /// Its gain in the last block.
@@ -218,19 +224,29 @@ impl Processor for Output {
         let (attack, release) = (pole(ATTACKS[choice(P::comp_attack)], cx.sr), pole(RELEASES[choice(P::comp_release)], cx.sr));
         let (threshold, ratio, makeup) = (p[P::comp_threshold as usize], RATIOS[choice(P::comp_ratio)], db(p[P::comp_makeup as usize]));
         if !on {
-            self.comp.down = 0.0;
+            (self.comp.down, self.lately) = (0.0, 0.0);
         }
         self.lowest = 1.0;
         let mut glue = [1.0; BLOCK];
+        let (cut, cutting, mix) = (Biquad::highpass(p[P::comp_cut as usize], 0.707, cx.sr), p[P::comp_cut as usize] > 20.5, p[P::comp_mix as usize]);
+        let (auto, long) = (choice(P::comp_release) == 4, pole(1.5, cx.sr));
         if on {
             for (i, glue) in glue.iter_mut().enumerate() {
-                let level = if wide {
+                let level = if cutting {
+                    let sum = if wide { feeds.iter().enumerate().filter(|(n, _)| *n != LFE / 2).fold([0.0; 2], |s, (_, x)| [s[0] + x.l[i] * 0.7, s[1] + x.r[i] * 0.7]) } else { [main.l[i], main.r[i]] };
+                    cut.tick(&mut self.hears[0], sum[0]).abs().max(cut.tick(&mut self.hears[1], sum[1]).abs())
+                } else if wide {
                     // the subwoofer does not move the rest
                     feeds.iter().enumerate().fold(0f64, |m, (n, x)| m.max(x.l[i].abs()).max(if n == LFE / 2 { 0.0 } else { x.r[i].abs() }))
                 } else {
                     main.l[i].abs().max(main.r[i].abs())
                 };
-                *glue = self.comp.tick(level, threshold, ratio, attack, release) * makeup;
+                let mut want = (to_db(level) - threshold).max(0.0) * (1.0 - 1.0 / ratio);
+                if auto {
+                    self.lately += (self.comp.down - self.lately) * long;
+                    want = want.max(self.lately.min(self.comp.down) * 0.9);
+                }
+                *glue = 1.0 + (self.comp.go(want, attack, release) * makeup - 1.0) * mix;
             }
             for x in feeds.iter_mut().filter(|_| wide).chain([&mut *main]) {
                 for i in 0..BLOCK {

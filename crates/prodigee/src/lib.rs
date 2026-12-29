@@ -10,6 +10,7 @@ mod look;
 pub mod mcp;
 mod midi;
 mod outside;
+mod picture;
 mod piano;
 mod rack;
 mod room;

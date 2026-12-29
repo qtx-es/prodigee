@@ -549,7 +549,7 @@ impl App {
             }
             What::Open(_) if self.document.dirty => Err("the song that is open has changes that are not saved: save it first, or ask the person".into()),
             What::Open(None) => {
-                self.replace(Project::default(), Takes::new(), None);
+                self.replace(Project::fresh(), Takes::new(), None);
                 Ok("A new song, without a file yet.".into())
             }
             What::Open(Some(path)) => {
@@ -951,6 +951,19 @@ impl App {
         std::thread::spawn(move || {
             let ops = ops_to_match(&project, &takes, &id, &reference, 8);
             let _ = sender.send((format!("Give {id} the balance of {reference}"), ops));
+            ctx.request_repaint();
+        });
+        self.matching = Some(receiver);
+    }
+
+    /// Listens to the song in another thread to set the end of its chain.
+    fn finish(&mut self, ctx: &Context, id: String, lufs: f32) {
+        let (sender, receiver) = channel();
+        let (project, takes, ctx) = (self.project().clone(), self.document.takes().clone(), ctx.clone());
+        self.notice = Some("Listening to the song…".into());
+        std::thread::spawn(move || {
+            let ops = prodigee_core::modules::finisher::ops_to_finish(&project, &takes, &id, lufs as f64);
+            let _ = sender.send((format!("Finish the song at {lufs} LUFS"), ops));
             ctx.request_repaint();
         });
         self.matching = Some(receiver);
@@ -1407,76 +1420,121 @@ impl App {
     }
 
     fn audio_menu(&mut self, ui: &mut Ui) {
+        const WIDE: f32 = 372.0;
+        ui.set_width(WIDE);
+        ui.spacing_mut().item_spacing.y = 3.0;
         let mut choice = self.audio.choice.clone();
-        for (title, names, chosen) in [("Output", &self.devices[0], &mut choice.output), ("Input", &self.devices[1], &mut choice.input)] {
-            ui.label(RichText::new(title).color(DIM).size(11.0));
-            if ui.selectable_label(chosen.is_none(), "The one of the system").clicked() {
-                *chosen = None;
-            }
-            for name in names {
-                if ui.selectable_label(chosen.as_ref() == Some(name), name).clicked() {
-                    *chosen = Some(name.clone());
-                }
-            }
-            ui.separator();
+        // first, if it works
+        let problem = self.audio.problem.clone();
+        let (rect, _) = ui.allocate_exact_size(vec2(WIDE, 48.0), Sense::hover());
+        look::well(ui, rect);
+        ui.painter().circle_filled(rect.left_center() + vec2(16.0, 0.0), 4.5, if problem.is_some() { look::RED } else { look::GREEN });
+        let late = f32::from_bits(self.audio.controller.shared.output_delay.load(Relaxed)) * 1000.0;
+        let (title, about) = match &problem {
+            Some(why) => ("There is no sound".to_string(), why.trim_start_matches("No sound: ").to_string()),
+            None => ("The sound is on".to_string(), format!("{:.1} kHz{}", self.audio.controller.sr / 1000.0, if late > 0.0 { format!("   ·   {late:.0} ms until it is heard") } else { String::new() })),
+        };
+        let words = ui.painter().with_clip_rect(rect.with_max_x(rect.right() - 92.0));
+        words.text(rect.left_top() + vec2(32.0, 9.0), Align2::LEFT_TOP, title, look::strong(12.5), INK);
+        let line = ui.painter().layout_no_wrap(about.clone(), FontId::proportional(10.5), DIM);
+        let cut = line.size().x > rect.width() - 130.0;
+        words.galley(rect.left_top() + vec2(32.0, 26.0), line, DIM);
+        if cut {
+            ui.interact(rect.with_max_x(rect.right() - 92.0), Id::unique("why no sound"), Sense::hover()).on_hover_text(about);
         }
-        ui.menu_button(format!("Channels {} and {} of the input", choice.first + 1, choice.first + 2), |ui| {
+        let spot = Rect::from_min_size(rect.right_top() + vec2(-90.0, 11.0), vec2(80.0, 26.0));
+        if ui.new_child(UiBuilder::new().max_rect(spot)).add_sized(spot.size(), Button::new("Start again")).on_hover_text("Stops the sound engine and starts it again, with its card. The song does not change").clicked() {
+            self.reset();
+        }
+
+        ui.add_space(8.0);
+        look::caption(ui, "Sound card");
+        let system = "The one of the system";
+        for (title, about, names, chosen) in [
+            ("Output", "Where the song is heard", &self.devices[0], &mut choice.output),
+            ("Input", "Where the audio tracks record from", &self.devices[1], &mut choice.input),
+        ] {
+            field(ui, title, about, &chosen.clone().unwrap_or(system.into()), |ui| {
+                if option(ui, chosen.is_none(), system) {
+                    *chosen = None;
+                }
+                for name in names {
+                    if option(ui, chosen.as_ref() == Some(name), name) {
+                        *chosen = Some(name.clone());
+                    }
+                }
+            });
+        }
+        field(ui, "Input channels", "The two of the card that are heard", &format!("{} and {}", choice.first + 1, choice.first + 2), |ui| {
             for first in (0..16).step_by(2) {
-                if ui.selectable_label(choice.first == first, format!("{} and {}", first + 1, first + 2)).clicked() {
+                if option(ui, choice.first == first, &format!("{} and {}", first + 1, first + 2)) {
                     choice.first = first;
                 }
             }
         });
-        if ui.button("Your own voice…").on_hover_text("Read some sentences and the Singer sings with your voice").clicked() {
-            self.studio.open();
-            ui.close();
-        }
-        ui.horizontal(|ui| {
-            ui.label("Click");
+        beside(ui, "Click", "How loud the metronome is", |ui| {
             let mut level = 20.0 * self.audio.controller.click_level.max(1e-3).log10();
-            if called(ui.add(DragValue::new(&mut level).range(-40.0..=12.0).speed(0.2).fixed_decimals(1).suffix(" dB")), "Level of the click").changed() {
+            ui.spacing_mut().slider_width = 168.0;
+            if called(ui.add(Slider::new(&mut level, -40.0..=12.0).fixed_decimals(1).suffix(" dB")), "Level of the click").changed() {
                 self.audio.controller.set_click_level(10f32.powf(level / 20.0));
             }
         });
-        ui.separator();
-        ui.label(RichText::new("MIDI keyboards").color(DIM).size(11.0));
-        if self.midi.names.is_empty() {
-            ui.label("none is plugged in");
-        }
-        for name in &self.midi.names {
-            ui.label(name);
-        }
-        ui.separator();
-        let mut follows = self.midi.follows.clone();
-        ui.label(RichText::new("The song follows the MIDI clock of").color(DIM).size(11.0));
-        if ui.selectable_label(follows.is_none(), "Nobody: it has its own tempo").clicked() {
-            follows = None;
-        }
-        // one that was unplugged can come back
-        let gone = self.midi.follows.iter().filter(|n| !self.midi.names.contains(n));
-        for name in self.midi.names.iter().chain(gone) {
-            if ui.selectable_label(follows.as_ref() == Some(name), name).on_hover_text("It starts, stops and goes where that machine says, with its tempo").clicked() {
-                follows = Some(name.clone());
+
+        ui.add_space(8.0);
+        look::caption(ui, "MIDI");
+        beside(ui, "Keyboards", "All those that are plugged in play in the chosen track", |ui| {
+            if self.midi.names.is_empty() {
+                ui.label(RichText::new("None is plugged in").color(look::FAINT));
+                return;
             }
-        }
+            ui.vertical(|ui| {
+                for name in &self.midi.names {
+                    ui.horizontal(|ui| {
+                        let (dot, _) = ui.allocate_exact_size(vec2(8.0, 18.0), Sense::hover());
+                        ui.painter().circle_filled(dot.center(), 3.0, look::GREEN);
+                        ui.add(Label::new(name).truncate());
+                    });
+                }
+            });
+        });
+        let mut follows = self.midi.follows.clone();
+        let own = "Its own";
+        field(ui, "Tempo", "The song can start, stop and go where the clock of another machine says", &follows.clone().unwrap_or(own.into()), |ui| {
+            if option(ui, follows.is_none(), own) {
+                follows = None;
+            }
+            // one that was unplugged can come back
+            let gone = self.midi.follows.iter().filter(|n| !self.midi.names.contains(n));
+            for name in self.midi.names.iter().chain(gone) {
+                if option(ui, follows.as_ref() == Some(name), &format!("The clock of {name}")) {
+                    follows = Some(name.clone());
+                }
+            }
+        });
         if follows != self.midi.follows && !self.audio.controller.recording() {
             self.midi.follow(follows, &mut self.audio.controller);
         }
-        ui.separator();
-        ui.label(RichText::new("MIDI output, for the modules MIDI Out").color(DIM).size(11.0));
-        let outputs = &self.outputs;
         let mut out = self.midi.out.clone();
-        if ui.selectable_label(out.is_none(), "None").clicked() {
-            out = None;
-        }
-        for name in outputs {
-            if ui.selectable_label(out.as_ref() == Some(name), name).clicked() {
-                out = Some(name.clone());
+        field(ui, "Output", "Where the modules MIDI Out play", &out.clone().unwrap_or("None".into()), |ui| {
+            if option(ui, out.is_none(), "None") {
+                out = None;
             }
-        }
+            for name in &self.outputs {
+                if option(ui, out.as_ref() == Some(name), name) {
+                    out = Some(name.clone());
+                }
+            }
+        });
         if out != self.midi.out {
             self.midi.out = out;
             self.midi.attach(&mut self.audio.controller);
+        }
+
+        ui.add_space(6.0);
+        ui.separator();
+        if ui.add(Button::new(("Your own voice…", Atom::grow())).min_size(vec2(WIDE, 26.0))).on_hover_text("Read some sentences and the Singer sings with your voice").clicked() {
+            self.studio.open();
+            ui.close();
         }
         if choice != self.audio.choice && !self.audio.controller.recording() {
             let output = choice.output != self.audio.choice.output;
@@ -1498,7 +1556,7 @@ impl App {
     fn file_menu(&mut self, ui: &mut Ui) {
         ui.set_min_width(210.0);
         if ui.button("New").clicked() && self.can_leave() {
-            self.replace(Project::default(), Takes::new(), None);
+            self.replace(Project::fresh(), Takes::new(), None);
         }
         ui.menu_button("New from", |ui| {
             let all = templates();
@@ -1772,6 +1830,7 @@ impl eframe::App for App {
                 Action::Import(paths, track, step) => self.bring_in(paths, track.as_deref(), Some(step)),
                 Action::Listen(id, part) => self.audio.controller.listen(&id, part),
                 Action::Match(id, reference) => self.match_tone(ui.ctx(), id, reference),
+                Action::Finish(id, lufs) => self.finish(ui.ctx(), id, lufs),
                 Action::Keep(id) => self.keep_patch(&id),
                 Action::Equalizer(channel) => {
                     if self.project().equalizer_of(&channel).is_none() {
@@ -1824,4 +1883,33 @@ impl eframe::App for App {
         let pace = if self.audio.controller.playing() { 16 } else { 100 };
         ui.ctx().request_repaint_after(Duration::from_millis(pace));
     }
+}
+
+/// A line of a panel: what it is at the left, and what it has at the right.
+fn beside<R>(ui: &mut Ui, title: &str, about: &str, value: impl FnOnce(&mut Ui) -> R) -> R {
+    ui.horizontal(|ui| {
+        ui.set_min_height(26.0);
+        let (rect, r) = ui.allocate_exact_size(vec2(104.0, 26.0), Sense::hover());
+        text(ui, rect.left_center(), Align2::LEFT_CENTER, title, 12.0, DIM);
+        r.on_hover_text(about);
+        value(ui)
+    }).inner
+}
+
+/// The same, with a list to choose from.
+fn field(ui: &mut Ui, title: &str, about: &str, now: &str, all: impl FnOnce(&mut Ui)) {
+    beside(ui, title, about, |ui| {
+        let wide = ui.available_width();
+        ui.spacing_mut().button_padding.x = 9.0;
+        // the end of a long name is not seen
+        let most = ((wide - 34.0) / 6.4) as usize;
+        let shown = if now.chars().count() > most { format!("{}…", now.chars().take(most - 1).collect::<String>()) } else { now.to_string() };
+        let config = containers::menu::MenuConfig::new().close_behavior(PopupCloseBehavior::CloseOnClickOutside);
+        let (r, _) = containers::menu::SubMenuButton::from_button(Button::new((shown, Atom::grow(), containers::menu::SubMenuButton::arrow_atom(Some(DIM)))).min_size(vec2(wide, 26.0)).fill(look::DEEP).stroke(Stroke::new(1.0, look::EDGE))).config(config).ui(ui, all);
+        called(r, &format!("{title}: {now}"));
+    });
+}
+
+fn option(ui: &mut Ui, chosen: bool, name: &str) -> bool {
+    ui.add(Button::selectable(chosen, name).min_size(vec2(200.0, 24.0))).clicked()
 }

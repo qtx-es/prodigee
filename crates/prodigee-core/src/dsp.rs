@@ -164,6 +164,18 @@ impl Adsr {
     }
 }
 
+/// Without the floor of `db`, which is silence.
+pub fn db_gain(x: f64) -> f64 {
+    (x * 0.115_129_254_649_702_3).exp()
+}
+
+/// A round curve that gives nothing for nothing, with a slope of 1 there. The
+/// more it leans, the more even harmonics.
+pub fn bend(x: f64, lean: f64) -> f64 {
+    let at = |x: f64| x / (1.0 + x * x).sqrt();
+    (at(x + lean) - at(lean)) * (1.0 + lean * lean).powf(1.5)
+}
+
 /// The part of a compressor that decides how much to turn down.
 #[derive(Default)]
 pub struct Squash {
@@ -173,7 +185,11 @@ pub struct Squash {
 
 impl Squash {
     pub fn tick(&mut self, level: f64, threshold: f64, ratio: f64, attack: f64, release: f64) -> f64 {
-        let want = (to_db(level) - threshold).max(0.0) * (1.0 - 1.0 / ratio);
+        self.go((to_db(level) - threshold).max(0.0) * (1.0 - 1.0 / ratio), attack, release)
+    }
+
+    /// Decibels to take away, and the gain that does it.
+    pub fn go(&mut self, want: f64, attack: f64, release: f64) -> f64 {
         self.down += (want - self.down) * if want > self.down { attack } else { release };
         10f64.powf(-self.down / 20.0)
     }

@@ -1,6 +1,7 @@
 //! The filters that move, and how the reverb fades.
 
 use super::*;
+use crate::look;
 
 const COLORS: [Color32; 2] = [Color32::from_rgb(110, 214, 206), Color32::from_rgb(232, 146, 96)];
 
@@ -92,5 +93,52 @@ pub fn reverb(s: &mut Screen) {
         }
         s.painter(rect).circle(at, 7.0, color, Stroke::new(1.5, if r.hovered() || r.dragged() { INK } else { PIT }));
         r.on_hover_text(format!("The {name}: {:.2} s at {freq:.0} Hz", fade(freq)));
+    }
+}
+
+/// The bars of an organ, that are pulled down.
+pub fn bars(s: &mut Screen) {
+    let rect = s.rect;
+    s.painter(rect).rect_filled(rect, 4.0, PIT);
+    let params: Vec<_> = s.module.spec().params.iter().take_while(|p| p.group == "Bars").collect();
+    let wide = (rect.width() / params.len() as f32).min(74.0);
+    let left = rect.center().x - wide * params.len() as f32 / 2.0;
+    let track = rect.y_range().shrink(18.0);
+    let tall = track.span() - 22.0;
+    // the lowest two are apart, then the octaves of the key, and the ones between them
+    let ink = |i: usize| match i { 0 | 1 => Color32::from_rgb(150, 92, 60), 2 | 3 | 5 | 8 => Color32::from_rgb(222, 220, 212), _ => Color32::from_rgb(66, 68, 74) };
+    for (i, p) in params.iter().enumerate() {
+        let column = Rect::from_x_y_ranges(left + i as f32 * wide..=left + (i + 1) as f32 * wide, rect.y_range());
+        let r = s.handle(column.center(), column.size(), p.key);
+        let now = s.get(p.key);
+        let mut shown = now;
+        if (r.dragged() || r.clicked()) && let Some(at) = r.interact_pointer_pos() {
+            shown = ((at.y - track.min - 11.0) / tall * 8.0).round().clamp(0.0, 8.0);
+            if shown != now {
+                let op = s.set(p.key, shown);
+                s.drag("Bars", vec![op]);
+            }
+        }
+        if r.double_clicked() {
+            let op = s.set(p.key, p.default);
+            s.drag("Bars", vec![op]);
+        }
+        let hot = r.hovered() || r.dragged();
+        if hot {
+            s.ui.ctx().set_cursor_icon(CursorIcon::ResizeVertical);
+        }
+        let painter = s.painter(rect);
+        let x = column.center().x;
+        for n in 0..=8 {
+            painter.hline(x - 12.0..=x + 12.0, track.min + 11.0 + tall * n as f32 / 8.0, Stroke::new(1.0, Color32::from_white_alpha(if n as f32 <= shown { 46 } else { 14 })));
+        }
+        let end = track.min + 11.0 + tall * shown / 8.0;
+        painter.rect_filled(Rect::from_x_y_ranges(x - 3.0..=x + 3.0, track.min..=end), 2.0, Color32::from_gray(96));
+        let cap = Rect::from_center_size(pos2(x, end), vec2(wide.min(44.0) - 8.0, 20.0));
+        let color = ink(i);
+        painter.rect_filled(cap.translate(vec2(0.0, 2.0)), 4.0, Color32::from_black_alpha(130));
+        painter.rect_filled(cap, 4.0, if hot { look::mix(color, Color32::WHITE, 0.2) } else { color });
+        painter.text(cap.center(), Align2::CENTER_CENTER, format!("{shown:.0}"), look::strong(11.0), look::ink_on(color));
+        painter.text(pos2(x, rect.bottom() - 4.0), Align2::CENTER_BOTTOM, p.label, FontId::proportional(10.0), if hot { LIT } else { DIM });
     }
 }

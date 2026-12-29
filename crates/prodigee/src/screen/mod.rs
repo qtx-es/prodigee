@@ -30,9 +30,10 @@ pub fn height(spec: &Spec) -> f32 {
         "knobs" => 34.0,
         "operators" => 156.0,
         _ if spec.plugin.is_some() => 34.0,
-        "comp" | "limiter" | "gate" | "deesser" => 136.0,
+        "comp" | "limiter" | "gate" | "deesser" | "finisher" => 136.0,
         "multiband" | "heat" => 176.0,
         "filter" | "reverb" => 146.0,
+        "organ" => 150.0,
         "sampler" | "slicer" | "elastic" | "pads" | "curve" => samples::height(spec.kind) + 6.0,
         kind if spec.player() => players::height(kind) + 6.0,
         _ => 0.0,
@@ -62,6 +63,9 @@ pub fn drawn(spec: &Spec, group: &str, page: usize) -> bool {
     if ["beat", "steps"].contains(&spec.kind) {
         return group.starts_with("Pattern ") || ["A ", "B ", "C ", "D "].iter().any(|p| group.starts_with(p));
     }
+    if spec.kind == "organ" {
+        return group == "Bars";
+    }
     if spec.kind == "curve" {
         return group.starts_with("Curve");
     }
@@ -79,11 +83,13 @@ pub fn show(ui: &mut Ui, rect: Rect, module: &Module, project: &Project, takes: 
         "operators" => operators::show(&mut s),
         "comp" => level::comp(&mut s),
         "limiter" => level::limiter(&mut s),
+        "finisher" => level::finisher(&mut s),
         "gate" => level::gate(&mut s),
         "deesser" => level::deesser(&mut s),
         "multiband" => bands::multiband(&mut s),
         "heat" => bands::heat(&mut s),
         "filter" => shape::filter(&mut s),
+        "organ" => shape::bars(&mut s),
         "sampler" | "slicer" | "elastic" | "pads" | "curve" => samples::show(&mut s, takes),
         _ if module.spec().player() => players::show(&mut s),
         _ => shape::reverb(&mut s),

@@ -76,6 +76,10 @@ fn the_engine_makes_up_for_what_each_effect_takes() {
         ("delay", json!({"mix": 0})),
         ("filter", json!({"mix": 0})),
         ("transient", json!({"mix": 0})),
+        ("preamp", json!({"mix": 0})),
+        ("heater", json!({"mix": 0})),
+        ("exciter", json!({"mix": 0})),
+        ("drum_bus", json!({"mix": 0})),
         ("stereo", json!({})),
         ("grinder", json!({"mix": 0})),
         ("curves", json!({"mix": 0})),
@@ -103,6 +107,11 @@ fn the_engine_makes_up_for_what_each_effect_takes() {
         ("tape", json!({"drive": 0, "speed": "30 ips", "wow": 0, "flutter": 0, "bump": 0, "wear": 0})),
         ("limiter", json!({})),
         ("multiband", json!({})),
+        ("preamp", json!({"drive": 0})),
+        ("heater", json!({"heat": 0.25, "high": 1})),
+        ("exciter", json!({})),
+        ("density", json!({"amount": 0.1})),
+        ("drum_bus", json!({"squash": 0, "punch": 0, "body": 0, "box_": 0, "snap": 0})),
         ("deesser", json!({"range": 0})),
         ("gate", json!({"threshold": -80})),
         ("heat", json!({"low_drive": 0, "mid_drive": 0, "high_drive": 0})),
@@ -421,7 +430,7 @@ fn presets_keep_the_level() {
                     let change = loud(&l) - before;
                     println!("{:<11} {:<22} {change:>6.1} dB", s.kind, p.name);
                     // these listen to something else, or are louder on purpose
-                    let special = ["Pump with the kick", "Louder drums", "Voice plate", "Behind the voice", "Roll in eighths", "Never ends"].contains(&p.name);
+                    let special = ["Pump with the kick", "Louder drums", "Voice plate", "Behind the voice", "Roll in eighths", "Never ends", "Loud", "For a dance floor"].contains(&p.name);
                     if !special && change.abs() > 5.0 {
                         wrong.lock().unwrap().push(p.name);
                     }
@@ -704,4 +713,130 @@ fn old_equalizers_sound_the_same() {
     assert_eq!(["b1_type", "b1_slope", "b2_type", "b2_slope", "b3_type", "b3_gain", "b3_attack"].map(show), ["low cut", "48", "high cut", "24", "bell", "4.00 dB", "0.50 x"]);
     let again = Project::from_json(&p.to_json()).unwrap();
     assert_eq!(p, again);
+}
+
+#[test]
+fn the_new_dirt_does_not_alias() {
+    let x = sine(5000.0, 0.5, 1.5);
+    for (kind, params) in [
+        ("preamp", json!({"drive": 15})),
+        ("heater", json!({"heat": 0.8})),
+        ("density", json!({"amount": 1, "curve": 0})),
+        ("exciter", json!({"air": 1})),
+        ("drum_bus", json!({"dirt": 0.8, "clip": 4})),
+    ] {
+        let [l, _] = through(kind, params, &x, &x, 0.0);
+        let first = tone(&l[20000..68000], 5000.0);
+        for wrong in [3000.0, 13000.0, 2000.0, 7000.0, 8000.0, 12000.0] {
+            let have = tone(&l[20000..68000], wrong) - first;
+            assert!(have < -60.0, "{kind}: {wrong} Hz at {have} dB");
+        }
+    }
+}
+
+/// It gets louder, and the peaks stay under the ceiling.
+#[test]
+fn density_is_louder_and_not_higher() {
+    let x = noise(0.9, 1.0, 3);
+    let top = |x: &[f64]| x[4000..40000].iter().fold(0f64, |m, v| m.max(v.abs()));
+    let soft = noise(0.4, 1.0, 3);
+    let of = |x: &[f64], amount: f64, bands: &str| through("density", json!({"amount": amount, "level": 0, "bands": bands}), x, x, 0.0)[0].clone();
+    for bands in ["one", "three"] {
+        let (none, full) = (of(&soft, 0.0, bands), of(&soft, 1.0, bands));
+        println!("{bands}: {:.1} dB, {:.2} to {:.2}", level(&full) - level(&none), top(&none), top(&full));
+        assert!(level(&full[4000..40000]) > level(&none[4000..40000]) + 2.0);
+        assert!(top(&of(&x, 1.0, bands)) < 1.5);
+    }
+}
+
+/// Half of what the light took comes back at once, and the rest later the more
+/// it has worked.
+#[test]
+fn the_light_lets_go_in_two_times() {
+    let after = |loud: f64| {
+        let mut x = sine(1000.0, 0.8, loud);
+        x.extend(sine(1000.0, 0.004, 3.0));
+        let [l, _] = through("comp", json!({"style": "light", "threshold": -30, "ratio": 6}), &x, &x, 0.0);
+        let from = (loud * SR) as usize;
+        let at = |s: f64| level(&l[from + (s * SR) as usize..from + ((s + 0.03) * SR) as usize]);
+        (at(0.25), at(0.8), at(2.7))
+    };
+    let (short, long) = (after(0.3), after(5.0));
+    println!("{short:.1?} {long:.1?}");
+    assert!(short.2 - short.0 > 1.5 && long.2 - long.0 > 1.5, "it comes back slowly");
+    assert!(short.2 - long.2 > 2.0, "it remembers");
+}
+
+/// Harmonics over what there is, the same for what is loud and what is soft.
+#[test]
+fn the_exciter_makes_highs() {
+    for db in [-10.0, -40.0] {
+        let x = sine(4000.0, 10f64.powf(db / 20.0), 1.5);
+        let [l, _] = through("exciter", json!({"air": 0.6, "freq": 3000}), &x, &x, 0.0);
+        let have = tone(&l[20000..68000], 8000.0) - tone(&l[20000..68000], 4000.0);
+        assert!((-45.0..-12.0).contains(&have), "{db}: {have}");
+    }
+}
+
+#[test]
+fn each_band_has_its_own_hits() {
+    // a low tone that stays under short noises
+    let hiss = noise(0.5, 2.0, 9);
+    let x: Vec<f64> = sine(80.0, 0.3, 2.0).iter().zip(&hiss).enumerate().map(|(i, (a, b))| a + b * (-((i % 12000) as f64) / 2400.0).exp()).collect();
+    let fine = |x: &[f64]| { let mut last = 0.0; let y: Vec<f64> = x.iter().map(|v| { let d = v - last; last = *v; d }).collect(); level(&y[24000..90000]) };
+    let of = |p: serde_json::Value| through("transient", p, &x, &x, 0.0)[0].clone();
+    let (none, cut) = (of(json!({"bands": "two"})), of(json!({"bands": "two", "high_sustain": -1})));
+    assert!(fine(&cut) < fine(&none) - 1.0, "{} {}", fine(&cut), fine(&none));
+    assert!((tone(&cut[24000..90000], 80.0) - tone(&none[24000..90000], 80.0)).abs() < 0.7);
+}
+
+/// A new song has it on, and its low cut keeps the kick from moving the rest.
+#[test]
+fn the_bus_compressor_is_there() {
+    let p = Project::fresh();
+    let on = |key: &str| { let m = &p.modules[0]; m.get(m.spec().param(key).unwrap()) };
+    assert!(on("comp_on") == 1.0 && on("comp_release") == 4.0);
+    let of = |freq: f64, cut: f64, mix: f64| {
+        let x = sine(freq, 0.7, 1.5);
+        let mut p = Project::fresh();
+        let ops: Vec<Op> = serde_json::from_value(json!([
+            {"op": "tempo", "bpm": 120}, {"op": "add", "kind": "audio", "id": "take"},
+            {"op": "clip", "id": "take", "clip": 1, "start": 0, "len": 13, "audio": {"take": "t"}},
+            {"op": "set", "id": "out", "params": {"comp_threshold": -24, "comp_cut": cut, "comp_mix": mix}},
+            {"op": "connect", "from": "take.out", "to": "out.return1"}])).unwrap();
+        p.apply(&ops).unwrap();
+        let takes: Takes = [("t".to_string(), Arc::new(Take::of(SR, &x, &x)))].into();
+        level(&render(&p, &takes, SR, 0.0, 12.0, 0.0, &["out"]).tracks["out"][0][40000..70000])
+    };
+    assert!(of(1000.0, 20.0, 1.0) < of(1000.0, 20.0, 0.0) - 4.0);
+    assert!(of(45.0, 250.0, 1.0) > of(45.0, 20.0, 1.0) + 4.0);
+}
+
+/// A dark and quiet mix ends as loud as it was asked, brighter and under its ceiling.
+#[test]
+fn the_song_is_finished_by_listening() {
+    let mut p = prodigee_core::demo::project();
+    let ops: Vec<Op> = serde_json::from_value(json!([
+        {"op": "set", "id": "out", "params": {"volume": 0, "comp_on": "off"}},
+        {"op": "add", "kind": "eq", "id": "dark", "params": {"high": -9}},
+        {"op": "add", "kind": "finisher", "id": "end"},
+        {"op": "connect", "from": "out.insert_send", "to": "dark.in"},
+        {"op": "connect", "from": "dark.out", "to": "end.in"},
+        {"op": "connect", "from": "end.out", "to": "out.insert_return"}])).unwrap();
+    p.apply(&ops).unwrap();
+    let takes = Takes::new();
+    for lufs in [-14.0, -9.0] {
+        let mut q = p.clone();
+        let ops = prodigee_core::modules::finisher::ops_to_finish(&q, &takes, "end", lufs).unwrap();
+        q.apply(&ops).unwrap();
+        let sound = render(&q, &takes, SR, 0.0, q.end(), 0.0, &["out"]).tracks.remove("out").unwrap();
+        let now = prodigee_core::analysis::measure(&sound, SR);
+        let end = q.module("end").unwrap();
+        let of = |key: &str| end.get(end.spec().param(key).unwrap());
+        println!("{lufs}: {} LUFS, peak {}, air {}, gain {}", now.loudness_lufs, now.peak_db, of("air"), of("gain"));
+        assert!((now.loudness_lufs - lufs).abs() < 1.2, "{}", now.loudness_lufs);
+        assert!(sound.iter().map(|x| to_db(true_peak(x))).fold(-90.0, f64::max) < -0.8);
+        assert!(of("air") > 0.0);
+    }
+    assert!(prodigee_core::modules::finisher::ops_to_finish(&p, &takes, "dark", -10.0).is_err());
 }

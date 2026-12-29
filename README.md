@@ -127,12 +127,18 @@ With a track chosen, an effect of **Add** goes into it already plugged in, and t
 | | |
 |---|---|
 | Equalizer | 24 bands that follow the analog curves up to 20 kHz (matched filters, after [Vicanek](https://www.vicanek.de/articles/BiquadFits.pdf)), with slopes from 6 to 96 dB per octave and a wall, in stereo, mid/side or left/right. Dynamic as a whole or frequency by frequency (spectral), with its own threshold or an automatic one, and from a sidechain. Without delay, with the natural phase of the analog filters, or of linear phase in three lengths. Automatic gain, two characters, and it can find by itself the bands that make a sound like another |
-| Compressor | clean, glue, opto and fet, with side chain, look-ahead and parallel mix |
-| Multiband | three bands that turn down and lift |
+| Compressor | clean, glue, opto, fet and light (a lamp and a cell that remembers how long it has worked), with side chain, look-ahead and parallel mix |
+| Multiband | three bands that turn down and lift, with one knob for each of the two and one for the time of all |
+| Last Mile | the end of a song in one module: equalizer, glue, balance of three bands, tape, width, density and limiter. **Quiet**, **Song** and **Loud** listen to the whole song and set it |
+| Fruit Punch | all that a group of drums needs: hit, tail, the crushed copy below, body, box, snap, dirt and clip |
+| Bicycle Pump | louder without a compressor: a curve that fills the middle and leaves the peaks |
 | De-esser | compares the esses with the voice, not with a fixed level: it does the same in a whisper and in a shout |
 | Gate | gate and expander, with hysteresis and side chain; it sees the hits before they come |
 | Limiter | sees what comes and measures the peaks between samples and the loudness of the song in LUFS; the master has one too |
-| Transients | the hit and the tail, apart |
+| Transients | the hit and the tail, apart, also in two bands |
+| Iron Ship | the preamplifier of a desk of the seventies: two transformers, transistors in class A and an equalizer of coils |
+| Room Heater | two valves with a supply that sinks, and two knobs of tone |
+| Goosebumps | highs where there are none, made from those that there are, and lows that last a little more |
 | Saturator | a 12AX7 stage from Koren's equations, a transformer with the memory of its iron, or a desk |
 | Tape Machine | the hysteresis of Jiles and Atherton as in [Chowdhury, 2019](https://dafx.de/paper-archive/details/Z5Ow_E5YHVxvndTAyeEuzA), the losses of the head, its bump, wow and flutter |
 | Distortion | seven shapes |
@@ -214,6 +220,8 @@ The **neural** engine is a small network (85 KB) that learned from recordings ho
 
 ### The other instruments
 
+The envelopes and the filters are drawn beside their knobs: drag the points or the curve, with Shift for slower.
+
 | | |
 |---|---|
 | Analog Synth, Twin Filter Synth, Mono Bass | subtractive, from the simplest to one with 32 waves and two filters, and one voice made for basses |
@@ -231,6 +239,8 @@ Before an instrument go those that play it: Scales & Chords, Arpeggiator, Lanes,
 
 ### The desk
 
+In a new song the bus compressor of the master is on, softly. It has its low cut, so that the kick does not move the rest, and its mix.
+
 Each channel, from top to bottom: input, compressor with side chain, gate, filters, four bands of EQ, eight sends, width, pan, mute, solo and fader. At the right, the master with its bus compressor and the levels of the returns. An instrument brings its channel; effects can go between both, in the rack, or in the sends and returns at the back of the master.
 
 ## How it is made
@@ -238,7 +248,7 @@ Each channel, from top to bottom: input, compressor with side chain, gate, filte
 | Crate | What it has |
 |---|---|
 | `prodigee-core` | the project, its operations, the engine and the modules. It knows nothing of screens, sound cards or networks |
-| `prodigee-ai` | Claude, in its own thread, with six tools: `edit_rack`, `listen`, `match_tone`, `tune_audio`, `plugins` and `get_rack` |
+| `prodigee-ai` | Claude, in its own thread, with seven tools: `edit_rack`, `listen`, `match_tone`, `finish_mix`, `tune_audio`, `plugins` and `get_rack` |
 | `prodigee-plugins` | the plugins of others: it finds them, runs them and opens their windows |
 | `prodigee` | the window and the sound card |
 
