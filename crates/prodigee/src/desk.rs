@@ -8,7 +8,7 @@ use crate::room::{self, Room};
 use crate::sequencer::{named, palette};
 use crate::widgets::*;
 use eframe::egui::*;
-use prodigee_core::catalog::{Param, Scale};
+use prodigee_core::catalog::{self, Param, Scale, Spec};
 use prodigee_core::live::Controller;
 use prodigee_core::modules::channel;
 use prodigee_core::ops::{Op, Value};
@@ -43,6 +43,8 @@ pub struct Desk {
     track: Option<String>,
     /// The knobs of a channel, to give them to another.
     copied: Option<BTreeMap<String, f32>>,
+    /// What is looked for among the effects for a send.
+    wanted: String,
 }
 
 /// Parts of a strip that are seen alone, for the screens where all of it does
@@ -102,6 +104,23 @@ pub fn shared(project: &Project, n: usize) -> (String, String) {
         (true, false) => (under(&way), format!("{} > return {n}. Nothing is plugged in send {n}", names(&way))),
         (_, none) => (under(&first), format!("Send {n} > {}{}", names(&first), if none { format!(". Nothing comes back in return {n}") } else { format!(", and return {n} comes from {}", names(&way)) })),
     }
+}
+
+/// The effects of a send, from it to its return, or those that only have one end.
+fn between(project: &Project, n: usize) -> Vec<String> {
+    let mut way: Vec<String> = Vec::new();
+    let mut at = project.cable_to(OUT, &format!("return{n}"));
+    while let Some(c) = at.filter(|c| c.from.module != OUT && !way.contains(&c.from.module)) {
+        way.insert(0, c.from.module.clone());
+        at = project.cable_to(&c.from.module, "in");
+    }
+    let send = format!("send{n}");
+    for c in project.cables.iter().filter(|c| c.from.module == OUT && c.from.port == send) {
+        if !way.contains(&c.to.module) {
+            way.push(c.to.module.clone());
+        }
+    }
+    way
 }
 
 /// Two per row, without mixing switches and knobs. Returns the height.
@@ -380,7 +399,11 @@ impl Desk {
                         for (n, (p, cell)) in g.iter().zip(places).enumerate() {
                             if let "Sends" | "Returns" = group {
                                 let (under, about) = &shared[n];
-                                control_as(ui, cell.translate(body.min.to_vec2()), module, p, Now::new(project, controller), color(group), &|ui, cell, id, name, p, value, cap| knob_as(ui, cell, id, name, p, value, cap, under, Some(about)), actions);
+                                let cell = cell.translate(body.min.to_vec2());
+                                // one that is free asks for something
+                                let under = if about.contains("is free") { &format!("{under} +") } else { under };
+                                control_as(ui, cell, module, p, Now::new(project, controller), color(group), &|ui, cell, id, name, p, value, cap| knob_as(ui, cell, id, name, p, value, cap, under, Some(about)), actions);
+                                self.share(ui, cell.with_min_y(cell.bottom() - 14.0).shrink2(vec2(1.0, 0.0)), module, n + 1, about, project, actions);
                                 continue;
                             }
                             control(ui, cell.translate(body.min.to_vec2()), module, p, Now::new(project, controller), color(group), actions);
@@ -474,6 +497,69 @@ impl Desk {
         let r = r.on_hover_text(module.route.as_ref().map_or("To the master".into(), |to| format!("To {to}")));
         let open = (r.clicked() || r.secondary_clicked()).then_some(SetOpenCommand::Toggle);
         Popup::menu(&r).open_memory(open).close_behavior(PopupCloseBehavior::CloseOnClickOutside).show(|ui| self.strip_menu(ui, module, project, actions));
+    }
+
+    /// The name under a send or a return: what is plugged there, and what can be.
+    #[allow(clippy::too_many_arguments)]
+    fn share(&mut self, ui: &mut Ui, rect: Rect, module: &Module, n: usize, about: &str, project: &Project, actions: &mut Vec<Action>) {
+        let r = ui.interact(rect, Id::unique(("shared", &module.id, n)), Sense::click());
+        r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{} effects of send {n}", module.id)));
+        if r.hovered() {
+            ui.painter().rect_stroke(rect, 3.0, Stroke::new(1.0, LIT), StrokeKind::Inside);
+        }
+        let r = r.on_hover_text(format!("{about}. Click to add an effect or take it away"));
+        if r.clicked() {
+            self.wanted.clear();
+        }
+        Popup::menu(&r).close_behavior(PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+            ui.set_width(300.0);
+            for id in between(project, n) {
+                let Some(m) = project.module(&id) else { continue };
+                ui.horizontal(|ui| {
+                    let plugin = m.plugin.is_some();
+                    let name = m.name.as_ref().unwrap_or(&m.id);
+                    if ui.add(Button::new(RichText::new(name).color(LIT)).min_size(vec2(210.0, 0.0))).on_hover_text(if plugin { "Its window" } else { "See it in the rack" }).clicked() {
+                        actions.push(if plugin { Action::Window(id.clone()) } else { Action::Show(id.clone()) });
+                        ui.close();
+                    }
+                    let r = ui.button("Take away");
+                    called(r.clone(), &format!("take away {id}"));
+                    if r.clicked() {
+                        actions.push(Action::Edit(format!("Remove {id}"), project.ops_to_remove(&id)));
+                    }
+                });
+            }
+            ui.separator();
+            ui.add(TextEdit::singleline(&mut self.wanted).hint_text("Add an effect or a plugin").desired_width(f32::INFINITY)).widget_info(|| WidgetInfo::labeled(Role::TextInput, true, "Look for an effect"));
+            let words: Vec<String> = self.wanted.to_lowercase().split_whitespace().map(str::to_string).collect();
+            let has = |s: &Spec| { let text = format!("{} {}", s.title, s.about).to_lowercase(); words.iter().all(|w| text.contains(w)) };
+            let mut shelves = crate::app::effects();
+            let mut plugins: Vec<&'static Spec> = catalog::plugins().into_iter().filter(|s| !s.title.ends_with("(missing)") && !s.player() && !project.ops_to_share(s.kind, n).is_empty()).collect();
+            plugins.sort_by_key(|s| (s.title.to_lowercase(), s.kind));
+            shelves.push(("Plugins", plugins));
+            let mut some = false;
+            ScrollArea::vertical().max_height(380.0).show(ui, |ui| {
+                for (title, kinds) in shelves {
+                    let mut kinds = kinds.into_iter().filter(|s| has(s)).peekable();
+                    if kinds.peek().is_some() {
+                        look::caption(ui, title);
+                    }
+                    for s in kinds {
+                        some = true;
+                        let format = s.plugin.map_or(String::new(), |_| s.kind.split(':').next().unwrap_or("").to_uppercase());
+                        let r = ui.add(Button::new(s.title).shortcut_text(format).min_size(vec2(284.0, 0.0))).on_hover_text(s.about);
+                        r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("add {}", s.title)));
+                        if r.clicked() {
+                            actions.push(Action::Share(s.kind, n, (module.id != OUT).then(|| module.id.clone())));
+                            ui.close();
+                        }
+                    }
+                }
+                if !some {
+                    ui.label(RichText::new("There is nothing like that").color(DIM));
+                }
+            });
+        });
     }
 
     /// Where a channel goes, how it is called, and what is done with its knobs.

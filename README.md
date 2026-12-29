@@ -261,7 +261,7 @@ Before an instrument go those that play it: Scales & Chords, Arpeggiator, Lanes,
 
 In a new song the bus compressor of the master is on, softly. It has its low cut, so that the kick does not move the rest, and its mix.
 
-Each channel, from top to bottom: input, compressor with side chain, gate, filters, four bands of EQ, eight sends, width, pan, mute, solo and fader. Under each send, and under its return, is the name of the effect that is plugged in it; with the mouse over it, all of its way. The name of the strip has a menu with **Start from**, its presets. At the right, the master with its bus compressor and the levels of the returns. An instrument brings its channel; effects can go between both, in the rack, or in the sends and returns at the back of the master.
+Each channel, from top to bottom: input, compressor with side chain, gate, filters, four bands of EQ, eight sends, width, pan, mute, solo and fader. Under each send, and under its return, is the name of the effect that is plugged in it; with the mouse over it, all of its way. A click there adds an effect or a plugin to that send, already plugged in and wet, or takes it away; the channel begins to send to it at -12 dB if it did not send anything. The name of the strip has a menu with **Start from**, its presets. At the right, the master with its bus compressor and the levels of the returns. An instrument brings its channel; effects can go between both, in the rack, or in the sends and returns at the back of the master.
 
 ## How it is made
 

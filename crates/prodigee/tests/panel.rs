@@ -2802,3 +2802,36 @@ fn a_demo_has_its_name() {
     h.state_mut().called = Some("Neon weather".into());
     assert_eq!(h.state().name().as_deref(), Some("Neon weather"));
 }
+
+/// From the mixer: a click under a send puts an effect in it, wet, with its return,
+/// and the channel sends to it.
+#[test]
+fn a_send_is_filled_from_the_desk() {
+    let mut p = Project::default();
+    p.apply(&serde_json::from_value::<Vec<Op>>(serde_json::json!([{"op": "add", "kind": "synth", "id": "voice"}, {"op": "add", "kind": "channel", "id": "voice_ch"}, {"op": "connect", "from": "voice.out", "to": "voice_ch.in"}])).unwrap()).unwrap();
+    let mut h = sized(p, 900.0);
+    h.key_press(Key::F5);
+    h.run_steps(4);
+    h.get_by_label("strips sends").click();
+    h.run_steps(4);
+    for (n, title) in ["add Reverb", "add Echo"].into_iter().enumerate() {
+        click_label(&mut h, "voice_ch effects of send 1");
+        h.run_steps(3);
+        if n == 1 {
+            shot(&mut h, "desk_send_menu");
+        }
+        click_label(&mut h, title);
+        h.run_steps(4);
+    }
+    let get = |h: &Harness<App>, id: &str, key: &str| { let m = h.state().project().module(id).unwrap(); m.get(m.spec().param(key).unwrap()) };
+    assert_eq!((get(&h, "reverb1", "mix"), get(&h, "delay1", "mix"), get(&h, "voice_ch", "send1")), (1.0, 1.0, -12.0));
+    assert_eq!(prodigee::desk::shared(h.state().project(), 1).1, "Send 1 > reverb1 > delay1 > return 1");
+    // the menu stays open, to take away more than one
+    click_label(&mut h, "out effects of send 1");
+    h.run_steps(3);
+    for (id, left) in [("reverb1", "Send 1 > delay1 > return 1"), ("delay1", "Send 1 is free: nothing is plugged in it")] {
+        click_label(&mut h, &format!("take away {id}"));
+        h.run_steps(3);
+        assert_eq!(prodigee::desk::shared(h.state().project(), 1).1, left);
+    }
+}

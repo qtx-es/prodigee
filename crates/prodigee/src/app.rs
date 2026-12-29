@@ -37,6 +37,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 mod bar;
+pub(crate) use bar::effects;
 
 /// What was asked, and the changes that do it.
 type Matched = (String, Result<Vec<Op>, String>);
@@ -1308,6 +1309,25 @@ impl App {
         if self.to_master { Some(OUT.into()) } else { self.sequencer.chosen.clone().filter(|id| self.project().channel_of(id).is_some()) }
     }
 
+    /// An effect in a send of the desk. The channel that asked for it begins to send,
+    /// if it did not, so that it is heard.
+    fn share(&mut self, kind: &str, n: usize, channel: Option<String>) {
+        let mut ops = self.project().ops_to_share(kind, n);
+        let Some(Op::Add { id, .. }) = ops.first().cloned() else { return };
+        let key = format!("send{n}");
+        let mut said = format!("{id} is in send {n}, and comes back in return {n}");
+        if let Some(module) = channel.as_ref().and_then(|c| self.project().module(c))
+            && let Some(p) = module.spec().param(&key)
+            && module.get(p) <= p.min
+        {
+            ops.push(Op::set(&module.id, &key, -12.0));
+            said += &format!(". {} sends -12 dB to it", module.id);
+        }
+        self.new_plugin = catalog::spec(kind).and_then(|s| s.plugin).map(|_| id.clone());
+        self.notice = Some(said);
+        self.edit(&format!("{id} in send {n}"), &ops);
+    }
+
     fn add(&mut self, kind: &str) {
         let spec = catalog::spec(kind);
         let player = spec.is_some_and(|s| s.player());
@@ -2053,6 +2073,13 @@ impl eframe::App for App {
                         self.edit(&format!("Equalizer in {channel}"), &ops);
                     }
                     self.toned = Some(channel);
+                }
+                Action::Share(kind, n, channel) => self.share(kind, n, channel),
+                Action::Show(id) => {
+                    self.mixing = false;
+                    self.rack.back = false;
+                    self.rack.equalizers = false;
+                    self.rack.bring = Some(id);
                 }
                 Action::Restart(id) => {
                     prodigee_plugins::restart(&id);

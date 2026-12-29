@@ -660,6 +660,27 @@ impl Project {
         ops
     }
 
+    /// An effect in the send `n` of the desk, after those that it has, and back by its
+    /// return. It gives only what it makes: the sound as it was is in the channels.
+    pub fn ops_to_share(&self, kind: &str, n: usize) -> Vec<Op> {
+        let Some(spec) = catalog::spec(kind) else { return Vec::new() };
+        let audio = |ports: &[catalog::Port], key| ports.iter().any(|p| p.key == key && p.signal == catalog::SignalKind::Audio);
+        if spec.track != Track::None || spec.place != catalog::Place::Rack || !audio(spec.inputs, "in") || !audio(spec.outputs, "out") {
+            return Vec::new();
+        }
+        let back = PortRef::new(OUT, &format!("return{n}"));
+        let from = self.cable_to(OUT, &back.port).map_or(PortRef::new(OUT, &format!("send{n}")), |c| c.from.clone());
+        let mut ops = self.ops_to_add(kind);
+        let Some(Op::Add { id, .. }) = ops.first().cloned() else { return Vec::new() };
+        if spec.plugin.is_none() && spec.param("mix").is_some() {
+            ops.push(Op::set(&id, "mix", 1.0));
+        }
+        ops.push(Op::connect(from, PortRef::new(&id, "in")));
+        ops.push(Op::connect(PortRef::new(&id, "out"), back));
+        ops.push(Op::Move { id: OUT.into(), index: usize::MAX });
+        ops
+    }
+
     /// A new audio track that is ready to record what a channel gives.
     pub fn ops_to_record_from(&self, channel: &str) -> Vec<Op> {
         let mut ops = self.ops_to_add("audio");

@@ -16,6 +16,13 @@ const SHELVES: [&[(&str, &[&str])]; 5] = [
 const BEFORE: &str = "Before an instrument";
 const OTHERS: &str = "Mixers and others";
 
+/// The effects by shelves, first those that are usually shared by many channels.
+pub(crate) fn effects() -> Vec<(&'static str, Vec<&'static Spec>)> {
+    let mut all: Vec<(&str, Vec<&Spec>)> = SHELVES[3..].iter().rev().flat_map(|c| c.iter()).map(|(title, kinds)| (*title, kinds.iter().filter_map(|k| CATALOG.iter().copied().find(|s| s.kind == *k && effect(s))).collect())).collect();
+    all.retain(|(title, _)| *title != "To look");
+    all
+}
+
 /// What the person likes of the window, for other days.
 #[derive(serde::Serialize, serde::Deserialize, Clone, PartialEq)]
 #[serde(default)]
@@ -84,7 +91,6 @@ fn color_of(spec: &Spec) -> Color32 {
     Color32::from_rgb(r, g, b)
 }
 
-#[cfg(test)]
 fn effect(s: &Spec) -> bool {
     s.track == Track::None && s.inputs.iter().any(|p| p.key == "in") && s.outputs.iter().any(|p| p.key == "out")
 }
