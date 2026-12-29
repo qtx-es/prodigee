@@ -1,0 +1,588 @@
+note_text_encoder.weight 0 3000 512
+note_pitch_encoder.weight 1 256 512
+note_type_encoder.weight 2 256 512
+f0_encoder.weight 3 361 512
+preflow.0.dwconv.weight 4 512 1 7
+preflow.0.dwconv.bias 5 512
+preflow.0.norm.weight 6 512
+preflow.0.norm.bias 7 512
+preflow.0.pwconv1.weight 8 1024 512
+preflow.0.pwconv1.bias 9 1024
+preflow.0.grn.gamma 10 1 1 1024
+preflow.0.grn.beta 11 1 1 1024
+preflow.0.pwconv2.weight 12 512 1024
+preflow.0.pwconv2.bias 13 512
+preflow.1.dwconv.weight 14 512 1 7
+preflow.1.dwconv.bias 15 512
+preflow.1.norm.weight 16 512
+preflow.1.norm.bias 17 512
+preflow.1.pwconv1.weight 18 1024 512
+preflow.1.pwconv1.bias 19 1024
+preflow.1.grn.gamma 20 1 1 1024
+preflow.1.grn.beta 21 1 1 1024
+preflow.1.pwconv2.weight 22 512 1024
+preflow.1.pwconv2.bias 23 512
+preflow.2.dwconv.weight 24 512 1 7
+preflow.2.dwconv.bias 25 512
+preflow.2.norm.weight 26 512
+preflow.2.norm.bias 27 512
+preflow.2.pwconv1.weight 28 1024 512
+preflow.2.pwconv1.bias 29 1024
+preflow.2.grn.gamma 30 1 1 1024
+preflow.2.grn.beta 31 1 1 1024
+preflow.2.pwconv2.weight 32 512 1024
+preflow.2.pwconv2.bias 33 512
+preflow.3.dwconv.weight 34 512 1 7
+preflow.3.dwconv.bias 35 512
+preflow.3.norm.weight 36 512
+preflow.3.norm.bias 37 512
+preflow.3.pwconv1.weight 38 1024 512
+preflow.3.pwconv1.bias 39 1024
+preflow.3.grn.gamma 40 1 1 1024
+preflow.3.grn.beta 41 1 1 1024
+preflow.3.pwconv2.weight 42 512 1024
+preflow.3.pwconv2.bias 43 512
+cfm_decoder.model.cond_emb.weight 44 1024 512
+cfm_decoder.model.cond_emb.bias 45 1024
+cfm_decoder.model.diff_estimator.layers.0.self_attn.q_proj.weight 46 1024 1024
+cfm_decoder.model.diff_estimator.layers.0.self_attn.k_proj.weight 47 1024 1024
+cfm_decoder.model.diff_estimator.layers.0.self_attn.v_proj.weight 48 1024 1024
+cfm_decoder.model.diff_estimator.layers.0.self_attn.o_proj.weight 49 1024 1024
+cfm_decoder.model.diff_estimator.layers.0.mlp.gate_proj.weight 50 4096 1024
+cfm_decoder.model.diff_estimator.layers.0.mlp.up_proj.weight 51 4096 1024
+cfm_decoder.model.diff_estimator.layers.0.mlp.down_proj.weight 52 1024 4096
+cfm_decoder.model.diff_estimator.layers.0.input_layernorm.to_weight.weight 53 1024 1024
+cfm_decoder.model.diff_estimator.layers.0.input_layernorm.to_weight.bias 54 1024
+cfm_decoder.model.diff_estimator.layers.0.post_attention_layernorm.to_weight.weight 55 1024 1024
+cfm_decoder.model.diff_estimator.layers.0.post_attention_layernorm.to_weight.bias 56 1024
+cfm_decoder.model.diff_estimator.layers.1.self_attn.q_proj.weight 57 1024 1024
+cfm_decoder.model.diff_estimator.layers.1.self_attn.k_proj.weight 58 1024 1024
+cfm_decoder.model.diff_estimator.layers.1.self_attn.v_proj.weight 59 1024 1024
+cfm_decoder.model.diff_estimator.layers.1.self_attn.o_proj.weight 60 1024 1024
+cfm_decoder.model.diff_estimator.layers.1.mlp.gate_proj.weight 61 4096 1024
+cfm_decoder.model.diff_estimator.layers.1.mlp.up_proj.weight 62 4096 1024
+cfm_decoder.model.diff_estimator.layers.1.mlp.down_proj.weight 63 1024 4096
+cfm_decoder.model.diff_estimator.layers.1.input_layernorm.to_weight.weight 64 1024 1024
+cfm_decoder.model.diff_estimator.layers.1.input_layernorm.to_weight.bias 65 1024
+cfm_decoder.model.diff_estimator.layers.1.post_attention_layernorm.to_weight.weight 66 1024 1024
+cfm_decoder.model.diff_estimator.layers.1.post_attention_layernorm.to_weight.bias 67 1024
+cfm_decoder.model.diff_estimator.layers.2.self_attn.q_proj.weight 68 1024 1024
+cfm_decoder.model.diff_estimator.layers.2.self_attn.k_proj.weight 69 1024 1024
+cfm_decoder.model.diff_estimator.layers.2.self_attn.v_proj.weight 70 1024 1024
+cfm_decoder.model.diff_estimator.layers.2.self_attn.o_proj.weight 71 1024 1024
+cfm_decoder.model.diff_estimator.layers.2.mlp.gate_proj.weight 72 4096 1024
+cfm_decoder.model.diff_estimator.layers.2.mlp.up_proj.weight 73 4096 1024
+cfm_decoder.model.diff_estimator.layers.2.mlp.down_proj.weight 74 1024 4096
+cfm_decoder.model.diff_estimator.layers.2.input_layernorm.to_weight.weight 75 1024 1024
+cfm_decoder.model.diff_estimator.layers.2.input_layernorm.to_weight.bias 76 1024
+cfm_decoder.model.diff_estimator.layers.2.post_attention_layernorm.to_weight.weight 77 1024 1024
+cfm_decoder.model.diff_estimator.layers.2.post_attention_layernorm.to_weight.bias 78 1024
+cfm_decoder.model.diff_estimator.layers.3.self_attn.q_proj.weight 79 1024 1024
+cfm_decoder.model.diff_estimator.layers.3.self_attn.k_proj.weight 80 1024 1024
+cfm_decoder.model.diff_estimator.layers.3.self_attn.v_proj.weight 81 1024 1024
+cfm_decoder.model.diff_estimator.layers.3.self_attn.o_proj.weight 82 1024 1024
+cfm_decoder.model.diff_estimator.layers.3.mlp.gate_proj.weight 83 4096 1024
+cfm_decoder.model.diff_estimator.layers.3.mlp.up_proj.weight 84 4096 1024
+cfm_decoder.model.diff_estimator.layers.3.mlp.down_proj.weight 85 1024 4096
+cfm_decoder.model.diff_estimator.layers.3.input_layernorm.to_weight.weight 86 1024 1024
+cfm_decoder.model.diff_estimator.layers.3.input_layernorm.to_weight.bias 87 1024
+cfm_decoder.model.diff_estimator.layers.3.post_attention_layernorm.to_weight.weight 88 1024 1024
+cfm_decoder.model.diff_estimator.layers.3.post_attention_layernorm.to_weight.bias 89 1024
+cfm_decoder.model.diff_estimator.layers.4.self_attn.q_proj.weight 90 1024 1024
+cfm_decoder.model.diff_estimator.layers.4.self_attn.k_proj.weight 91 1024 1024
+cfm_decoder.model.diff_estimator.layers.4.self_attn.v_proj.weight 92 1024 1024
+cfm_decoder.model.diff_estimator.layers.4.self_attn.o_proj.weight 93 1024 1024
+cfm_decoder.model.diff_estimator.layers.4.mlp.gate_proj.weight 94 4096 1024
+cfm_decoder.model.diff_estimator.layers.4.mlp.up_proj.weight 95 4096 1024
+cfm_decoder.model.diff_estimator.layers.4.mlp.down_proj.weight 96 1024 4096
+cfm_decoder.model.diff_estimator.layers.4.input_layernorm.to_weight.weight 97 1024 1024
+cfm_decoder.model.diff_estimator.layers.4.input_layernorm.to_weight.bias 98 1024
+cfm_decoder.model.diff_estimator.layers.4.post_attention_layernorm.to_weight.weight 99 1024 1024
+cfm_decoder.model.diff_estimator.layers.4.post_attention_layernorm.to_weight.bias 100 1024
+cfm_decoder.model.diff_estimator.layers.5.self_attn.q_proj.weight 101 1024 1024
+cfm_decoder.model.diff_estimator.layers.5.self_attn.k_proj.weight 102 1024 1024
+cfm_decoder.model.diff_estimator.layers.5.self_attn.v_proj.weight 103 1024 1024
+cfm_decoder.model.diff_estimator.layers.5.self_attn.o_proj.weight 104 1024 1024
+cfm_decoder.model.diff_estimator.layers.5.mlp.gate_proj.weight 105 4096 1024
+cfm_decoder.model.diff_estimator.layers.5.mlp.up_proj.weight 106 4096 1024
+cfm_decoder.model.diff_estimator.layers.5.mlp.down_proj.weight 107 1024 4096
+cfm_decoder.model.diff_estimator.layers.5.input_layernorm.to_weight.weight 108 1024 1024
+cfm_decoder.model.diff_estimator.layers.5.input_layernorm.to_weight.bias 109 1024
+cfm_decoder.model.diff_estimator.layers.5.post_attention_layernorm.to_weight.weight 110 1024 1024
+cfm_decoder.model.diff_estimator.layers.5.post_attention_layernorm.to_weight.bias 111 1024
+cfm_decoder.model.diff_estimator.layers.6.self_attn.q_proj.weight 112 1024 1024
+cfm_decoder.model.diff_estimator.layers.6.self_attn.k_proj.weight 113 1024 1024
+cfm_decoder.model.diff_estimator.layers.6.self_attn.v_proj.weight 114 1024 1024
+cfm_decoder.model.diff_estimator.layers.6.self_attn.o_proj.weight 115 1024 1024
+cfm_decoder.model.diff_estimator.layers.6.mlp.gate_proj.weight 116 4096 1024
+cfm_decoder.model.diff_estimator.layers.6.mlp.up_proj.weight 117 4096 1024
+cfm_decoder.model.diff_estimator.layers.6.mlp.down_proj.weight 118 1024 4096
+cfm_decoder.model.diff_estimator.layers.6.input_layernorm.to_weight.weight 119 1024 1024
+cfm_decoder.model.diff_estimator.layers.6.input_layernorm.to_weight.bias 120 1024
+cfm_decoder.model.diff_estimator.layers.6.post_attention_layernorm.to_weight.weight 121 1024 1024
+cfm_decoder.model.diff_estimator.layers.6.post_attention_layernorm.to_weight.bias 122 1024
+cfm_decoder.model.diff_estimator.layers.7.self_attn.q_proj.weight 123 1024 1024
+cfm_decoder.model.diff_estimator.layers.7.self_attn.k_proj.weight 124 1024 1024
+cfm_decoder.model.diff_estimator.layers.7.self_attn.v_proj.weight 125 1024 1024
+cfm_decoder.model.diff_estimator.layers.7.self_attn.o_proj.weight 126 1024 1024
+cfm_decoder.model.diff_estimator.layers.7.mlp.gate_proj.weight 127 4096 1024
+cfm_decoder.model.diff_estimator.layers.7.mlp.up_proj.weight 128 4096 1024
+cfm_decoder.model.diff_estimator.layers.7.mlp.down_proj.weight 129 1024 4096
+cfm_decoder.model.diff_estimator.layers.7.input_layernorm.to_weight.weight 130 1024 1024
+cfm_decoder.model.diff_estimator.layers.7.input_layernorm.to_weight.bias 131 1024
+cfm_decoder.model.diff_estimator.layers.7.post_attention_layernorm.to_weight.weight 132 1024 1024
+cfm_decoder.model.diff_estimator.layers.7.post_attention_layernorm.to_weight.bias 133 1024
+cfm_decoder.model.diff_estimator.layers.8.self_attn.q_proj.weight 134 1024 1024
+cfm_decoder.model.diff_estimator.layers.8.self_attn.k_proj.weight 135 1024 1024
+cfm_decoder.model.diff_estimator.layers.8.self_attn.v_proj.weight 136 1024 1024
+cfm_decoder.model.diff_estimator.layers.8.self_attn.o_proj.weight 137 1024 1024
+cfm_decoder.model.diff_estimator.layers.8.mlp.gate_proj.weight 138 4096 1024
+cfm_decoder.model.diff_estimator.layers.8.mlp.up_proj.weight 139 4096 1024
+cfm_decoder.model.diff_estimator.layers.8.mlp.down_proj.weight 140 1024 4096
+cfm_decoder.model.diff_estimator.layers.8.input_layernorm.to_weight.weight 141 1024 1024
+cfm_decoder.model.diff_estimator.layers.8.input_layernorm.to_weight.bias 142 1024
+cfm_decoder.model.diff_estimator.layers.8.post_attention_layernorm.to_weight.weight 143 1024 1024
+cfm_decoder.model.diff_estimator.layers.8.post_attention_layernorm.to_weight.bias 144 1024
+cfm_decoder.model.diff_estimator.layers.9.self_attn.q_proj.weight 145 1024 1024
+cfm_decoder.model.diff_estimator.layers.9.self_attn.k_proj.weight 146 1024 1024
+cfm_decoder.model.diff_estimator.layers.9.self_attn.v_proj.weight 147 1024 1024
+cfm_decoder.model.diff_estimator.layers.9.self_attn.o_proj.weight 148 1024 1024
+cfm_decoder.model.diff_estimator.layers.9.mlp.gate_proj.weight 149 4096 1024
+cfm_decoder.model.diff_estimator.layers.9.mlp.up_proj.weight 150 4096 1024
+cfm_decoder.model.diff_estimator.layers.9.mlp.down_proj.weight 151 1024 4096
+cfm_decoder.model.diff_estimator.layers.9.input_layernorm.to_weight.weight 152 1024 1024
+cfm_decoder.model.diff_estimator.layers.9.input_layernorm.to_weight.bias 153 1024
+cfm_decoder.model.diff_estimator.layers.9.post_attention_layernorm.to_weight.weight 154 1024 1024
+cfm_decoder.model.diff_estimator.layers.9.post_attention_layernorm.to_weight.bias 155 1024
+cfm_decoder.model.diff_estimator.layers.10.self_attn.q_proj.weight 156 1024 1024
+cfm_decoder.model.diff_estimator.layers.10.self_attn.k_proj.weight 157 1024 1024
+cfm_decoder.model.diff_estimator.layers.10.self_attn.v_proj.weight 158 1024 1024
+cfm_decoder.model.diff_estimator.layers.10.self_attn.o_proj.weight 159 1024 1024
+cfm_decoder.model.diff_estimator.layers.10.mlp.gate_proj.weight 160 4096 1024
+cfm_decoder.model.diff_estimator.layers.10.mlp.up_proj.weight 161 4096 1024
+cfm_decoder.model.diff_estimator.layers.10.mlp.down_proj.weight 162 1024 4096
+cfm_decoder.model.diff_estimator.layers.10.input_layernorm.to_weight.weight 163 1024 1024
+cfm_decoder.model.diff_estimator.layers.10.input_layernorm.to_weight.bias 164 1024
+cfm_decoder.model.diff_estimator.layers.10.post_attention_layernorm.to_weight.weight 165 1024 1024
+cfm_decoder.model.diff_estimator.layers.10.post_attention_layernorm.to_weight.bias 166 1024
+cfm_decoder.model.diff_estimator.layers.11.self_attn.q_proj.weight 167 1024 1024
+cfm_decoder.model.diff_estimator.layers.11.self_attn.k_proj.weight 168 1024 1024
+cfm_decoder.model.diff_estimator.layers.11.self_attn.v_proj.weight 169 1024 1024
+cfm_decoder.model.diff_estimator.layers.11.self_attn.o_proj.weight 170 1024 1024
+cfm_decoder.model.diff_estimator.layers.11.mlp.gate_proj.weight 171 4096 1024
+cfm_decoder.model.diff_estimator.layers.11.mlp.up_proj.weight 172 4096 1024
+cfm_decoder.model.diff_estimator.layers.11.mlp.down_proj.weight 173 1024 4096
+cfm_decoder.model.diff_estimator.layers.11.input_layernorm.to_weight.weight 174 1024 1024
+cfm_decoder.model.diff_estimator.layers.11.input_layernorm.to_weight.bias 175 1024
+cfm_decoder.model.diff_estimator.layers.11.post_attention_layernorm.to_weight.weight 176 1024 1024
+cfm_decoder.model.diff_estimator.layers.11.post_attention_layernorm.to_weight.bias 177 1024
+cfm_decoder.model.diff_estimator.layers.12.self_attn.q_proj.weight 178 1024 1024
+cfm_decoder.model.diff_estimator.layers.12.self_attn.k_proj.weight 179 1024 1024
+cfm_decoder.model.diff_estimator.layers.12.self_attn.v_proj.weight 180 1024 1024
+cfm_decoder.model.diff_estimator.layers.12.self_attn.o_proj.weight 181 1024 1024
+cfm_decoder.model.diff_estimator.layers.12.mlp.gate_proj.weight 182 4096 1024
+cfm_decoder.model.diff_estimator.layers.12.mlp.up_proj.weight 183 4096 1024
+cfm_decoder.model.diff_estimator.layers.12.mlp.down_proj.weight 184 1024 4096
+cfm_decoder.model.diff_estimator.layers.12.input_layernorm.to_weight.weight 185 1024 1024
+cfm_decoder.model.diff_estimator.layers.12.input_layernorm.to_weight.bias 186 1024
+cfm_decoder.model.diff_estimator.layers.12.post_attention_layernorm.to_weight.weight 187 1024 1024
+cfm_decoder.model.diff_estimator.layers.12.post_attention_layernorm.to_weight.bias 188 1024
+cfm_decoder.model.diff_estimator.layers.13.self_attn.q_proj.weight 189 1024 1024
+cfm_decoder.model.diff_estimator.layers.13.self_attn.k_proj.weight 190 1024 1024
+cfm_decoder.model.diff_estimator.layers.13.self_attn.v_proj.weight 191 1024 1024
+cfm_decoder.model.diff_estimator.layers.13.self_attn.o_proj.weight 192 1024 1024
+cfm_decoder.model.diff_estimator.layers.13.mlp.gate_proj.weight 193 4096 1024
+cfm_decoder.model.diff_estimator.layers.13.mlp.up_proj.weight 194 4096 1024
+cfm_decoder.model.diff_estimator.layers.13.mlp.down_proj.weight 195 1024 4096
+cfm_decoder.model.diff_estimator.layers.13.input_layernorm.to_weight.weight 196 1024 1024
+cfm_decoder.model.diff_estimator.layers.13.input_layernorm.to_weight.bias 197 1024
+cfm_decoder.model.diff_estimator.layers.13.post_attention_layernorm.to_weight.weight 198 1024 1024
+cfm_decoder.model.diff_estimator.layers.13.post_attention_layernorm.to_weight.bias 199 1024
+cfm_decoder.model.diff_estimator.layers.14.self_attn.q_proj.weight 200 1024 1024
+cfm_decoder.model.diff_estimator.layers.14.self_attn.k_proj.weight 201 1024 1024
+cfm_decoder.model.diff_estimator.layers.14.self_attn.v_proj.weight 202 1024 1024
+cfm_decoder.model.diff_estimator.layers.14.self_attn.o_proj.weight 203 1024 1024
+cfm_decoder.model.diff_estimator.layers.14.mlp.gate_proj.weight 204 4096 1024
+cfm_decoder.model.diff_estimator.layers.14.mlp.up_proj.weight 205 4096 1024
+cfm_decoder.model.diff_estimator.layers.14.mlp.down_proj.weight 206 1024 4096
+cfm_decoder.model.diff_estimator.layers.14.input_layernorm.to_weight.weight 207 1024 1024
+cfm_decoder.model.diff_estimator.layers.14.input_layernorm.to_weight.bias 208 1024
+cfm_decoder.model.diff_estimator.layers.14.post_attention_layernorm.to_weight.weight 209 1024 1024
+cfm_decoder.model.diff_estimator.layers.14.post_attention_layernorm.to_weight.bias 210 1024
+cfm_decoder.model.diff_estimator.layers.15.self_attn.q_proj.weight 211 1024 1024
+cfm_decoder.model.diff_estimator.layers.15.self_attn.k_proj.weight 212 1024 1024
+cfm_decoder.model.diff_estimator.layers.15.self_attn.v_proj.weight 213 1024 1024
+cfm_decoder.model.diff_estimator.layers.15.self_attn.o_proj.weight 214 1024 1024
+cfm_decoder.model.diff_estimator.layers.15.mlp.gate_proj.weight 215 4096 1024
+cfm_decoder.model.diff_estimator.layers.15.mlp.up_proj.weight 216 4096 1024
+cfm_decoder.model.diff_estimator.layers.15.mlp.down_proj.weight 217 1024 4096
+cfm_decoder.model.diff_estimator.layers.15.input_layernorm.to_weight.weight 218 1024 1024
+cfm_decoder.model.diff_estimator.layers.15.input_layernorm.to_weight.bias 219 1024
+cfm_decoder.model.diff_estimator.layers.15.post_attention_layernorm.to_weight.weight 220 1024 1024
+cfm_decoder.model.diff_estimator.layers.15.post_attention_layernorm.to_weight.bias 221 1024
+cfm_decoder.model.diff_estimator.layers.16.self_attn.q_proj.weight 222 1024 1024
+cfm_decoder.model.diff_estimator.layers.16.self_attn.k_proj.weight 223 1024 1024
+cfm_decoder.model.diff_estimator.layers.16.self_attn.v_proj.weight 224 1024 1024
+cfm_decoder.model.diff_estimator.layers.16.self_attn.o_proj.weight 225 1024 1024
+cfm_decoder.model.diff_estimator.layers.16.mlp.gate_proj.weight 226 4096 1024
+cfm_decoder.model.diff_estimator.layers.16.mlp.up_proj.weight 227 4096 1024
+cfm_decoder.model.diff_estimator.layers.16.mlp.down_proj.weight 228 1024 4096
+cfm_decoder.model.diff_estimator.layers.16.input_layernorm.to_weight.weight 229 1024 1024
+cfm_decoder.model.diff_estimator.layers.16.input_layernorm.to_weight.bias 230 1024
+cfm_decoder.model.diff_estimator.layers.16.post_attention_layernorm.to_weight.weight 231 1024 1024
+cfm_decoder.model.diff_estimator.layers.16.post_attention_layernorm.to_weight.bias 232 1024
+cfm_decoder.model.diff_estimator.layers.17.self_attn.q_proj.weight 233 1024 1024
+cfm_decoder.model.diff_estimator.layers.17.self_attn.k_proj.weight 234 1024 1024
+cfm_decoder.model.diff_estimator.layers.17.self_attn.v_proj.weight 235 1024 1024
+cfm_decoder.model.diff_estimator.layers.17.self_attn.o_proj.weight 236 1024 1024
+cfm_decoder.model.diff_estimator.layers.17.mlp.gate_proj.weight 237 4096 1024
+cfm_decoder.model.diff_estimator.layers.17.mlp.up_proj.weight 238 4096 1024
+cfm_decoder.model.diff_estimator.layers.17.mlp.down_proj.weight 239 1024 4096
+cfm_decoder.model.diff_estimator.layers.17.input_layernorm.to_weight.weight 240 1024 1024
+cfm_decoder.model.diff_estimator.layers.17.input_layernorm.to_weight.bias 241 1024
+cfm_decoder.model.diff_estimator.layers.17.post_attention_layernorm.to_weight.weight 242 1024 1024
+cfm_decoder.model.diff_estimator.layers.17.post_attention_layernorm.to_weight.bias 243 1024
+cfm_decoder.model.diff_estimator.layers.18.self_attn.q_proj.weight 244 1024 1024
+cfm_decoder.model.diff_estimator.layers.18.self_attn.k_proj.weight 245 1024 1024
+cfm_decoder.model.diff_estimator.layers.18.self_attn.v_proj.weight 246 1024 1024
+cfm_decoder.model.diff_estimator.layers.18.self_attn.o_proj.weight 247 1024 1024
+cfm_decoder.model.diff_estimator.layers.18.mlp.gate_proj.weight 248 4096 1024
+cfm_decoder.model.diff_estimator.layers.18.mlp.up_proj.weight 249 4096 1024
+cfm_decoder.model.diff_estimator.layers.18.mlp.down_proj.weight 250 1024 4096
+cfm_decoder.model.diff_estimator.layers.18.input_layernorm.to_weight.weight 251 1024 1024
+cfm_decoder.model.diff_estimator.layers.18.input_layernorm.to_weight.bias 252 1024
+cfm_decoder.model.diff_estimator.layers.18.post_attention_layernorm.to_weight.weight 253 1024 1024
+cfm_decoder.model.diff_estimator.layers.18.post_attention_layernorm.to_weight.bias 254 1024
+cfm_decoder.model.diff_estimator.layers.19.self_attn.q_proj.weight 255 1024 1024
+cfm_decoder.model.diff_estimator.layers.19.self_attn.k_proj.weight 256 1024 1024
+cfm_decoder.model.diff_estimator.layers.19.self_attn.v_proj.weight 257 1024 1024
+cfm_decoder.model.diff_estimator.layers.19.self_attn.o_proj.weight 258 1024 1024
+cfm_decoder.model.diff_estimator.layers.19.mlp.gate_proj.weight 259 4096 1024
+cfm_decoder.model.diff_estimator.layers.19.mlp.up_proj.weight 260 4096 1024
+cfm_decoder.model.diff_estimator.layers.19.mlp.down_proj.weight 261 1024 4096
+cfm_decoder.model.diff_estimator.layers.19.input_layernorm.to_weight.weight 262 1024 1024
+cfm_decoder.model.diff_estimator.layers.19.input_layernorm.to_weight.bias 263 1024
+cfm_decoder.model.diff_estimator.layers.19.post_attention_layernorm.to_weight.weight 264 1024 1024
+cfm_decoder.model.diff_estimator.layers.19.post_attention_layernorm.to_weight.bias 265 1024
+cfm_decoder.model.diff_estimator.layers.20.self_attn.q_proj.weight 266 1024 1024
+cfm_decoder.model.diff_estimator.layers.20.self_attn.k_proj.weight 267 1024 1024
+cfm_decoder.model.diff_estimator.layers.20.self_attn.v_proj.weight 268 1024 1024
+cfm_decoder.model.diff_estimator.layers.20.self_attn.o_proj.weight 269 1024 1024
+cfm_decoder.model.diff_estimator.layers.20.mlp.gate_proj.weight 270 4096 1024
+cfm_decoder.model.diff_estimator.layers.20.mlp.up_proj.weight 271 4096 1024
+cfm_decoder.model.diff_estimator.layers.20.mlp.down_proj.weight 272 1024 4096
+cfm_decoder.model.diff_estimator.layers.20.input_layernorm.to_weight.weight 273 1024 1024
+cfm_decoder.model.diff_estimator.layers.20.input_layernorm.to_weight.bias 274 1024
+cfm_decoder.model.diff_estimator.layers.20.post_attention_layernorm.to_weight.weight 275 1024 1024
+cfm_decoder.model.diff_estimator.layers.20.post_attention_layernorm.to_weight.bias 276 1024
+cfm_decoder.model.diff_estimator.layers.21.self_attn.q_proj.weight 277 1024 1024
+cfm_decoder.model.diff_estimator.layers.21.self_attn.k_proj.weight 278 1024 1024
+cfm_decoder.model.diff_estimator.layers.21.self_attn.v_proj.weight 279 1024 1024
+cfm_decoder.model.diff_estimator.layers.21.self_attn.o_proj.weight 280 1024 1024
+cfm_decoder.model.diff_estimator.layers.21.mlp.gate_proj.weight 281 4096 1024
+cfm_decoder.model.diff_estimator.layers.21.mlp.up_proj.weight 282 4096 1024
+cfm_decoder.model.diff_estimator.layers.21.mlp.down_proj.weight 283 1024 4096
+cfm_decoder.model.diff_estimator.layers.21.input_layernorm.to_weight.weight 284 1024 1024
+cfm_decoder.model.diff_estimator.layers.21.input_layernorm.to_weight.bias 285 1024
+cfm_decoder.model.diff_estimator.layers.21.post_attention_layernorm.to_weight.weight 286 1024 1024
+cfm_decoder.model.diff_estimator.layers.21.post_attention_layernorm.to_weight.bias 287 1024
+cfm_decoder.model.diff_estimator.norm.to_weight.weight 288 1024 1024
+cfm_decoder.model.diff_estimator.norm.to_weight.bias 289 1024
+cfm_decoder.model.diff_estimator.diff_step_mlp.0.weight 290 4096 1024
+cfm_decoder.model.diff_estimator.diff_step_mlp.0.bias 291 4096
+cfm_decoder.model.diff_estimator.diff_step_mlp.2.weight 292 1024 4096
+cfm_decoder.model.diff_estimator.diff_step_mlp.2.bias 293 1024
+cfm_decoder.model.diff_estimator.cond_mlp.0.weight 294 4096 1024
+cfm_decoder.model.diff_estimator.cond_mlp.0.bias 295 4096
+cfm_decoder.model.diff_estimator.cond_mlp.2.weight 296 1024 4096
+cfm_decoder.model.diff_estimator.cond_mlp.2.bias 297 1024
+cfm_decoder.model.diff_estimator.mel_mlp.0.weight 298 4096 128
+cfm_decoder.model.diff_estimator.mel_mlp.0.bias 299 4096
+cfm_decoder.model.diff_estimator.mel_mlp.2.weight 300 1024 4096
+cfm_decoder.model.diff_estimator.mel_mlp.2.bias 301 1024
+cfm_decoder.model.diff_estimator.mel_out_mlp.0.weight 302 4096 1024
+cfm_decoder.model.diff_estimator.mel_out_mlp.0.bias 303 4096
+cfm_decoder.model.diff_estimator.mel_out_mlp.2.weight 304 128 4096
+cfm_decoder.model.diff_estimator.mel_out_mlp.2.bias 305 128
+mel.model.mel_basis 306 128 961
+mel.model.hann_window 307 1920
+vocoder.model.backbone.embed.weight 308 1024 128 7
+vocoder.model.backbone.embed.bias 309 1024
+vocoder.model.backbone.norm.weight 310 1024
+vocoder.model.backbone.norm.bias 311 1024
+vocoder.model.backbone.convnext.0.gamma 312 1024
+vocoder.model.backbone.convnext.0.dwconv.weight 313 1024 1 7
+vocoder.model.backbone.convnext.0.dwconv.bias 314 1024
+vocoder.model.backbone.convnext.0.norm.weight 315 1024
+vocoder.model.backbone.convnext.0.norm.bias 316 1024
+vocoder.model.backbone.convnext.0.pwconv1.weight 317 4096 1024
+vocoder.model.backbone.convnext.0.pwconv1.bias 318 4096
+vocoder.model.backbone.convnext.0.pwconv2.weight 319 1024 4096
+vocoder.model.backbone.convnext.0.pwconv2.bias 320 1024
+vocoder.model.backbone.convnext.1.gamma 321 1024
+vocoder.model.backbone.convnext.1.dwconv.weight 322 1024 1 7
+vocoder.model.backbone.convnext.1.dwconv.bias 323 1024
+vocoder.model.backbone.convnext.1.norm.weight 324 1024
+vocoder.model.backbone.convnext.1.norm.bias 325 1024
+vocoder.model.backbone.convnext.1.pwconv1.weight 326 4096 1024
+vocoder.model.backbone.convnext.1.pwconv1.bias 327 4096
+vocoder.model.backbone.convnext.1.pwconv2.weight 328 1024 4096
+vocoder.model.backbone.convnext.1.pwconv2.bias 329 1024
+vocoder.model.backbone.convnext.2.gamma 330 1024
+vocoder.model.backbone.convnext.2.dwconv.weight 331 1024 1 7
+vocoder.model.backbone.convnext.2.dwconv.bias 332 1024
+vocoder.model.backbone.convnext.2.norm.weight 333 1024
+vocoder.model.backbone.convnext.2.norm.bias 334 1024
+vocoder.model.backbone.convnext.2.pwconv1.weight 335 4096 1024
+vocoder.model.backbone.convnext.2.pwconv1.bias 336 4096
+vocoder.model.backbone.convnext.2.pwconv2.weight 337 1024 4096
+vocoder.model.backbone.convnext.2.pwconv2.bias 338 1024
+vocoder.model.backbone.convnext.3.gamma 339 1024
+vocoder.model.backbone.convnext.3.dwconv.weight 340 1024 1 7
+vocoder.model.backbone.convnext.3.dwconv.bias 341 1024
+vocoder.model.backbone.convnext.3.norm.weight 342 1024
+vocoder.model.backbone.convnext.3.norm.bias 343 1024
+vocoder.model.backbone.convnext.3.pwconv1.weight 344 4096 1024
+vocoder.model.backbone.convnext.3.pwconv1.bias 345 4096
+vocoder.model.backbone.convnext.3.pwconv2.weight 346 1024 4096
+vocoder.model.backbone.convnext.3.pwconv2.bias 347 1024
+vocoder.model.backbone.convnext.4.gamma 348 1024
+vocoder.model.backbone.convnext.4.dwconv.weight 349 1024 1 7
+vocoder.model.backbone.convnext.4.dwconv.bias 350 1024
+vocoder.model.backbone.convnext.4.norm.weight 351 1024
+vocoder.model.backbone.convnext.4.norm.bias 352 1024
+vocoder.model.backbone.convnext.4.pwconv1.weight 353 4096 1024
+vocoder.model.backbone.convnext.4.pwconv1.bias 354 4096
+vocoder.model.backbone.convnext.4.pwconv2.weight 355 1024 4096
+vocoder.model.backbone.convnext.4.pwconv2.bias 356 1024
+vocoder.model.backbone.convnext.5.gamma 357 1024
+vocoder.model.backbone.convnext.5.dwconv.weight 358 1024 1 7
+vocoder.model.backbone.convnext.5.dwconv.bias 359 1024
+vocoder.model.backbone.convnext.5.norm.weight 360 1024
+vocoder.model.backbone.convnext.5.norm.bias 361 1024
+vocoder.model.backbone.convnext.5.pwconv1.weight 362 4096 1024
+vocoder.model.backbone.convnext.5.pwconv1.bias 363 4096
+vocoder.model.backbone.convnext.5.pwconv2.weight 364 1024 4096
+vocoder.model.backbone.convnext.5.pwconv2.bias 365 1024
+vocoder.model.backbone.convnext.6.gamma 366 1024
+vocoder.model.backbone.convnext.6.dwconv.weight 367 1024 1 7
+vocoder.model.backbone.convnext.6.dwconv.bias 368 1024
+vocoder.model.backbone.convnext.6.norm.weight 369 1024
+vocoder.model.backbone.convnext.6.norm.bias 370 1024
+vocoder.model.backbone.convnext.6.pwconv1.weight 371 4096 1024
+vocoder.model.backbone.convnext.6.pwconv1.bias 372 4096
+vocoder.model.backbone.convnext.6.pwconv2.weight 373 1024 4096
+vocoder.model.backbone.convnext.6.pwconv2.bias 374 1024
+vocoder.model.backbone.convnext.7.gamma 375 1024
+vocoder.model.backbone.convnext.7.dwconv.weight 376 1024 1 7
+vocoder.model.backbone.convnext.7.dwconv.bias 377 1024
+vocoder.model.backbone.convnext.7.norm.weight 378 1024
+vocoder.model.backbone.convnext.7.norm.bias 379 1024
+vocoder.model.backbone.convnext.7.pwconv1.weight 380 4096 1024
+vocoder.model.backbone.convnext.7.pwconv1.bias 381 4096
+vocoder.model.backbone.convnext.7.pwconv2.weight 382 1024 4096
+vocoder.model.backbone.convnext.7.pwconv2.bias 383 1024
+vocoder.model.backbone.convnext.8.gamma 384 1024
+vocoder.model.backbone.convnext.8.dwconv.weight 385 1024 1 7
+vocoder.model.backbone.convnext.8.dwconv.bias 386 1024
+vocoder.model.backbone.convnext.8.norm.weight 387 1024
+vocoder.model.backbone.convnext.8.norm.bias 388 1024
+vocoder.model.backbone.convnext.8.pwconv1.weight 389 4096 1024
+vocoder.model.backbone.convnext.8.pwconv1.bias 390 4096
+vocoder.model.backbone.convnext.8.pwconv2.weight 391 1024 4096
+vocoder.model.backbone.convnext.8.pwconv2.bias 392 1024
+vocoder.model.backbone.convnext.9.gamma 393 1024
+vocoder.model.backbone.convnext.9.dwconv.weight 394 1024 1 7
+vocoder.model.backbone.convnext.9.dwconv.bias 395 1024
+vocoder.model.backbone.convnext.9.norm.weight 396 1024
+vocoder.model.backbone.convnext.9.norm.bias 397 1024
+vocoder.model.backbone.convnext.9.pwconv1.weight 398 4096 1024
+vocoder.model.backbone.convnext.9.pwconv1.bias 399 4096
+vocoder.model.backbone.convnext.9.pwconv2.weight 400 1024 4096
+vocoder.model.backbone.convnext.9.pwconv2.bias 401 1024
+vocoder.model.backbone.convnext.10.gamma 402 1024
+vocoder.model.backbone.convnext.10.dwconv.weight 403 1024 1 7
+vocoder.model.backbone.convnext.10.dwconv.bias 404 1024
+vocoder.model.backbone.convnext.10.norm.weight 405 1024
+vocoder.model.backbone.convnext.10.norm.bias 406 1024
+vocoder.model.backbone.convnext.10.pwconv1.weight 407 4096 1024
+vocoder.model.backbone.convnext.10.pwconv1.bias 408 4096
+vocoder.model.backbone.convnext.10.pwconv2.weight 409 1024 4096
+vocoder.model.backbone.convnext.10.pwconv2.bias 410 1024
+vocoder.model.backbone.convnext.11.gamma 411 1024
+vocoder.model.backbone.convnext.11.dwconv.weight 412 1024 1 7
+vocoder.model.backbone.convnext.11.dwconv.bias 413 1024
+vocoder.model.backbone.convnext.11.norm.weight 414 1024
+vocoder.model.backbone.convnext.11.norm.bias 415 1024
+vocoder.model.backbone.convnext.11.pwconv1.weight 416 4096 1024
+vocoder.model.backbone.convnext.11.pwconv1.bias 417 4096
+vocoder.model.backbone.convnext.11.pwconv2.weight 418 1024 4096
+vocoder.model.backbone.convnext.11.pwconv2.bias 419 1024
+vocoder.model.backbone.convnext.12.gamma 420 1024
+vocoder.model.backbone.convnext.12.dwconv.weight 421 1024 1 7
+vocoder.model.backbone.convnext.12.dwconv.bias 422 1024
+vocoder.model.backbone.convnext.12.norm.weight 423 1024
+vocoder.model.backbone.convnext.12.norm.bias 424 1024
+vocoder.model.backbone.convnext.12.pwconv1.weight 425 4096 1024
+vocoder.model.backbone.convnext.12.pwconv1.bias 426 4096
+vocoder.model.backbone.convnext.12.pwconv2.weight 427 1024 4096
+vocoder.model.backbone.convnext.12.pwconv2.bias 428 1024
+vocoder.model.backbone.convnext.13.gamma 429 1024
+vocoder.model.backbone.convnext.13.dwconv.weight 430 1024 1 7
+vocoder.model.backbone.convnext.13.dwconv.bias 431 1024
+vocoder.model.backbone.convnext.13.norm.weight 432 1024
+vocoder.model.backbone.convnext.13.norm.bias 433 1024
+vocoder.model.backbone.convnext.13.pwconv1.weight 434 4096 1024
+vocoder.model.backbone.convnext.13.pwconv1.bias 435 4096
+vocoder.model.backbone.convnext.13.pwconv2.weight 436 1024 4096
+vocoder.model.backbone.convnext.13.pwconv2.bias 437 1024
+vocoder.model.backbone.convnext.14.gamma 438 1024
+vocoder.model.backbone.convnext.14.dwconv.weight 439 1024 1 7
+vocoder.model.backbone.convnext.14.dwconv.bias 440 1024
+vocoder.model.backbone.convnext.14.norm.weight 441 1024
+vocoder.model.backbone.convnext.14.norm.bias 442 1024
+vocoder.model.backbone.convnext.14.pwconv1.weight 443 4096 1024
+vocoder.model.backbone.convnext.14.pwconv1.bias 444 4096
+vocoder.model.backbone.convnext.14.pwconv2.weight 445 1024 4096
+vocoder.model.backbone.convnext.14.pwconv2.bias 446 1024
+vocoder.model.backbone.convnext.15.gamma 447 1024
+vocoder.model.backbone.convnext.15.dwconv.weight 448 1024 1 7
+vocoder.model.backbone.convnext.15.dwconv.bias 449 1024
+vocoder.model.backbone.convnext.15.norm.weight 450 1024
+vocoder.model.backbone.convnext.15.norm.bias 451 1024
+vocoder.model.backbone.convnext.15.pwconv1.weight 452 4096 1024
+vocoder.model.backbone.convnext.15.pwconv1.bias 453 4096
+vocoder.model.backbone.convnext.15.pwconv2.weight 454 1024 4096
+vocoder.model.backbone.convnext.15.pwconv2.bias 455 1024
+vocoder.model.backbone.convnext.16.gamma 456 1024
+vocoder.model.backbone.convnext.16.dwconv.weight 457 1024 1 7
+vocoder.model.backbone.convnext.16.dwconv.bias 458 1024
+vocoder.model.backbone.convnext.16.norm.weight 459 1024
+vocoder.model.backbone.convnext.16.norm.bias 460 1024
+vocoder.model.backbone.convnext.16.pwconv1.weight 461 4096 1024
+vocoder.model.backbone.convnext.16.pwconv1.bias 462 4096
+vocoder.model.backbone.convnext.16.pwconv2.weight 463 1024 4096
+vocoder.model.backbone.convnext.16.pwconv2.bias 464 1024
+vocoder.model.backbone.convnext.17.gamma 465 1024
+vocoder.model.backbone.convnext.17.dwconv.weight 466 1024 1 7
+vocoder.model.backbone.convnext.17.dwconv.bias 467 1024
+vocoder.model.backbone.convnext.17.norm.weight 468 1024
+vocoder.model.backbone.convnext.17.norm.bias 469 1024
+vocoder.model.backbone.convnext.17.pwconv1.weight 470 4096 1024
+vocoder.model.backbone.convnext.17.pwconv1.bias 471 4096
+vocoder.model.backbone.convnext.17.pwconv2.weight 472 1024 4096
+vocoder.model.backbone.convnext.17.pwconv2.bias 473 1024
+vocoder.model.backbone.convnext.18.gamma 474 1024
+vocoder.model.backbone.convnext.18.dwconv.weight 475 1024 1 7
+vocoder.model.backbone.convnext.18.dwconv.bias 476 1024
+vocoder.model.backbone.convnext.18.norm.weight 477 1024
+vocoder.model.backbone.convnext.18.norm.bias 478 1024
+vocoder.model.backbone.convnext.18.pwconv1.weight 479 4096 1024
+vocoder.model.backbone.convnext.18.pwconv1.bias 480 4096
+vocoder.model.backbone.convnext.18.pwconv2.weight 481 1024 4096
+vocoder.model.backbone.convnext.18.pwconv2.bias 482 1024
+vocoder.model.backbone.convnext.19.gamma 483 1024
+vocoder.model.backbone.convnext.19.dwconv.weight 484 1024 1 7
+vocoder.model.backbone.convnext.19.dwconv.bias 485 1024
+vocoder.model.backbone.convnext.19.norm.weight 486 1024
+vocoder.model.backbone.convnext.19.norm.bias 487 1024
+vocoder.model.backbone.convnext.19.pwconv1.weight 488 4096 1024
+vocoder.model.backbone.convnext.19.pwconv1.bias 489 4096
+vocoder.model.backbone.convnext.19.pwconv2.weight 490 1024 4096
+vocoder.model.backbone.convnext.19.pwconv2.bias 491 1024
+vocoder.model.backbone.convnext.20.gamma 492 1024
+vocoder.model.backbone.convnext.20.dwconv.weight 493 1024 1 7
+vocoder.model.backbone.convnext.20.dwconv.bias 494 1024
+vocoder.model.backbone.convnext.20.norm.weight 495 1024
+vocoder.model.backbone.convnext.20.norm.bias 496 1024
+vocoder.model.backbone.convnext.20.pwconv1.weight 497 4096 1024
+vocoder.model.backbone.convnext.20.pwconv1.bias 498 4096
+vocoder.model.backbone.convnext.20.pwconv2.weight 499 1024 4096
+vocoder.model.backbone.convnext.20.pwconv2.bias 500 1024
+vocoder.model.backbone.convnext.21.gamma 501 1024
+vocoder.model.backbone.convnext.21.dwconv.weight 502 1024 1 7
+vocoder.model.backbone.convnext.21.dwconv.bias 503 1024
+vocoder.model.backbone.convnext.21.norm.weight 504 1024
+vocoder.model.backbone.convnext.21.norm.bias 505 1024
+vocoder.model.backbone.convnext.21.pwconv1.weight 506 4096 1024
+vocoder.model.backbone.convnext.21.pwconv1.bias 507 4096
+vocoder.model.backbone.convnext.21.pwconv2.weight 508 1024 4096
+vocoder.model.backbone.convnext.21.pwconv2.bias 509 1024
+vocoder.model.backbone.convnext.22.gamma 510 1024
+vocoder.model.backbone.convnext.22.dwconv.weight 511 1024 1 7
+vocoder.model.backbone.convnext.22.dwconv.bias 512 1024
+vocoder.model.backbone.convnext.22.norm.weight 513 1024
+vocoder.model.backbone.convnext.22.norm.bias 514 1024
+vocoder.model.backbone.convnext.22.pwconv1.weight 515 4096 1024
+vocoder.model.backbone.convnext.22.pwconv1.bias 516 4096
+vocoder.model.backbone.convnext.22.pwconv2.weight 517 1024 4096
+vocoder.model.backbone.convnext.22.pwconv2.bias 518 1024
+vocoder.model.backbone.convnext.23.gamma 519 1024
+vocoder.model.backbone.convnext.23.dwconv.weight 520 1024 1 7
+vocoder.model.backbone.convnext.23.dwconv.bias 521 1024
+vocoder.model.backbone.convnext.23.norm.weight 522 1024
+vocoder.model.backbone.convnext.23.norm.bias 523 1024
+vocoder.model.backbone.convnext.23.pwconv1.weight 524 4096 1024
+vocoder.model.backbone.convnext.23.pwconv1.bias 525 4096
+vocoder.model.backbone.convnext.23.pwconv2.weight 526 1024 4096
+vocoder.model.backbone.convnext.23.pwconv2.bias 527 1024
+vocoder.model.backbone.convnext.24.gamma 528 1024
+vocoder.model.backbone.convnext.24.dwconv.weight 529 1024 1 7
+vocoder.model.backbone.convnext.24.dwconv.bias 530 1024
+vocoder.model.backbone.convnext.24.norm.weight 531 1024
+vocoder.model.backbone.convnext.24.norm.bias 532 1024
+vocoder.model.backbone.convnext.24.pwconv1.weight 533 4096 1024
+vocoder.model.backbone.convnext.24.pwconv1.bias 534 4096
+vocoder.model.backbone.convnext.24.pwconv2.weight 535 1024 4096
+vocoder.model.backbone.convnext.24.pwconv2.bias 536 1024
+vocoder.model.backbone.convnext.25.gamma 537 1024
+vocoder.model.backbone.convnext.25.dwconv.weight 538 1024 1 7
+vocoder.model.backbone.convnext.25.dwconv.bias 539 1024
+vocoder.model.backbone.convnext.25.norm.weight 540 1024
+vocoder.model.backbone.convnext.25.norm.bias 541 1024
+vocoder.model.backbone.convnext.25.pwconv1.weight 542 4096 1024
+vocoder.model.backbone.convnext.25.pwconv1.bias 543 4096
+vocoder.model.backbone.convnext.25.pwconv2.weight 544 1024 4096
+vocoder.model.backbone.convnext.25.pwconv2.bias 545 1024
+vocoder.model.backbone.convnext.26.gamma 546 1024
+vocoder.model.backbone.convnext.26.dwconv.weight 547 1024 1 7
+vocoder.model.backbone.convnext.26.dwconv.bias 548 1024
+vocoder.model.backbone.convnext.26.norm.weight 549 1024
+vocoder.model.backbone.convnext.26.norm.bias 550 1024
+vocoder.model.backbone.convnext.26.pwconv1.weight 551 4096 1024
+vocoder.model.backbone.convnext.26.pwconv1.bias 552 4096
+vocoder.model.backbone.convnext.26.pwconv2.weight 553 1024 4096
+vocoder.model.backbone.convnext.26.pwconv2.bias 554 1024
+vocoder.model.backbone.convnext.27.gamma 555 1024
+vocoder.model.backbone.convnext.27.dwconv.weight 556 1024 1 7
+vocoder.model.backbone.convnext.27.dwconv.bias 557 1024
+vocoder.model.backbone.convnext.27.norm.weight 558 1024
+vocoder.model.backbone.convnext.27.norm.bias 559 1024
+vocoder.model.backbone.convnext.27.pwconv1.weight 560 4096 1024
+vocoder.model.backbone.convnext.27.pwconv1.bias 561 4096
+vocoder.model.backbone.convnext.27.pwconv2.weight 562 1024 4096
+vocoder.model.backbone.convnext.27.pwconv2.bias 563 1024
+vocoder.model.backbone.convnext.28.gamma 564 1024
+vocoder.model.backbone.convnext.28.dwconv.weight 565 1024 1 7
+vocoder.model.backbone.convnext.28.dwconv.bias 566 1024
+vocoder.model.backbone.convnext.28.norm.weight 567 1024
+vocoder.model.backbone.convnext.28.norm.bias 568 1024
+vocoder.model.backbone.convnext.28.pwconv1.weight 569 4096 1024
+vocoder.model.backbone.convnext.28.pwconv1.bias 570 4096
+vocoder.model.backbone.convnext.28.pwconv2.weight 571 1024 4096
+vocoder.model.backbone.convnext.28.pwconv2.bias 572 1024
+vocoder.model.backbone.convnext.29.gamma 573 1024
+vocoder.model.backbone.convnext.29.dwconv.weight 574 1024 1 7
+vocoder.model.backbone.convnext.29.dwconv.bias 575 1024
+vocoder.model.backbone.convnext.29.norm.weight 576 1024
+vocoder.model.backbone.convnext.29.norm.bias 577 1024
+vocoder.model.backbone.convnext.29.pwconv1.weight 578 4096 1024
+vocoder.model.backbone.convnext.29.pwconv1.bias 579 4096
+vocoder.model.backbone.convnext.29.pwconv2.weight 580 1024 4096
+vocoder.model.backbone.convnext.29.pwconv2.bias 581 1024
+vocoder.model.backbone.final_layer_norm.weight 582 1024
+vocoder.model.backbone.final_layer_norm.bias 583 1024
+vocoder.model.head.out.weight 584 1922 1024
+vocoder.model.head.out.bias 585 1922
+vocoder.model.head.istft.window 586 1920
+cfm_decoder.model.diff_estimator.interval.weight 587 1024 1024

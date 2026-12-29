@@ -67,6 +67,8 @@ pub enum Action {
     /// Choose files for a sampler, or these that were dropped on it, for the
     /// part of it that is chosen.
     Sample(String, Vec<std::path::PathBuf>, usize),
+    /// Bring the voices that sing aside to this computer, or stop bringing them.
+    Voices(bool),
     /// A sound of the library of recorded instruments, in a module or in a new one.
     Library(Option<String>, &'static str),
 }
@@ -285,7 +287,7 @@ fn height(module: &Module, back: bool, wide: f32) -> f32 {
     if module.spec().place == Place::Desk {
         return HEAD;
     }
-    HEAD + layout(module.spec(), 0, wide).1 + 2.0 * GAP
+    HEAD + layout(module.spec(), screen::side(module), wide).1 + 2.0 * GAP
 }
 
 fn cable_color(from: &PortRef, signal: SignalKind) -> Color32 {
@@ -549,7 +551,7 @@ impl Rack {
                 screen::show(ui, area, module, project, takes, controller, actions);
             }
         }
-        let (groups, _) = layout(spec, screen::page(ui, &module.id), face.width() + 2.0 * EAR + 2.0 * GAP);
+        let (groups, _) = layout(spec, screen::page(ui, &module.id).max(screen::side(module)), face.width() + 2.0 * EAR + 2.0 * GAP);
         for group in groups {
             let rect = group.rect.translate(face.min.to_vec2());
             let params: &[Param] = &spec.params[group.params];

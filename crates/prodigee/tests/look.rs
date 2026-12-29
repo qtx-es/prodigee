@@ -1,21 +1,15 @@
 //! Pictures of each view, in the sizes of real screens, to look at them.
 //! `PRODIGEE_SHOTS=dir cargo test -p prodigee --test look -- --ignored`
 
-use anthropic::transport::mock::MockHttpClient;
 use eframe::egui::{Key, Modifiers, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use prodigee::app::App;
-use prodigee_ai::Assistant;
 use prodigee_core::project::Project;
 use prodigee_core::{demo, songs::SONGS};
 
 fn open(project: Project, wide: f32, tall: f32) -> Harness<'static, App> {
-    let api = MockHttpClient::new();
-    let mut h = Harness::builder().with_size(vec2(wide, tall)).with_step_dt(1.0 / 60.0).build_eframe(move |cx| {
-        let client = api.client();
-        App::with_assistant(&cx.egui_ctx, project, Assistant::with_client(move || Ok(client.clone()), || {}))
-    });
+    let mut h = Harness::builder().with_size(vec2(wide, tall)).with_step_dt(1.0 / 60.0).build_eframe(move |cx| App::plain(&cx.egui_ctx, project));
     h.run_steps(4);
     h
 }

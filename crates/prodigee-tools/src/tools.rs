@@ -1,4 +1,3 @@
-use anthropic::types::beta::messages::{BetaTool, BetaToolInputSchema};
 use prodigee_core::catalog::CATALOG;
 use prodigee_core::modules::player::chords::{MASKS, SCALES};
 use prodigee_core::ops::Op;
@@ -121,7 +120,7 @@ fn schema() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "summary": {"type": "string", "description": "What this does, in a few words and in the person's language. It is shown in the chat and in undo"},
+            "summary": {"type": "string", "description": "What this does, in a few words and in the person's language. It is shown in the window and in undo"},
             "ops": {"type": "array", "items": {"anyOf": [
                 op("add", &["kind", "id"], json!({"kind": {"anyOf": [{"enum": kinds}, {"type": "string", "description": "A plugin of this computer, as `plugins` writes it"}]}, "id": id, "params": params})),
                 op("remove", &["id"], json!({"id": id})),
@@ -274,8 +273,4 @@ pub fn listed() -> Vec<Tool> {
         ),
         tool("get_rack", "The state of the project now, in case the person changed something while you worked.", json!({"type": "object", "properties": {}})),
     ]
-}
-
-pub fn all() -> impl Iterator<Item = BetaTool> {
-    listed().into_iter().map(|t| BetaTool::new(t.name, BetaToolInputSchema::from_raw(t.schema)).description(t.about.to_string()).eager_input_streaming(true))
 }

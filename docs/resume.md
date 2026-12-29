@@ -26,6 +26,7 @@ All that was asked for is done, tested and in `main`. There is nothing half made
 ## What was decided, and why
 
 - **Only `Op`s change a project**, in lists that are applied whole or not at all. Nothing else may write in it: undo, checks and files depend on that.
+- **The program does not talk with any model by itself.** There was a chat, and it was taken out: whoever wants an assistant uses their own, by the Model Context Protocol (`prodigee-tools`, `outside.rs`, `mcp.rs`).
 - **The audio thread does not allocate or wait.** What is slow to make is made when the module is built.
 - **Everything inside is 64 bits.**
 - **Only recordings with a free license in the repository**, which are those of `library/`: public domain, or those that only ask to be named. Songs keep their names (`library/…`) and not their sound; `Document`, `file::load` and the demo songs fill them in with `library::fill`.
@@ -63,6 +64,13 @@ All that was asked for is done, tested and in `main`. There is nothing half made
 - Dead strokes (`scratch`): the blow of a real stroke, closed in some milliseconds. In a song the hand is down in the eighths and up in the sixteenths between them.
 - What is missing: a judge that is not a measurement.
 
+### How much it costs, and how late it is
+
+- `CREW=1 cargo test --release -p prodigee-core --test cost -- --ignored --nocapture` says what each module and each song take of a core, and how late a song comes out. Without `CREW`, in one thread.
+- **What repeats goes in blocks**: a line of echo longer than 64 samples is read whole before it is written (`Delay::read_later`, `Delay::add`), which the compiler turns into four at once. The 220 reflections of `rise`, in `skies`, cost four times less like that.
+- **`Quiet`** makes 0 of the numbers that are almost 0 in each module: without it, a tail that ends takes much longer than one that sounds.
+- **The buffer of the card** is chosen in the menu Audio, which says how much of the delay is of the card and how much of the song. The threads of the sound ask to go first (`hurry`); the system has to allow it, in Linux with the limit `rtprio`.
+
 ### Keys that seem guitars
 
 - The electric piano has `Under a fuzz`, the distortions have `Keys with weight` and `Keys with teeth`, and the amplifiers `Keys, middle` and `Keys, sides`. A demo song had them in place of its guitars, and it did not work: they are not for that. What makes it bite is to take the bass away **before** the fuzz (180 to 300 Hz) and push near 1.3 kHz: with the bass inside, all that comes out is below 250 Hz.
@@ -77,7 +85,16 @@ All that was asked for is done, tested and in `main`. There is nothing half made
 - **`picture.rs`** draws a group of knobs that is an envelope (Attack, Decay, Sustain, Release) or a filter (Cutoff or Freq in Hz, with Reso): a new module has it by itself if its knobs have those names. `rack::balanced` shares the groups among the rows.
 - After touching it, look at the pictures of the test `look`, at 1000, 1440 and 1920 points of width.
 
-### The singer
+### The singer of the studio
+
+- **`sung.rs` cuts the clips in phrases** and gives each one a key, made of all that changes how it is sung: voice, words, notes and take, but not the level nor where it is. What was sung is kept by that key, in memory, in `~/.cache/prodigee/sung`, in the file of the song and, for the demo songs, in `library/sung`. If how a phrase is made changes, `EDITION` has to go up.
+- **`prodigee-voice` has the network**, written here (`net.rs`, `model.rs`), without other programs: it gives the same as the published one, with an error under 1 % (`tests/same.rs`). `choir.rs` sings what is missing, with half of the cores, and forgets the network after two minutes of nothing to do.
+- **The plan has the phrases as clips** (`Sound::Sung`): no delay in the engine, and nothing to calculate.
+- **After changing the words or the melody of a demo song** its phrases have to be sung again: `PRODIGEE_VOICES=folder SONG=light cargo test --release -p prodigee-voice --test demos -- --ignored --nocapture`, and the old files erased. A test says if one is missing.
+- Spanish was taught here. How, and what went wrong on the way, is in `tools/voices/studio/README.md`.
+- Its judge was a speech recognizer, not an ear.
+
+### The singer, live
 
 - **What makes it alive was measured.** Against long notes of 20 real singers, the first voice had the pitch five times too still, harmonics that changed three times less, and pulses that were too sharp, which is what buzzes. Now each pulse is spread in time (`spread`), the pitch and seven parts of the spectrum have their own small movements, and the air comes in puffs with the cords. If any of it is touched, measure it again the same way: drift, vibrato, how much each harmonic moves, and how pointed each band is inside of a period.
 
@@ -86,7 +103,7 @@ All that was asked for is done, tested and in `main`. There is nothing half made
 - **It declares 0.45 s of delay** and with that it knows what comes: the consonants are placed before the note, and shortened if they do not fit (`Singer::say`).
 - **To make a voice**: sentences read by one person at 48 kHz, and the moment of each sound in them, by the Montreal Forced Aligner (`align/<name>/s/*.wav` with its `.lab`, and `out/<name>/s/*.TextGrid`); then `tools/voices/build.py work out`. Some 400 sentences are enough. `words.py` makes the list of English. When the library of instruments is made again, `library/voices` has to stay.
 - **One's own voice** (`own.rs`, and its window in `studio.rs`) does the same without other programs: pitch, envelope and air of each sentence, and when each sound happens by moving the time of one of our voices that says the same text (`align`), three times, the last ones with the voice that is being made. Against the aligner of `tools/voices`, vowels start within 5 ms half of the times and 20 to 25 ms nine of ten. The pairs that were not read come from the nearest voice with the difference between both throats. The lines that are read are in `lines/`, ordered by how much each one adds.
-- **The syllables have to be as many as the notes**: the last ones are lost otherwise. `Project::spare_syllables` counts them, the panel and the assistant tell it, and the demo songs do not open with one of more. In a mix, what makes words clear is the level of the voice, little reverb and room for it near 2.3 kHz in guitars and choirs, in this order; turning all of the band down with a compressor did not help.
+- **The syllables have to be as many as the notes**: the last ones are lost otherwise. `Project::spare_syllables` counts them, the panel and the tools tell it, and the demo songs do not open with one of more. In a mix, what makes words clear is the level of the voice, little reverb and room for it near 2.3 kHz in guitars and choirs, in this order; turning all of the band down with a compressor did not help.
 - It was checked with a speech recognizer: alone, it writes nearly all of what the four of them sing. Very high or very breathy it understands less.
 
 ## How to check it
@@ -99,7 +116,7 @@ Build first, and then run the two halves at once; each one takes about a minute:
 
 Then, also at once:
 
-    cargo test -p prodigee -p prodigee-ai -p prodigee-plugins
+    cargo test -p prodigee -p prodigee-tools -p prodigee-plugins
     cargo test --release -p prodigee-core --lib --test songs
     cargo check -p prodigee --no-default-features --all-targets
     cargo build --release -p prodigee
@@ -124,7 +141,6 @@ Good to know:
 
 Nothing of this is urgent.
 
-1. **A neural voice.** It would be another engine for the same notes, words and knobs.
 1. **Listen.** The sounds were checked by measuring them, not by ear. The drum machines are the ones that most need an opinion, and the digital one was only tried with test tones as recordings. In the library, the joints of the loops of strings and the balance of the demo song are what an ear should judge.
 2. **Try with real machines**: sound cards with more than two outputs, MIDI keyboards and clocks, and the immersive file in a renderer made by others.
 3. **Other programs in the open window** work only where there are Unix sockets; elsewhere, only the way without a window.

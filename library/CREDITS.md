@@ -21,3 +21,5 @@ They were cut, tuned, evened, looped and compressed by `tools/library/build.py`.
 | [jRhodes3d](https://github.com/sfzinstruments/jlearman.jRhodes3d) | Jeff Learman | CC BY 4.0 |
 | [Spanish Classical Guitar](https://freepats.zenvoid.org/Guitar/SpanishClassicalGuitar/SpanishClassicalGuitar-SFZ+FLAC-20190618.7z) | FreePats project | CC0 1.0 |
 | [Button Accordion HN](https://github.com/freepats/button-accordion-HN/releases/download/2024-03-29/ButtonAccordionHN-SFZ+FLAC-20240329.7z) | FreePats project (Jeff Stauffer, Piotr Barz, michael02022) | CC0 1.0 |
+
+The voices of the Singer have their own list: [voices/CREDITS.md](voices/CREDITS.md).

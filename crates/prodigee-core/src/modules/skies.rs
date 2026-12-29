@@ -1,4 +1,4 @@
-use super::reverb::{hadamard, pass};
+use super::reverb::{hadamard_all, pass};
 use crate::catalog::{Place, Preset, Spec, Track, audio, choice, lin, log};
 use crate::dsp::{Biquad, BiquadState, Delay, Noise, db, pole, to_db};
 use crate::engine::{BLOCK, Context, Inputs, Processor, Signal};
@@ -312,10 +312,16 @@ impl Processor for Skies {
         let shade = pole(1.0 / (TAU * g(P::damp).min(4800.0)), cx.sr);
         let (l, r) = inputs.audio(0);
         let out = &mut out[0];
+        // all that goes into the tail, then the tail, a line after another, and
+        // then what comes out: the shortest line is longer than a block
+        let (mut sizes, mut softs, mut opens) = ([0.0; BLOCK], [0.0; BLOCK], [0.0; BLOCK]);
+        let (mut enters, mut earlies, mut wets) = ([[0.0; 2]; BLOCK], [[0.0; 2]; BLOCK], [[0.0; 2]; BLOCK]);
         for i in 0..BLOCK {
             self.size += (size - self.size) * glide;
             self.soft += (entrance - self.soft) * gate;
+            (sizes[i], softs[i]) = (self.size, self.soft);
             self.open = if self.now == want { (self.open + quick).min(1.0) } else { (self.open - quick).max(0.0) };
+            opens[i] = self.open;
             let x = [l[i], r[i]];
             let (mut enter, mut early) = ([0.0; 2], [0.0; 2]);
             for c in 0..2 {
@@ -333,16 +339,20 @@ impl Processor for Skies {
                     enter[c] = y * tail + early[c] * 0.3;
                 }
             }
-            if hits || rise > 0.0 {
-                for c in 0..2 {
-                    self.grown[c].push(enter[c]);
-                }
-                enter = [0, 1].map(|c| self.hits[c].iter().map(|(at, k)| self.grown[c].read(*at) * k).sum::<f64>());
+            (enters[i], earlies[i]) = (enter, early);
+        }
+        if hits || rise > 0.0 {
+            for c in 0..2 {
+                enters.iter().for_each(|x| self.grown[c].push(x[c]));
+                let mut all = [0.0; BLOCK];
+                self.hits[c].iter().for_each(|(at, k)| self.grown[c].add(*at, *k, &mut all));
+                enters.iter_mut().zip(all).for_each(|(x, y)| x[c] = y);
             }
-            let mut wet = [0.0; 2];
-            if hits {
-                wet = enter;
-            } else if sky == SPRING {
+        }
+        if hits {
+            wets = enters;
+        } else if sky == SPRING {
+            for (enter, wet) in enters.iter().zip(&mut wets) {
                 let x = (enter[0] + enter[1]) * 0.5;
                 for (k, (spring, (d, back))) in self.springs.iter_mut().zip(loops).enumerate() {
                     let old = spring.line.read_smooth(d);
@@ -367,8 +377,10 @@ impl Processor for Skies {
                     wet[1] += y * (1.0 - side);
                 }
                 let k = 1.2 * (1.0 - loops[1].1 * loops[1].1).max(0.02).powf(0.33);
-                wet = wet.map(|y| y * k);
-            } else {
+                *wet = wet.map(|y| y * k);
+            }
+        } else {
+            for enter in &mut enters {
                 // in a plate the highs run more than the lows
                 for step in &mut self.lag[..kind.lag] {
                     for (y, z) in enter.iter_mut().zip(step) {
@@ -377,34 +389,45 @@ impl Processor for Skies {
                         *y = new;
                     }
                 }
-                let mut echoes = [0.0; LINES];
-                let spread = self.size.min(1.4) / 1000.0 * cx.sr;
-                for (k, echo) in echoes.iter_mut().enumerate() {
-                    self.turn[k] = (self.turn[k] + rates[k]).fract();
-                    let t = self.turn[k] * 2.0 - 1.0;
-                    let moved = 4.0 * t * (1.0 - t.abs()) * depth;
-                    let y = self.lines[k].read_smooth(LENGTHS[k] * self.size / 1000.0 * cx.sr + moved + depth + 1.0);
-                    self.low[k] += (y - self.low[k]) * low;
-                    self.high[k] += (y - self.high[k]) * high;
-                    let y = self.low[k] * lows[k] + (self.high[k] - self.low[k]) * mids[k] + (y - self.high[k]) * highs[k];
-                    *echo = pass(&mut self.spread[k], y, SPREAD[k] * spread, k_spread);
-                }
-                for (k, e) in echoes.iter().enumerate() {
-                    wet[0] += if k & 1 == 0 { *e } else { 0.0 } * if k & 4 == 0 { 1.0 } else { -1.0 };
-                    wet[1] += if k & 1 == 1 { *e } else { 0.0 } * if k & 8 == 0 { 1.0 } else { -1.0 };
-                }
-                hadamard(&mut echoes);
-                for (k, (line, e)) in self.lines.iter_mut().zip(echoes).enumerate() {
-                    let sign = if k & 2 == 0 { 1.0 } else { -1.0 };
-                    line.push(e + enter[k & 1] * self.soft * sign);
-                }
-                wet = [0, 1].map(|c| wet[c] * make + early[c]);
             }
+            let mut echoes = [[0.0; BLOCK]; LINES];
+            for (k, echo) in echoes.iter_mut().enumerate() {
+                let (line, spread) = (&self.lines[k], &mut self.spread[k]);
+                let (mut turn, mut under, mut over) = (self.turn[k], self.low[k], self.high[k]);
+                for (i, (echo, size)) in echo.iter_mut().zip(&sizes).enumerate() {
+                    turn = (turn + rates[k]).fract();
+                    let t = turn * 2.0 - 1.0;
+                    let moved = 4.0 * t * (1.0 - t.abs()) * depth;
+                    let y = line.read_later(i, LENGTHS[k] * size / 1000.0 * cx.sr + moved + depth + 1.0);
+                    under += (y - under) * low;
+                    over += (y - over) * high;
+                    let y = under * lows[k] + (over - under) * mids[k] + (y - over) * highs[k];
+                    *echo = pass(spread, y, SPREAD[k] * (size.min(1.4) / 1000.0 * cx.sr), k_spread);
+                }
+                (self.turn[k], self.low[k], self.high[k]) = (turn, under, over);
+            }
+            for (k, echo) in echoes.iter().enumerate() {
+                let sign = if k & (4 << (k & 1)) == 0 { 1.0 } else { -1.0 };
+                wets.iter_mut().zip(echo).for_each(|(wet, e)| wet[k & 1] += e * sign);
+            }
+            hadamard_all(&mut echoes);
+            for (k, (line, echo)) in self.lines.iter_mut().zip(&echoes).enumerate() {
+                let sign = if k & 2 == 0 { 1.0 } else { -1.0 };
+                for ((e, enter), soft) in echo.iter().zip(&enters).zip(&softs) {
+                    line.push(e + enter[k & 1] * soft * sign);
+                }
+            }
+            for (wet, early) in wets.iter_mut().zip(&earlies) {
+                *wet = [0, 1].map(|c| wet[c] * make + early[c]);
+            }
+        }
+        for i in 0..BLOCK {
+            let (x, mut wet) = ([l[i], r[i]], wets[i]);
             let (middle, side) = ((wet[0] + wet[1]) * 0.5, (wet[0] - wet[1]) * 0.5 * width);
             wet = [middle + side, middle - side];
             for (wet, states) in wet.iter_mut().zip(&mut self.cuts) {
                 let y = cuts[0].tick(&mut states[0], *wet);
-                *wet = cuts[1].tick(&mut states[1], y) * self.open * kind.loud;
+                *wet = cuts[1].tick(&mut states[1], y) * opens[i] * kind.loud;
             }
             let mut gain = 1.0;
             if duck > 0.0 {

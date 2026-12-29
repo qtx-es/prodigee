@@ -158,6 +158,23 @@ pub(super) fn hadamard(x: &mut [f64; LINES]) {
     x.iter_mut().for_each(|x| *x *= 0.25);
 }
 
+/// The same with a block of each one, that goes much faster.
+pub(super) fn hadamard_all(x: &mut [[f64; BLOCK]; LINES]) {
+    let mut half = LINES / 2;
+    while half > 0 {
+        for pairs in x.chunks_exact_mut(half * 2) {
+            let (a, b) = pairs.split_at_mut(half);
+            for (a, b) in a.iter_mut().zip(b) {
+                for (a, b) in a.iter_mut().zip(b) {
+                    (*a, *b) = (*a + *b, *a - *b);
+                }
+            }
+        }
+        half /= 2;
+    }
+    x.as_flattened_mut().iter_mut().for_each(|x| *x *= 0.25);
+}
+
 impl Processor for Reverb {
     fn process(&mut self, cx: &Context, p: &[f64], inputs: &Inputs, out: &mut [Signal]) {
         let g = |i: P| p[i as usize];

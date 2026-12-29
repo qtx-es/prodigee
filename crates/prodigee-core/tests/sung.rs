@@ -1,0 +1,91 @@
+//! The phrases that are sung aside: which ones there are, and that they sound in
+//! their place.
+
+use prodigee_core::analysis::render;
+use prodigee_core::ops::Op;
+use prodigee_core::project::Project;
+use prodigee_core::sung;
+use prodigee_core::take::Take;
+use serde_json::{Value, json};
+use std::sync::Arc;
+
+const SR: f64 = 48000.0;
+
+fn project(params: Value, notes: &[(f32, u8, f32)], text: &str, clip: Value) -> Project {
+    let notes: Vec<Value> = notes.iter().map(|(s, p, l)| json!({"step": s, "pitch": p, "len": l, "vel": 0.8})).collect();
+    let mut one = json!({"op": "clip", "id": "s", "clip": 1, "start": 16, "len": 64, "notes": notes});
+    clip.as_object().unwrap().iter().for_each(|(k, v)| one[k] = v.clone());
+    let ops = json!([{"op": "add", "kind": "singer", "id": "s"}, {"op": "set", "id": "s", "params": params}, one, {"op": "sing", "id": "s", "clip": 1, "text": text}]);
+    let mut p = Project::default();
+    p.apply(&serde_json::from_value::<Vec<Op>>(ops).unwrap()).unwrap();
+    p
+}
+
+/// A step at 120 is an eighth of a second.
+const STEP: f64 = 0.125;
+
+#[test]
+fn a_song_is_cut_in_phrases() {
+    let notes = [(0.0, 60, 4.0), (4.0, 62, 4.0), (8.0, 64, 4.0), (12.0, 62, 4.0), (32.0, 60, 4.0), (32.0, 48, 4.0)];
+    let p = project(json!({"voice": "Alba", "oct": 1}), &notes, "la noche - ven", json!({}));
+    let all = sung::all(&p);
+    assert_eq!(all.len(), 2, "{all:#?}");
+    let first = &all[0];
+    let said: Vec<String> = first.notes.iter().map(|n| n.sounds.concat().replace("es_", "")).collect();
+    assert_eq!(said, ["la", "no", "Ce", "e"]);
+    assert_eq!(first.notes.iter().map(|n| (n.pitch, n.held)).collect::<Vec<_>>(), [(72, false), (74, false), (76, false), (74, true)]);
+    // the vowel falls on the beat: what is before it comes sooner
+    let n = &first.notes[1];
+    let starts = first.start + n.at;
+    assert!(starts < 4.0 * STEP - 0.04 && starts > 4.0 * STEP - 0.1, "{starts}");
+    assert!((first.start + first.notes[3].at - 12.0 * STEP).abs() < 1e-6);
+    // of a chord, only one
+    assert_eq!((all[1].notes.len(), all[1].notes[0].pitch), (1, 72));
+    // English, with the end of the word in the last of its notes
+    let p = project(json!({"voice": "June"}), &[(0.0, 60, 4.0), (4.0, 62, 4.0), (8.0, 64, 4.0)], "tonight -", json!({}));
+    let said: Vec<String> = sung::all(&p)[0].notes.iter().map(|n| n.sounds.join(" ").replace("en_", "")).collect();
+    assert_eq!(said, ["T AH0", "N AY1", "AY1 T"]);
+    // live there is nothing to do aside
+    assert!(sung::all(&project(json!({"engine": "live"}), &notes, "la", json!({}))).is_empty());
+    assert!(sung::all(&project(json!({"voice": "Mine"}), &notes, "la", json!({}))).is_empty());
+}
+
+#[test]
+fn what_is_sung_sounds_in_its_place() {
+    for (extra, places) in [(json!({}), vec![0]), (json!({"cycle": 16, "len": 48}), vec![0, 16, 32])] {
+        let p = project(json!({"voice": "Hugo", "level": 0, "turn": 7}), &[(4.0, 60, 4.0)], "a", extra);
+        let sketch = render(&p, &Default::default(), SR, 0.0, 80.0, 0.0, &["s"]).tracks.remove("s").unwrap();
+        assert!(sketch[0].iter().any(|x| x.abs() > 0.01), "without it, it is sung as it is played");
+        let phrase = sung::all(&p).remove(0);
+        // a click where the note is
+        let mut x = vec![0f32; (phrase.len * 24000.0) as usize];
+        x[(phrase.notes[0].at * 24000.0) as usize] = 0.5;
+        sung::put(phrase.key, Arc::new(Take::new(24000.0, x.clone(), x)));
+        assert_eq!(sung::done(&p), (1, 1));
+        let y = render(&p, &Default::default(), SR, 0.0, 80.0, 0.0, &["s"]).tracks.remove("s").unwrap();
+        let near: Vec<f64> = (0..4).map(|k| (16 + k * 16 + 4) as f64 * STEP).collect();
+        for (k, at) in near.iter().enumerate() {
+            let most = y[0][((at - 0.01) * SR) as usize..((at + 0.01) * SR).min(y[0].len() as f64) as usize].iter().fold(0f64, |m, x| m.max(x.abs()));
+            assert_eq!(most > 0.1, places.contains(&(k * 16)), "at {at}: {most}");
+        }
+        let all: f64 = y[0].iter().map(|x| x.abs()).filter(|x| *x > 0.1).count() as f64;
+        assert!(all < 12.0 * places.len() as f64, "{all}");
+    }
+}
+
+/// The demo songs are opened by who does not have the network: what they sing
+/// comes with the program, and nothing that no song uses.
+#[test]
+fn the_demo_songs_bring_what_they_sing() {
+    let mut used = std::collections::HashSet::new();
+    for song in prodigee_core::songs::SONGS {
+        let (p, _) = (song.make)();
+        for phrase in sung::all(&p) {
+            assert!(prodigee_core::library::file(&format!("sung/{:016x}.flac", phrase.key)).is_some(), "{}: at {:.1} s", song.name, phrase.start);
+            used.insert(format!("{:016x}.flac", phrase.key));
+        }
+    }
+    let folder = prodigee_core::library::folders().into_iter().map(|f| f.join("sung")).find(|f| f.exists()).unwrap();
+    let left: Vec<_> = std::fs::read_dir(folder).unwrap().map(|f| f.unwrap().file_name().into_string().unwrap()).filter(|f| !used.contains(f)).collect();
+    assert!(left.is_empty(), "nobody sings these: {left:?}");
+}

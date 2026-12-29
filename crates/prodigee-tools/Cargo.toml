@@ -1,14 +1,10 @@
 [package]
-name = "prodigee-ai"
+name = "prodigee-tools"
 version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-anthropic = "0.5.0"
 prodigee-core = { version = "0.1.0", path = "../prodigee-core" }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
-tokio = { version = "1.55.0", features = ["macros", "rt-multi-thread", "sync"] }
-
-[dev-dependencies]
-anthropic = { version = "0.5.0", features = ["test-util"] }
+tokio = { version = "1.55.0", features = ["rt", "sync"] }

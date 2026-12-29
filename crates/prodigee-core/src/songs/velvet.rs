@@ -324,7 +324,7 @@ const OPEN_WIDE: [&[u8]; 4] = [&[49, 57, 59, 64], &[52, 56, 59, 66], &[49, 56, 6
 
 fn voices(s: &mut Song) {
     // one that whispers and then sings
-    s.add("singer", "voice", "Alba, close", json!({"glide": 0.07, "level": -3, "pace": 0.85, "vibrato": 0.3, "scoop": 0.35}));
+    s.add("singer", "voice", "Alba, close", json!({"level": -3}));
     s.add("saturator", "voice_warm", "Warm voice", json!({}));
     s.add("comp", "voice_comp", "Voice, even", json!({}));
     s.add("unison", "voice_double", "Double", json!({"mix": 0.1}));
@@ -348,10 +348,7 @@ fn voices(s: &mut Song) {
     s.says("voice", "Ven al mar, ven a mí, por fin -");
     s.clip("voice", "Afterglow", AFTER + 64.0, 96.0, 0.0, &part(&WHISPER, 0.0, 64.0));
     s.says("voice", "Bajo~el mar, duerme~el sol.");
-    s.moves("voice", "force", &[(0.0, 0.25), (HONEY - 4.0, 0.35), (HONEY, 0.7), (HONEY + 192.0, 0.85), (CHASE, 0.7), (NOTHING, 0.25), (ALL - 1.0, 0.4), (ALL, 0.8), (ALL + 192.0, 1.0), (AFTER, 0.2)]);
-    s.moves("voice", "letters", &[(0.0, 4.0), (HONEY - 1.0, 4.0), (HONEY, 7.0), (NOTHING, 4.0), (ALL, 8.0), (AFTER, 4.0)]);
-    s.moves("voice_ch", "level", &[(0.0, 0.5), (BREATH, 3.0), (HONEY - 1.0, 3.0), (HONEY, 9.8), (NOTHING, 3.0), (ALL - 1.0, 3.0), (ALL, 11.0), (AFTER, 0.5)]);
-    s.moves("voice", "breath", &[(0.0, 0.42), (HONEY - 1.0, 0.35), (HONEY, 0.1), (NOTHING, 0.42), (ALL - 1.0, 0.35), (ALL, 0.05), (AFTER, 0.45)]);
+    s.moves("voice_ch", "level", &[(0.0, -4.0), (BREATH, -3.0), (HONEY - 1.0, -3.0), (HONEY, 0.5), (NOTHING, -4.0), (ALL - 1.0, -3.0), (ALL, 2.5), (AFTER, -5.0)]);
 
     s.add("choir", "choir", "Women ah", json!({"width": 1}));
     s.add("channel", "choir_ch", "", json!({"level": -12, "send2": -9, "hpf_on": "on", "hpf": 180, "hmf": -3, "hmf_freq": 2300, "hmf_q": 0.6}));
@@ -423,7 +420,7 @@ fn desk(s: &mut Song) {
     }
     s.add("equalizer", "master_eq", "Master, air and floor", json!({}));
     s.add("tape", "master_tape", "Studio, 30 ips", json!({}));
-    s.add("limiter", "loud", "Only safety", json!({"gain": 2, "clip": 1.5}));
+    s.add("finisher", "loud", "Open", json!({"warm": -0.5, "air": 2, "even": 0.3, "gain": 2, "dense": 0.3}));
     s.wire("out.insert_send>master_eq.in master_eq.out>master_tape.in master_tape.out>loud.in loud.out>out.insert_return");
     s.set("out", json!({"comp_on": "on", "comp_threshold": -10, "comp_ratio": "2:1", "comp_attack": "30 ms", "comp_release": "0.3 s"}));
     s.moves("out", "volume", &[(0.0, -4.0), (DRIVE, -3.0), (WALL - 1.0, -2.0), (WALL, 0.0), (BREATH - 1.0, 0.0), (BREATH, -3.0), (HONEY - 1.0, -3.0), (HONEY, 0.0), (NOTHING - 4.0, 0.0), (NOTHING, -4.0), (ALL - 4.0, -2.0), (ALL, 0.0), (AFTER, 0.0), (AFTER + 64.0, -3.0), (END - 40.0, -4.0), (END - 1.0, -40.0)]);

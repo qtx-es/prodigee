@@ -212,7 +212,7 @@ fn strings(s: &mut Song) {
 }
 
 fn voices(s: &mut Song) {
-    s.add("singer", "voice", "Skye, close", json!({"glide": 0.08, "scoop": 0.35, "pace": 0.9, "human": 0.55}));
+    s.add("singer", "voice", "Skye, close", json!({}));
     s.add("preamp", "voice_iron", "Voice in front", json!({}));
     s.add("comp", "voice_light", "Voice, by light", json!({}));
     s.add("exciter", "voice_air", "Voice, nearer", json!({"air": 0.25}));
@@ -235,12 +235,10 @@ fn voices(s: &mut Song) {
     s.says("voice", "Count the seconds, count the thunder, there is no one here but us. Count the heartbeats, count the windows, leave the light on in the dust.");
     s.clip("voice", "It goes by", OUT, 4.0 * BAR, 0.0, &softer(&LINES[..7], 0.8));
     s.says("voice", "Slow lightning on the water.");
-    s.moves("voice", "force", &[(0.0, 0.32), (CHORUS - 1.0, 0.38), (CHORUS, 0.6), (BETWEEN, 0.32), (AGAIN - 1.0, 0.4), (AGAIN, 0.65), (BRIDGE, 0.35), (LAST - 20.0, 0.75), (LAST, 0.8), (OUT, 0.22)]);
-    s.moves("voice", "breath", &[(0.0, 0.32), (CHORUS - 1.0, 0.3), (CHORUS, 0.14), (BETWEEN, 0.3), (AGAIN, 0.12), (BRIDGE, 0.32), (LAST, 0.08), (OUT, 0.42)]);
 
     // the others only come when they are asked to stay
-    s.add("singer", "others", "Doubled", json!({"voice": "Skye", "force": 0.4, "breath": 0.3}));
-    s.add("channel", "others_ch", "", json!({"level": 3, "send2": -10, "hpf_on": "on", "hpf": 200, "hmf": -2, "hmf_freq": 2500}));
+    s.add("singer", "others", "Doubled", json!({"voice": "Skye"}));
+    s.add("channel", "others_ch", "", json!({"level": -2, "send2": -10, "hpf_on": "on", "hpf": 200, "hmf": -2, "hmf_freq": 2500}));
     s.chain("others others_ch");
     let low: Vec<N> = STAY.iter().map(|&(x, p, l, v)| (x, match p { 74 => 70, 72 => 69, 70 => 67, 69 => 65, 67 => 62, _ => 62 }, l, v * 0.8)).collect();
     for at in [AGAIN, LAST] {

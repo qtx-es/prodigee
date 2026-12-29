@@ -53,14 +53,15 @@ fn samples(s: &mut Song) {
 }
 
 fn beat(s: &mut Song) {
-    s.add("drums", "drums", "", json!({"kick_decay": 0.9, "kick_level": 0, "clap_level": -2, "snare_level": -4, "hat_level": -5, "open_level": -4, "crash_level": -7, "crash_decay": 1.8}));
+    s.add("drums", "drums", "", json!({"kick_decay": 0.9, "kick_level": 0, "clap_level": -2, "snare_level": -4, "hat_level": -1.5, "open_level": -1.5, "crash_level": -7, "crash_decay": 1.8}));
     s.add("transient", "punch", "Punch", json!({}));
+    s.add("drum_bus", "drums_hard", "Harder", json!({"box_": -3, "body": -1.5, "snap": 4, "level": 0}));
     s.add("channel", "drums_ch", "", json!({"level": -5.5, "send1": -30}));
     s.add("chance", "hand", "Human", json!({}));
     s.add("pads", "perc", "Techno", json!({"room": 0.35}));
     s.add("channel", "perc_ch", "", json!({"level": -8, "send1": -16, "send3": -18, "hpf_on": "on", "hpf": 180, "width": 1, "pan": 0.15}));
     s.add("channel", "beat_ch", "", json!({"comp_on": "on", "comp_threshold": -14, "comp_ratio": 2, "comp_attack": "normal", "comp_release": 0.12, "comp_makeup": 1}));
-    s.chain("drums punch drums_ch");
+    s.chain("drums punch drums_hard drums_ch");
     s.wire("hand.notes>perc.notes perc.out>perc_ch.in");
     for id in ["drums_ch", "perc_ch"] {
         s.ops.push(json!({"op": "route", "id": id, "to": "beat_ch"}));
@@ -148,7 +149,8 @@ fn harmony(s: &mut Song) {
     s.add("equalizer", "saws_eq", "Room for the voice", json!({}));
     s.add("pump", "saws_pump", "Follows the kick", json!({"amount": 0.85}));
     s.add("channel", "saws_ch", "", json!({"level": -1, "send1": -14, "hpf_on": "on", "hpf": 150, "hf": 1.5}));
-    s.chain("saws saws_eq saws_pump saws_ch");
+    s.add("exciter", "saws_air", "Mix, a little", json!({"air": 0.35, "deep": 0}));
+    s.chain("saws saws_eq saws_pump saws_air saws_ch");
     s.add("arp", "fingers", "Two octaves", json!({"gate": 0.6}));
     s.add("prism", "pluck", "glass bell", json!({"e1_release": 0.2, "decay": 0.5, "level": 0}));
     s.add("delay", "pluck_echo", "Clean, dotted", json!({"mix": 0.28}));
@@ -213,7 +215,8 @@ fn voices(s: &mut Song) {
     s.add("unison", "crowd", "Wide", json!({"mix": 0.4}));
     s.add("delay", "lead_echo", "Behind the voice", json!({"mix": 0.22}));
     s.add("channel", "lead_ch", "", json!({"level": 1, "send1": -15, "send3": -22, "hpf_on": "on", "hpf": 280, "comp_on": "on", "comp_threshold": -20, "comp_ratio": 3}));
-    s.chain("lead crowd lead_echo lead_ch");
+    s.add("exciter", "lead_air", "Voice, nearer", json!({}));
+    s.chain("lead crowd lead_echo lead_air lead_ch");
     s.add("prism", "chop", "plain sample", json!({"root": 72, "mode": "mono", "e1_release": 0.08, "level": 0}));
     s.ops.push(json!({"op": "sample", "id": "chop", "take": "singer"}));
     s.add("echo", "chop_echo", "Dotted and dark", json!({"mix": 0.3}));
@@ -266,12 +269,12 @@ fn effects(s: &mut Song) {
     }
 
     s.add("reverb", "hall", "Large hall", json!({"mix": 1, "low_cut": 200, "duck": 4}));
-    s.add("reverb", "shimmer", "Shimmer", json!({"mix": 1, "low_cut": 300}));
+    s.add("skies", "shimmer", "It falls upwards", json!({"mix": 1, "low_cut": 300, "decay": 6}));
     s.add("echo", "dub", "Dub", json!({"mix": 1}));
     s.wire("out.send1>hall.in hall.out>out.return1 out.send2>shimmer.in shimmer.out>out.return2 out.send3>dub.in dub.out>out.return3");
     s.add("equalizer", "master_eq", "Master, air and floor", json!({}));
     s.add("tape", "master_tape", "Studio, 30 ips", json!({}));
-    s.add("limiter", "loud", "Only safety", json!({"gain": 3, "clip": 1.5}));
+    s.add("finisher", "loud", "Open", json!({"low": -3.5, "warm": -1, "clear": 2.5, "air": 4, "width": 1.1, "mono": 110, "even": 0.3, "gain": 1.8, "dense": 0.3}));
     s.wire("out.insert_send>master_eq.in master_eq.out>master_tape.in master_tape.out>loud.in loud.out>out.insert_return");
     s.set("out", json!({"comp_on": "on", "comp_threshold": -12, "comp_ratio": "2:1", "comp_attack": "30 ms", "comp_release": "0.1 s", "volume": -1}));
     // the quiet parts leave room for the storm, and the end goes away

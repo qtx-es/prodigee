@@ -1,5 +1,4 @@
 use crate::audio::{self, Audio, Choice};
-use crate::chat::Chat;
 use crate::desk::Desk;
 use crate::export::{self, Choices, Exporter, Kind};
 use crate::studio::Studio;
@@ -16,7 +15,7 @@ use crate::screen;
 use crate::sequencer::{Ask, Sequencer};
 use crate::widgets::*;
 use eframe::egui::*;
-use prodigee_ai::{Assistant, Event};
+use prodigee_tools::Event;
 use prodigee_core::catalog::{CATALOG, Spec, Track};
 use prodigee_core::document::Document;
 use prodigee_core::ops::{Op, Value};
@@ -28,10 +27,12 @@ use prodigee_core::take::{Take, Takes};
 use prodigee_core::tone::ops_to_match;
 use prodigee_core::{analysis, catalog, file, sounds};
 use prodigee_core::perform::{Played, quantize};
+use prodigee_voice::choir::{self, Choir};
+use prodigee_voice::fetch;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::Ordering::Relaxed;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
@@ -144,7 +145,6 @@ pub struct App {
     /// When their windows last moved something, and when they were last asked.
     plugins_moved: Option<Instant>,
     plugins_kept: Instant,
-    chat: Chat,
     taste: bar::Taste,
     /// The browser is open, or somebody asked for it, and what is written in it.
     adding: bool,
@@ -162,6 +162,16 @@ pub struct App {
     exporter: Exporter,
     /// Where one's own voice is made.
     pub studio: Studio,
+    /// Who sings aside what the song needs.
+    choir: Choir,
+    voices: Option<Voices>,
+}
+
+/// The voices that are coming to this computer.
+struct Voices {
+    done: Arc<AtomicU32>,
+    stop: Arc<AtomicBool>,
+    over: Receiver<Result<(), String>>,
 }
 
 /// A file where a plugin is missing should not look like a good one.
@@ -220,11 +230,15 @@ use prodigee_core::{immersive, smf};
 
 impl App {
     pub fn new(ctx: &Context, project: Project, takes: Takes, path: Option<PathBuf>) -> Self {
-        let mut app = Self::with(ctx, project, takes, path, Chat::new(ctx));
+        let mut app = Self::with(ctx, project, takes, path);
         (app.keys, app.keep) = (Keys::kept(), true);
         app.keys.share(ctx);
         app.taste = bar::Taste::kept();
         ctx.set_zoom_factor(app.taste.size.clamp(0.6, 2.5));
+        if app.taste.buffer.is_some() {
+            app.audio.choice.buffer = app.taste.buffer;
+            app.audio.lost.store(true, Relaxed);
+        }
         if outside_file().is_some_and(|f| f.exists()) {
             app.let_in(ctx, true);
         }
@@ -241,27 +255,29 @@ impl App {
         self.safe = Some(safe);
     }
 
-    pub fn with_assistant(ctx: &Context, project: Project, assistant: Assistant) -> Self {
-        Self::with(ctx, project, Takes::new(), None, Chat::with(assistant))
+    /// With nothing of what the person has in this computer: their keys, what they
+    /// like and what they did not save.
+    pub fn plain(ctx: &Context, project: Project) -> Self {
+        Self::with(ctx, project, Takes::new(), None)
     }
 
-    fn with(ctx: &Context, project: Project, takes: Takes, path: Option<PathBuf>, chat: Chat) -> Self {
+    fn with(ctx: &Context, project: Project, takes: Takes, path: Option<PathBuf>) -> Self {
         crate::look::dress(ctx);
         let project = disarmed(project);
         let audio = audio::start(&project, &takes, &Choice::default());
-        Self::on(ctx, audio, project, takes, path, chat)
+        Self::on(ctx, audio, project, takes, path)
     }
 
     /// Without a window nor sound: `attend` does what others ask for.
     pub fn alone(project: Project, takes: Takes, path: PathBuf, aside: Option<PathBuf>) -> Self {
         let ctx = Context::default();
-        let mut app = Self::on(&ctx, audio::nothing(), disarmed(project), takes, Some(path), Chat::new(&ctx));
+        let mut app = Self::on(&ctx, audio::nothing(), disarmed(project), takes, Some(path));
         // what others left there is for a person
         app.safe = aside.map(Safe::new);
         app
     }
 
-    fn on(ctx: &Context, mut audio: Audio, project: Project, takes: Takes, path: Option<PathBuf>, chat: Chat) -> Self {
+    fn on(ctx: &Context, mut audio: Audio, project: Project, takes: Takes, path: Option<PathBuf>) -> Self {
         let mut midi = Midi::new(ctx);
         midi.attach(&mut audio.controller);
         App {
@@ -303,7 +319,6 @@ impl App {
             plugins_seen: prodigee_plugins::revision(),
             plugins_moved: None,
             plugins_kept: Instant::now(),
-            chat,
             taste: bar::Taste::default(),
             adding: false,
             adds: false,
@@ -315,6 +330,11 @@ impl App {
             export: None,
             exporter: Exporter::default(),
             studio: Studio::default(),
+            choir: {
+                let ctx = ctx.clone();
+                Choir::new(move || ctx.request_repaint())
+            },
+            voices: None,
         }
     }
 
@@ -372,7 +392,7 @@ impl App {
         self.notice = (lacks > 0).then(|| format!("{lacks} recordings of this song are of the library of instruments, which is not in this computer: they are silent"));
         for voice in self.document.project().modules.iter().filter(|m| m.kind == "singer").map(|m| m.params.get("voice").copied().unwrap_or(0.0) as f64) {
             if prodigee_core::voice::voice(voice).is_none() {
-                self.notice = Some(if prodigee_core::voice::which(voice) >= prodigee_core::voice::FILES.len() {
+                self.notice = Some(if prodigee_core::voice::mine(voice) {
                     "This song is sung with a voice that somebody made in another computer: choose another one, or make yours in the menu Audio".into()
                 } else {
                     "The voices of the Singer are in the folder library/voices, which is not in this computer: it is silent".into()
@@ -501,7 +521,19 @@ impl App {
             Call::Tool(Event::Edit { ops, reply, .. }) if self.opens_microphone(&ops) => {
                 let _ = reply.send(Err("only the person opens the microphone: `rec` and `monitor` are theirs. Nothing was changed".into()));
             }
-            Call::Tool(event) => self.chat.from_outside(event, &mut self.document),
+            Call::Tool(Event::Edit { summary, ops, reply }) => {
+                let result = self.document.edit(&summary, &ops);
+                if result.is_ok() {
+                    self.notice = Some(summary);
+                }
+                let _ = reply.send(result);
+            }
+            Call::Tool(Event::Take { take, reply }) => {
+                let _ = reply.send(self.document.add_take(take));
+            }
+            Call::Tool(Event::Snapshot(reply)) => {
+                let _ = reply.send((self.project().clone(), self.document.takes().clone()));
+            }
             Call::Song(reply) => {
                 self.gather(true);
                 let _ = reply.send((self.project().whole().into_owned(), self.document.takes().clone()));
@@ -613,6 +645,47 @@ impl App {
         self.notice = Some(done.map_or_else(|e| format!("{}: {e}", path.display()), |()| "Kept: it is in File, New from".into()));
     }
 
+    /// Asks for what the song has to be sung, and lets it be heard when it is.
+    fn sing(&mut self, ctx: &Context) {
+        if let Some(done) = self.voices.as_ref().and_then(|v| v.over.try_recv().ok()) {
+            self.voices = None;
+            self.notice = Some(done.map_or_else(|e| format!("The voices: {e}"), |()| "The voices are in this computer: the song is being sung".into()));
+            self.choir.again();
+        }
+        if self.choir.follow(self.document.project()) {
+            self.audio.controller.renew();
+        }
+        if let Some(e) = self.choir.said() {
+            self.notice = Some(format!("It cannot be sung: {e}"));
+        }
+        let (all, left) = self.choir.left();
+        let comes = self.voices.as_ref().map(|v| f32::from_bits(v.done.load(Relaxed)));
+        screen::singer::State { here: fetch::here(), comes, all, left }.put(ctx);
+    }
+
+    /// Only when the person asks for it: it is large, and comes from another place.
+    fn bring_voices(&mut self, ctx: &Context) {
+        if self.voices.is_some() {
+            return;
+        }
+        let (done, stop) = (Arc::new(AtomicU32::new(0)), Arc::new(AtomicBool::new(false)));
+        let (sender, over) = channel();
+        let (told, asked, ctx) = (done.clone(), stop.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let last = AtomicU32::new(0);
+            let _ = sender.send(fetch::fetch(&|x| {
+                told.store(x.to_bits(), Relaxed);
+                let part = (x * 500.0) as u32;
+                if last.swap(part, Relaxed) != part {
+                    ctx.request_repaint();
+                }
+                !asked.load(Relaxed)
+            }));
+            ctx.request_repaint();
+        });
+        self.voices = Some(Voices { done, stop, over });
+    }
+
     fn export(&mut self, ctx: &Context, how: Choices, stems: bool) {
         let name = self.path.as_ref().and_then(|p| p.file_stem()).map_or("song".into(), |n| n.to_string_lossy());
         let path = self.dialog().and_then(|d| if stems { d.pick_folder() } else { d.add_filter(how.ending().to_uppercase(), &[how.ending()]).set_file_name(format!("{name}.{}", how.ending())).save_file() });
@@ -683,7 +756,7 @@ impl App {
         let (sender, receiver) = channel();
         let (project, takes, ctx) = (self.project().whole().into_owned(), self.document.takes().clone(), ctx.clone());
         std::thread::spawn(move || {
-            let done = if atmos { immersive::atmos(&project, &takes, &path) } else { immersive::speakers(&project, &takes, &path) };
+            let done = choir::all(&project, &|_| true).and_then(|()| if atmos { immersive::atmos(&project, &takes, &path) } else { immersive::speakers(&project, &takes, &path) });
             let _ = sender.send(done.map(|d| {
                 let down = if d.down_db > 0.05 { format!(", turned down {:.1} dB so that nothing clips", d.down_db) } else { String::new() };
                 format!("Exported: {} tracks, {:.1} LUFS, peak {:.1} dB{down}{}", d.tracks, d.lufs, d.peak_db, if atmos && d.lufs > -18.0 { ". For Atmos -18 is the most that is asked for" } else { "" })
@@ -946,6 +1019,7 @@ impl App {
         let (project, takes, ctx, id, sr, view) = (self.project().clone(), self.document.takes().clone(), ctx.clone(), id.to_string(), self.audio.controller.sr, self.document.view());
         self.notice = Some(format!("Turning {id} into audio…"));
         std::thread::spawn(move || {
+            let _ = choir::all(&project, &|_| true);
             let mut render = analysis::render(&project, &takes, sr as f64, 0.0, project.end(), 2.5, &[&id]);
             if let Some([l, r]) = render.tracks.remove(&id) {
                 let _ = sender.send((view, id, Take::of(sr as f64, &l, &r)));
@@ -1293,9 +1367,6 @@ impl App {
         if hit(Do::Equalizers) {
             (self.mixing, self.rack.equalizers, self.rack.back) = (false, true, false);
         }
-        if hit(Do::Chat) {
-            self.toggle_chat(ui);
-        }
         if hit(Do::Add) {
             self.adds = true;
         }
@@ -1531,7 +1602,11 @@ impl App {
         let late = f32::from_bits(self.audio.controller.shared.output_delay.load(Relaxed)) * 1000.0;
         let (title, about) = match &problem {
             Some(why) => ("There is no sound".to_string(), why.trim_start_matches("No sound: ").to_string()),
-            None => ("The sound is on".to_string(), format!("{:.1} kHz{}", self.audio.controller.sr / 1000.0, if late > 0.0 { format!("   ·   {late:.0} ms until it is heard") } else { String::new() })),
+            None => {
+                let inside = f32::from_bits(self.audio.controller.shared.latency.load(Relaxed)) * 1000.0;
+                let all = format!("   ·   {:.0} ms to be heard: card {late:.0}, song {inside:.0}", late + inside);
+                ("The sound is on".to_string(), format!("{:.1} kHz{}", self.audio.controller.sr / 1000.0, if late > 0.0 { all } else { String::new() }))
+            }
         };
         let words = ui.painter().with_clip_rect(rect.with_max_x(rect.right() - 92.0));
         words.text(rect.left_top() + vec2(32.0, 9.0), Align2::LEFT_TOP, title, look::strong(12.5), INK);
@@ -1568,6 +1643,18 @@ impl App {
             for first in (0..16).step_by(2) {
                 if option(ui, choice.first == first, &format!("{} and {}", first + 1, first + 2)) {
                     choice.first = first;
+                }
+            }
+        });
+        let usual = "What the system says";
+        let ms = |n: u32| format!("{n} samples, {:.1} ms", n as f32 / self.audio.controller.sr * 1000.0);
+        field(ui, "Buffer", "The smaller, the sooner what you play is heard. If the sound breaks up, choose a larger one", &choice.buffer.map_or(usual.to_string(), ms), |ui| {
+            if option(ui, choice.buffer.is_none(), usual) {
+                choice.buffer = None;
+            }
+            for n in audio::BUFFERS {
+                if option(ui, choice.buffer == Some(n), &ms(n)) {
+                    choice.buffer = Some(n);
                 }
             }
         });
@@ -1636,7 +1723,11 @@ impl App {
             ui.close();
         }
         if choice != self.audio.choice && !self.audio.controller.recording() {
-            let output = choice.output != self.audio.choice.output;
+            let output = (&choice.output, choice.buffer) != (&self.audio.choice.output, self.audio.choice.buffer);
+            if choice.buffer != self.taste.buffer {
+                self.taste.buffer = choice.buffer;
+                self.keep_taste();
+            }
             self.audio.choice = choice;
             if output {
                 self.audio.lost.store(true, Relaxed);
@@ -1727,7 +1818,7 @@ impl App {
         #[cfg(unix)]
         {
             let mut on = self.door.is_some();
-            if ui.checkbox(&mut on, "Let other programs work here").on_hover_text("Claude Code and others that know the Model Context Protocol, of this computer and this user, with `prodigee --mcp`. What they do is told in the chat, and can be undone").changed() {
+            if ui.checkbox(&mut on, "Let other programs work here").on_hover_text("Those that know the Model Context Protocol, of this computer and this user, with `prodigee --mcp`. What they do is told below, and can be undone").changed() {
                 self.let_in(ui.ctx(), on);
                 ui.close();
             }
@@ -1755,7 +1846,6 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
         self.shortcuts(ui);
-        self.chat.attend(&mut self.document);
         if let Some(Ok(result)) = self.export.as_ref().map(|e| e.try_recv()) {
             self.notice = Some(result.unwrap_or_else(|e| format!("Not exported: {e}")));
             self.export = None;
@@ -1849,9 +1939,6 @@ impl eframe::App for App {
         Panel::top("bar").frame(Frame::new().fill(look::PANEL).inner_margin(Margin::symmetric(8, 5))).show(ui, |ui| self.bar(ui));
         // always there, so that nothing moves when there is something to tell
         Panel::bottom("notice").exact_size(24.0).resizable(false).frame(Frame::new().fill(look::DEEP).inner_margin(Margin::symmetric(10, 2))).show(ui, |ui| self.news(ui));
-        if self.talks(ui) {
-            Panel::right("chat").default_size(300.0).min_size(240.0).frame(Frame::new().fill(look::PANEL).inner_margin(Margin::symmetric(12, 6))).show(ui, |ui| self.chat.show(ui, &self.document));
-        }
         let mut actions = Vec::new();
         if !self.mixing || self.toned.is_some() {
             screen::keys(ui.ctx(), self.document.project(), &mut actions);
@@ -1932,6 +2019,12 @@ impl eframe::App for App {
                         self.notice = Some(e);
                     }
                 }
+                Action::Voices(true) => self.bring_voices(ui.ctx()),
+                Action::Voices(false) => {
+                    if let Some(v) = &self.voices {
+                        v.stop.store(true, Relaxed);
+                    }
+                }
                 Action::Library(id, sound) => self.library(ui.ctx(), id, sound),
                 Action::Sample(id, paths, part) => self.sample(&id, paths, part),
                 Action::Import(paths, track, step) => self.bring_in(paths, track.as_deref(), Some(step)),
@@ -1979,6 +2072,7 @@ impl eframe::App for App {
             self.document.seal();
         }
         self.plugins();
+        self.sing(ui.ctx());
         self.audio.controller.sync(self.document.project(), self.document.takes());
         if let Some(id) = self.new_plugin.take() {
             self.plugin_window(&id);

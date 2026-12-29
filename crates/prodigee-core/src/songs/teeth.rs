@@ -18,7 +18,6 @@ const END: f32 = 124.0 * BAR;
 
 /// F minor, D flat, B flat minor and C: four bars each in the calm, two when it runs.
 const CHORDS: [&[u8]; 4] = [&[56, 60, 63, 67], &[56, 60, 61, 65], &[56, 58, 61, 65], &[55, 58, 60, 64]];
-const ROOTS: [u8; 4] = [29, 37, 34, 36];
 
 pub fn song() -> (Project, Takes) {
     let mut s = Song::default();
@@ -160,11 +159,11 @@ fn high(s: &mut Song) {
     s.moves("strings_ch", "level", &[(CALM + 128.0, -14.0), (CLIMB, -10.0), (THIRD - 4.0, -5.0)]);
 
     // a machine that says what it is, with the voice of somebody
-    s.add("singer", "robot", "Machine", json!({"voice": "Cole", "force": 0.7, "pace": 1.2}));
+    s.add("singer", "robot", "Cole, on stage", json!({}));
     s.add("ladders", "robot_low", "Somebody bigger", json!({"mix": 0.45}));
     s.add("weather", "robot_wire", "A wire that sings", json!({"mix": 0.2}));
     s.add("density", "robot_full", "Voice that does not go away", json!({}));
-    s.add("channel", "robot_ch", "", json!({"level": 10, "send1": -18, "send3": -20, "hpf_on": "on", "hpf": 160}));
+    s.add("channel", "robot_ch", "", json!({"level": 1, "send1": -18, "send3": -20, "hpf_on": "on", "hpf": 160}));
     s.chain("robot robot_low robot_wire robot_full robot_ch");
     let says: Vec<N> = vec![(0.0, 53, 3.6, 0.9), (4.0, 53, 1.8, 0.7), (6.0, 56, 5.5, 0.95), (16.0, 53, 1.8, 0.7), (18.0, 53, 1.8, 0.7), (20.0, 51, 1.8, 0.8), (22.0, 51, 1.8, 0.75), (24.0, 53, 7.0, 0.95)];
     for (at, name) in [(FIRST - 32.0, "Teeth of gold"), (SECOND - 32.0, "Teeth of gold"), (THIRD - 32.0, "Teeth of gold"), (LAST - 32.0, "Teeth of gold"), (OUT + 64.0, "Still")] {

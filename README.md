@@ -1,6 +1,6 @@
 # prodigee
 
-A rack of synthesizers, drums and effects in the spirit of Reason, with one sequencer for the whole song, a classic mixing desk, audio recording, surround up to 7.1.4 and the plugins of Linux. Claude sits at it: you ask for a sound, an arrangement or a better mix, and it moves the same knobs and plugs the same cables as you. Native, in Rust: its sounds are computed, and Prism can also play your samples.
+A rack of synthesizers, drums and effects in the spirit of Reason, with one sequencer for the whole song, a classic mixing desk, audio recording, surround up to 7.1.4 and the plugins of Linux. Other programs can work in it too, by the Model Context Protocol. Native, in Rust: its sounds are computed, and Prism can also play your samples.
 
     cargo run --release                          # opens the demo: press space
     cargo run --release -- --demo neon           # or lanterns, table, velvet, lightning, wire, glass, teeth or snow: whole songs, also in File > Demo songs
@@ -8,8 +8,6 @@ A rack of synthesizers, drums and effects in the spirit of Reason, with one sequ
     cargo run --release -- --render song.prodigee out.flac  # or .wav: the whole song, without a window or a sound card
 
 On Linux it needs the ALSA headers (`alsa-lib` in Arch, `libasound2-dev` in Debian). Without them, or on a machine with no sound, `--no-default-features` compiles it silent.
-
-For Claude: `ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart`. Without credentials everything else works. `PRODIGEE_MODEL` changes the model.
 
 ## Using it
 
@@ -19,7 +17,6 @@ For Claude: `ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platf
 | F4 | a keyboard for the chosen track: with the mouse, or with the rows of Z and Q. The arrows change the octave. While it is open, the letters are notes and not shortcuts |
 | A | what can be added: write a part of its name, or of what it does, and Enter takes the first one |
 | F5, F6, F7, F8 | the desk, the rack, show or hide the sequencer, all the equalizers |
-| F10 | show or hide the chat with Claude |
 | Tab | turn the rack around, to the cables |
 | Knobs and faders | drag; with Shift, fine; double click, back to its default |
 | Clips | drag to move, also to another track, or with Ctrl/Cmd to leave a copy; from their ends to change their length; double click opens the notes, or creates a clip where there is none; right click for the rest. Ctrl/Cmd C, X and V copy, cut and paste where the song is, in the chosen track; with a clip open, V adds the notes to it. Ctrl/Cmd D duplicates, Delete removes |
@@ -27,7 +24,7 @@ For Claude: `ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platf
 | Wheel | moves; with Shift, along the song; with Ctrl/Cmd, zoom |
 | Notes | click to add or remove, drag to the right to make them longer, right click to change how hard they are played |
 | Cables | drag from one connector to another; pull from an input to unplug |
-| Ctrl/Cmd Z, Shift Z | undo, redo, also what Claude does |
+| Ctrl/Cmd Z, Shift Z | undo, redo, also what other programs do |
 | Ctrl/Cmd S, O | save, open |
 
 A click on the name of a track brings its module to view in the rack, and a click on the name of a module chooses its track. The menu **View** has everything that can be seen and the size of all of it, from 80 to 200 %, also with Ctrl and + or −. Modules are dragged by their heads to another place in the rack; Esc leaves them where they were. The tracks too, by their names, and there each one takes its effects and its channel with it. What is added is chosen and brought to view. In the desk, the wheel goes along the channels, and over the sections of a strip it goes through them. **Strips** leaves only a part of the channels above the faders, for the screens where all of it does not fit. Each channel draws its tone over its fader: a click on it opens the whole equalizer in small knobs, and another one closes it.
@@ -37,6 +34,8 @@ All of these can be changed in **File > Keys of the commands**, and are kept in 
 What is not saved is kept aside every few seconds, and what is recorded, while it sounds. If the program or the computer stops without warning, the next time it offers to bring the song back. It is in `~/.local/state/prodigee/unsaved`, and it is removed when the song is saved.
 
 Next to the meter of the master, **load** says how much of its time the sound takes; over it with the mouse, which modules take the most. Those that are silent rest and take nothing, and a large song is shared among up to four cores.
+
+**Buffer**, in the menu **Audio**, is what the sound card asks for each time. The smaller, the sooner a key or a microphone is heard; if the sound breaks up, choose a larger one. Over it the menu says how long it takes in all: what is of the card, and what is of the song, which is what its effects need to look ahead (some 4 to 13 ms in the demo songs, most of it of the limiters and amplifiers). In Linux the threads of the sound go before all others if the user is allowed to (`rtprio` in `/etc/security/limits.d`, as in the group `audio` or `realtime` of many systems). For the last 15 % of speed, compile it for your processor: `RUSTFLAGS="-C target-cpu=native" cargo run --release`.
 
 ### Blocks
 
@@ -92,15 +91,15 @@ With a right click on the name of an instrument, **Turn it into audio** writes w
 
 ### From other programs
 
-prodigee speaks the [Model Context Protocol](https://modelcontextprotocol.io/), so that Claude Code, or any other program that knows it, can work with a song. It needs no key of its own: the model is that of the other program.
+prodigee speaks the [Model Context Protocol](https://modelcontextprotocol.io/), so that any program that knows it can work with a song. prodigee talks with nobody by itself and needs no account or key.
 
-With the song that is open in the window: turn on **File, Let other programs work here**, which stays so for other days, and add it to the other program once.
+With the song that is open in the window: turn on **File, Let other programs work here**, which stays so for other days, and add it to the other program once. In one with a command for that, as Claude Code:
 
 ```
 claude mcp add prodigee -- /path/to/prodigee --mcp
 ```
 
-It plays, stops, changes the rack, listens to it, imports, exports and saves. Each change is seen and heard as it is made, is told in the chat and is a step of undo.
+It plays, stops, changes the rack, listens to it, imports, exports and saves. Each change is seen and heard as it is made, is told in the line below and is a step of undo.
 
 With a song that has no window, for scripts or for a computer without a screen; if the file is not there, it is a new song:
 
@@ -174,7 +173,7 @@ Those that distort work at four times the sample rate. What each one delays is c
 
 ### Recorded instruments
 
-**Add > Recorded instruments** has 77 sounds recorded from the real ones: pianos, organs and an accordion; nylon, archtop and electric guitars; an electric bass and a double bass; a rock kit, a large one for metal, one with brushes and one of jazz; hand percussion and that of an orchestra; violins, violas, cellos and basses, held, short, plucked and trembling; brass, woodwinds, harp, timpani, mallets, and some instruments of the world. They play in a Multi Sampler, with up to nine layers of touch and several takes of each note that go around. **Sample > Recorded instruments**, in the head of a module, changes the sound; it also gives kits to the Drum Designer and to the Beat Drum, and single notes to Prism, the Elastic Sampler and the others that play a sample. Claude and other programs have them with the operation `library`.
+**Add > Recorded instruments** has 77 sounds recorded from the real ones: pianos, organs and an accordion; nylon, archtop and electric guitars; an electric bass and a double bass; a rock kit, a large one for metal, one with brushes and one of jazz; hand percussion and that of an orchestra; violins, violas, cellos and basses, held, short, plucked and trembling; brass, woodwinds, harp, timpani, mallets, and some instruments of the world. They play in a Multi Sampler, with up to nine layers of touch and several takes of each note that go around. **Sample > Recorded instruments**, in the head of a module, changes the sound; it also gives kits to the Drum Designer and to the Beat Drum, and single notes to Prism, the Elastic Sampler and the others that play a sample. Other programs have them with the operation `library`.
 
 They are in the folder `library` (125 MB), which has to go beside the program, in `~/.local/share/prodigee`, in `/usr/share/prodigee`, or where `PRODIGEE_LIBRARY` says. Songs only keep their names, so they stay small. The recordings are of free collections, most of them in the public domain; `library/CREDITS.md` says whose they are. Three ask to be named when a song with them is published, the grand, the tine piano and the metal kit, and the export window reminds it. `tools/library/build.py` makes the folder again from the originals: it cuts, tunes, evens and loops them.
 
@@ -207,15 +206,19 @@ The loudspeakers are the Brutal IR Pack of [Jester Dyne](https://jester-dyne-pro
 
 ### Singer
 
-It sings words, in Spanish of Spain (Alba and Bruno) or in English of the United States (Skye, from California, and Cole). Draw the melody, one note at a time, and write its text in the line **Words**, over the notes: it is cut in syllables, one for each note. `-` alone holds the one before in another note, `~` joins two words in one (`que~es`), and `co-ra-zón` cuts a word where you want. Notes that touch are sung in one breath.
+It sings words. Draw the melody, one note at a time, and write its text in the line **Words**, over the notes: it is cut in syllables, one for each note. `-` alone holds the one before in another note, `~` joins two words in one (`que~es`), and `co-ra-zón` cuts a word where you want. Notes that touch are sung in one breath; leave a beat between phrases, as anyone needs.
 
-It takes air after a rest (**Breaths**), and its pitch and its colour are never still (**Alive**, **Human**): how much was measured in the recordings of professional singers of [VocalSet](https://zenodo.org/records/1442513) (CC BY 4.0).
+Alba, Vera, Bruno and Hugo sing in Spanish of Spain, and Skye, June, Cole and Reed in English of the United States. Women are at ease from A3 to E5 and men an octave lower.
 
-**Force** goes from a murmur to the stage, **Breath** to a whisper, **Throat** makes the singer larger or smaller, **Singers** makes up to six of them, and all of it can move with the song. The vowel comes on the beat and its consonants before, so the rest of the song waits 0.45 s for it; to play it with the keys, **Timing** live. The song *Velvet engine* has one.
+There are two engines. **Studio** is a neural network that sings each phrase whole, as somebody who has read it: it takes some seconds for each one, in the background, and until it is ready a sketch is heard. What it sings stays with the song, and goes with it to other computers. The network is not in the repository: the panel offers to bring it the first time (2.8 GB, of which 1 GB stays, in `~/.local/share/prodigee/voices`), and it works in this computer, without sending anything anywhere. **Another take** is the same phrase sung in another way, and **Singers** makes doubles that are really sung again.
+
+**Live** is made of measurements of voices, and sounds at once: for playing it with the keys, for robots and for whispers. In it **Force** goes from a murmur to the stage, **Breath** to a whisper and **Throat** makes the singer larger or smaller, and its pitch and colour are never still, as was measured in [VocalSet](https://zenodo.org/records/1442513) (CC BY 4.0). The vowel comes on the beat and its consonants before, so the rest of the song waits 0.45 s for it, unless **Timing** is live.
+
+The songs *Velvet engine*, *Slow lightning* and *Teeth of gold* have singers.
 
 **Your own voice**, in the menu Audio, makes a voice from what you read: 40 sentences in Spanish or in English, one by one. With 12 there is a voice, with 30 it is much better; each one is checked as it is read, and in some seconds the Singer has the voice *Mine* or *My English*. What you did not say comes from the voice that is most like yours, with your timbre. The recordings and the voice stay in `~/.local/share/prodigee/voices` of this computer, are not in the songs, and are erased from the same window. Read only with your own voice, or with that of somebody who agrees.
 
-The voices are in `library/voices` (8 MB) and are measurements of people who read for research, not recordings: `library/voices/CREDITS.md` says whose they are, and asks to name them when a song is published. `tools/voices/build.py` makes them.
+The voices are in `library/voices`: `CREDITS.md` there says whose they are, and asks to name them when a song is published. `tools/voices` makes them.
 
 ### Prism
 
@@ -264,14 +267,15 @@ Each channel, from top to bottom: input, compressor with side chain, gate, filte
 | Crate | What it has |
 |---|---|
 | `prodigee-core` | the project, its operations, the engine and the modules. It knows nothing of screens, sound cards or networks |
-| `prodigee-ai` | Claude, in its own thread, with eight tools: `edit_rack`, `listen`, `find_key`, `match_tone`, `finish_mix`, `tune_audio`, `plugins` and `get_rack` |
+| `prodigee-tools` | what other programs can do in a song, in eight tools: `edit_rack`, `listen`, `find_key`, `match_tone`, `finish_mix`, `tune_audio`, `plugins` and `get_rack` |
 | `prodigee-plugins` | the plugins of others: it finds them, runs them and opens their windows |
+| `prodigee-voice` | the network that sings the Singer of the studio |
 | `prodigee` | the window and the sound card |
 
 Four ideas hold it up:
 
-- **There is only one way to change a project**: a list of `Op` (`ops.rs`), applied whole or not at all. The panel and Claude use the same ones, so undo, validation and saving work the same for both.
-- **Modules describe themselves** (`catalog.rs`): parameters, ports and what they are for. The front, the back and what Claude knows come from there.
+- **There is only one way to change a project**: a list of `Op` (`ops.rs`), applied whole or not at all. The panel and other programs use the same ones, so undo, validation and saving work the same for both.
+- **Modules describe themselves** (`catalog.rs`): parameters, ports and what they are for. The front, the back and what other programs are told come from there.
 - **The audio thread never waits nor allocates.** The panel builds a `Plan` and sends it without locks; the modules that were sounding move into the new one with their voices and echoes.
 - **Everything sounds at its time.** Each kind says how many samples it takes with its parameters (`latency`), and the `Plan` delays the others to match.
 
@@ -280,7 +284,7 @@ Four ideas hold it up:
 1. Write `crates/prodigee-core/src/modules/name.rs`: its `params!`, its `SPEC` and its `Processor`. `drive.rs` is a short example, and `prism/` a long one.
 2. Add it to `modules/mod.rs` and to `CATALOG`.
 
-It has its panel, its cables, its place in the files and Claude knows how to use it. The test `no_knob_breaks_the_sound` will try all its knobs.
+It has its panel, its cables, its place in the files and other programs are told how to use it. The test `no_knob_breaks_the_sound` will try all its knobs.
 
 ## Tests
 

@@ -93,6 +93,7 @@ impl Choices {
 /// The mix in one file. Says how loud it is.
 pub fn mix(project: &Project, takes: &Takes, path: &Path, how: &Choices) -> Result<String, String> {
     let (from, steps) = how.steps(project)?;
+    prodigee_voice::choir::all(project, &|_| true)?;
     let before = prodigee_plugins::lost();
     let mut render = analysis::render(project, takes, how.sr as f64, from, steps, how.tail, &[OUT]);
     let mut track = render.tracks.remove(OUT).ok_or("nothing sounds")?;
@@ -123,6 +124,7 @@ pub fn stems(project: &Project, takes: &Takes, folder: &Path, how: &Choices) -> 
         return Err("the desk has no channels".into());
     }
     let (from, steps) = how.steps(project)?;
+    prodigee_voice::choir::all(project, &|_| true)?;
     let before = prodigee_plugins::lost();
     let render = analysis::render(project, takes, how.sr as f64, from, steps, how.tail, &channels);
     render.tracks.iter().try_for_each(|(id, track)| how.write(track, &folder.join(format!("{id}.{}", how.ending()))))?;

@@ -20,14 +20,14 @@ const OTHERS: &str = "Mixers and others";
 #[derive(serde::Serialize, serde::Deserialize, Clone, PartialEq)]
 #[serde(default)]
 pub(super) struct Taste {
-    /// Whether the chat is seen. Until somebody says, if there is room.
-    pub chat: Option<bool>,
     pub size: f32,
+    /// Samples that the card asks for each time.
+    pub buffer: Option<u32>,
 }
 
 impl Default for Taste {
     fn default() -> Self {
-        Taste { chat: None, size: 1.0 }
+        Taste { size: 1.0, buffer: None }
     }
 }
 
@@ -90,20 +90,7 @@ fn effect(s: &Spec) -> bool {
 }
 
 impl App {
-    fn wanted_chat(&self, ui: &Ui) -> bool {
-        self.taste.chat.unwrap_or(ui.ctx().content_rect().width() >= 1360.0)
-    }
-
-    pub(super) fn toggle_chat(&mut self, ui: &Ui) {
-        self.taste.chat = Some(!self.wanted_chat(ui));
-        self.keep_taste();
-    }
-
-    pub(super) fn talks(&self, ui: &Ui) -> bool {
-        self.wanted_chat(ui)
-    }
-
-    fn keep_taste(&self) {
+    pub(super) fn keep_taste(&self) {
         if self.keep {
             self.taste.keep();
         }
@@ -179,10 +166,6 @@ impl App {
         let mut right = split(ui, area, Layout::right_to_left(Align::Center));
         {
             let ui = &mut right;
-            let talks = self.wanted_chat(ui);
-            if button(ui, Icon::Chat, "Claude", false, talks.then_some(look::ON), true).on_hover_text(say("Claude, who works in the song with you", Do::Chat)).clicked() {
-                self.toggle_chat(ui);
-            }
             if button(ui, Icon::Keys, "Keys", false, self.piano.open.then_some(look::ON), true).on_hover_text(say("Play in the chosen track", Do::Piano)).clicked() {
                 self.piano.toggle(&mut self.audio.controller);
             }
@@ -339,9 +322,6 @@ impl App {
         }
         if line(ui, self.piano.open, "The keyboard to play", Some(Do::Piano)) {
             self.piano.toggle(&mut self.audio.controller);
-        }
-        if line(ui, self.wanted_chat(ui), "The chat with Claude", Some(Do::Chat)) {
-            self.toggle_chat(ui);
         }
         ui.separator();
         caption(ui, "Size of everything");

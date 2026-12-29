@@ -17,6 +17,28 @@ pub struct Choice {
     pub input: Option<String>,
     /// First channel of the input that is heard: 0, 2, 4…
     pub first: usize,
+    /// How many samples the card asks for each time; what the system says if
+    /// there is none.
+    pub buffer: Option<u32>,
+}
+
+/// The sizes that can be asked for.
+pub const BUFFERS: [u32; 7] = [32, 64, 128, 256, 512, 1024, 2048];
+
+/// This thread goes before the others of the computer, if the system lets it. If
+/// not, everything works the same, with less certainty when there is much to do.
+fn hurry(#[allow(unused_variables)] over: i32) {
+    #[cfg(target_os = "linux")]
+    // SAFETY: it only changes this thread, and what it reads is there.
+    unsafe {
+        let how = libc::sched_param { sched_priority: 60 + over };
+        libc::pthread_setschedparam(libc::pthread_self(), libc::SCHED_FIFO | libc::SCHED_RESET_ON_FORK, &how);
+    }
+}
+
+/// Those that help the one of the sound.
+fn crew() -> Crew {
+    Crew::of_this_computer(|| hurry(0))
 }
 
 /// The names of the outputs and of the inputs that there are.
@@ -115,7 +137,7 @@ pub fn nothing() -> Audio {
 
 fn silent(project: &Project, takes: &Takes, problem: String) -> Audio {
     let (controller, mut player) = live::pair(project, takes, 48000.0);
-    player.share(Crew::of_this_computer());
+    player.share(crew());
     let alive = Arc::new(AtomicBool::new(true));
     let running = alive.clone();
     std::thread::spawn(move || {
@@ -215,31 +237,53 @@ mod card {
         let device = chosen.or_else(|| host.default_output_device()).ok_or("there is no output device")?;
         let config = device.default_output_config().map_err(|e| e.to_string())?;
         let format = config.sample_format();
-        let config: StreamConfig = config.into();
-        let (controller, mut player) = live::pair(project, takes, config.sample_rate as f32);
-        player.share(Crew::of_this_computer());
-        let lost = Arc::new(AtomicBool::new(false));
-        let shared = controller.shared.clone();
-        let stream = match format {
-            SampleFormat::F32 => run::<f32>(&device, config, player, shared, lost.clone()),
-            SampleFormat::F64 => run::<f64>(&device, config, player, shared, lost.clone()),
-            SampleFormat::I16 => run::<i16>(&device, config, player, shared, lost.clone()),
-            SampleFormat::U16 => run::<u16>(&device, config, player, shared, lost.clone()),
-            SampleFormat::I24 => run::<cpal::I24>(&device, config, player, shared, lost.clone()),
-            SampleFormat::I32 => run::<i32>(&device, config, player, shared, lost.clone()),
-            other => return Err(format!("the device wants samples of type {other}")),
-        }
-        .map_err(|e| e.to_string())?;
+        let start = |config: StreamConfig| {
+            let (controller, mut player) = live::pair(project, takes, config.sample_rate as f32);
+            player.share(crew());
+            let lost = Arc::new(AtomicBool::new(false));
+            let shared = controller.shared.clone();
+            let stream = match format {
+                SampleFormat::F32 => run::<f32>(&device, config, player, shared, lost.clone()),
+                SampleFormat::F64 => run::<f64>(&device, config, player, shared, lost.clone()),
+                SampleFormat::I16 => run::<i16>(&device, config, player, shared, lost.clone()),
+                SampleFormat::U16 => run::<u16>(&device, config, player, shared, lost.clone()),
+                SampleFormat::I24 => run::<cpal::I24>(&device, config, player, shared, lost.clone()),
+                SampleFormat::I32 => run::<i32>(&device, config, player, shared, lost.clone()),
+                other => return Err(format!("the device wants samples of type {other}")),
+            };
+            stream.map(|stream| (controller, stream, lost)).map_err(|e| e.to_string())
+        };
+        // a card can say that it takes a size, and then not take it
+        let (controller, stream, lost) = match sized(&config, choice) {
+            asked if asked.buffer_size != cpal::BufferSize::Default => start(asked).or_else(|_| start(config.into()))?,
+            usual => start(usual)?,
+        };
         Ok(Audio { choice: Choice::default(), controller, problem: None, lost, _stream: Some(stream), input: None, listening: false, alive: Arc::default() })
+    }
+
+    /// With the size that was asked for, or the nearest that it has.
+    fn sized(config: &cpal::SupportedStreamConfig, choice: &Choice) -> StreamConfig {
+        let mut asked: StreamConfig = config.clone().into();
+        if let Some(n) = choice.buffer {
+            asked.buffer_size = cpal::BufferSize::Fixed(match *config.buffer_size() {
+                cpal::SupportedBufferSize::Range { min, max } if min <= max => n.clamp(min, max),
+                _ => n,
+            });
+        }
+        asked
     }
 
     fn run<T: SizedSample + FromSample<f32>>(device: &cpal::Device, config: StreamConfig, mut player: Player, shared: Arc<Shared>, lost: Arc<AtomicBool>) -> Result<cpal::Stream, cpal::Error> {
         const PART: usize = 2048;
         let channels = config.channels as usize;
         let mut sound = [0f32; PART];
+        let mut first = true;
         let stream = device.build_output_stream(
             config,
             move |data: &mut [T], info: &cpal::OutputCallbackInfo| {
+                if std::mem::take(&mut first) {
+                    hurry(5);
+                }
                 let time = info.timestamp();
                 shared.output_delay.store(time.playback.duration_since(time.callback).as_secs_f32().to_bits(), Relaxed);
                 player.wake(live::now());
@@ -320,19 +364,27 @@ mod card {
         let same = device.supported_input_configs().ok().and_then(|mut all| {
             all.find_map(|c| (c.channels() == config.channels() && c.sample_format() == config.sample_format()).then(|| c.try_with_sample_rate(controller.sr as u32)).flatten())
         });
-        let config = same.unwrap_or(config);
-        let format = config.sample_format();
-        let config: StreamConfig = config.into();
+        let usual = same.unwrap_or(config);
+        let asked = sized(&usual, choice);
+        if asked.buffer_size != cpal::BufferSize::Default
+            && let Ok(stream) = listen_with(&device, asked, usual.sample_format(), controller, choice, lost.clone())
+        {
+            return Ok(stream);
+        }
+        listen_with(&device, usual.into(), usual.sample_format(), controller, choice, lost)
+    }
+
+    fn listen_with(device: &cpal::Device, config: StreamConfig, format: SampleFormat, controller: &mut Controller, choice: &Choice, lost: Arc<AtomicBool>) -> Result<cpal::Stream, String> {
         let sink = controller.open_input().ok_or("the engine does not answer")?;
         let shared = controller.shared.clone();
         let ratio = config.sample_rate as f64 / controller.sr as f64;
         match format {
-            SampleFormat::F32 => hear::<f32>(&device, config, choice.first, sink, ratio, shared, lost),
-            SampleFormat::F64 => hear::<f64>(&device, config, choice.first, sink, ratio, shared, lost),
-            SampleFormat::I16 => hear::<i16>(&device, config, choice.first, sink, ratio, shared, lost),
-            SampleFormat::U16 => hear::<u16>(&device, config, choice.first, sink, ratio, shared, lost),
-            SampleFormat::I24 => hear::<cpal::I24>(&device, config, choice.first, sink, ratio, shared, lost),
-            SampleFormat::I32 => hear::<i32>(&device, config, choice.first, sink, ratio, shared, lost),
+            SampleFormat::F32 => hear::<f32>(device, config, choice.first, sink, ratio, shared, lost),
+            SampleFormat::F64 => hear::<f64>(device, config, choice.first, sink, ratio, shared, lost),
+            SampleFormat::I16 => hear::<i16>(device, config, choice.first, sink, ratio, shared, lost),
+            SampleFormat::U16 => hear::<u16>(device, config, choice.first, sink, ratio, shared, lost),
+            SampleFormat::I24 => hear::<cpal::I24>(device, config, choice.first, sink, ratio, shared, lost),
+            SampleFormat::I32 => hear::<i32>(device, config, choice.first, sink, ratio, shared, lost),
             other => return Err(format!("the input gives samples of type {other}")),
         }
         .map_err(|e| e.to_string())

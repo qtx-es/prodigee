@@ -31,6 +31,7 @@ pub mod smf;
 pub mod songs;
 pub mod sounds;
 pub mod stretch;
+pub mod sung;
 pub mod surround;
 pub mod take;
 pub mod time;

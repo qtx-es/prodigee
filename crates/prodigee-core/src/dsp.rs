@@ -490,10 +490,16 @@ impl Delay {
     /// The same as `read` with a cubic, which keeps the highs: for loops that
     /// go through it many times. `delay` is at least 1.
     pub fn read_smooth(&self, delay: f64) -> f64 {
+        self.read_later(0, delay)
+    }
+
+    /// What `read_smooth` will give after `later` more are pushed, which are not
+    /// needed yet: `delay` is longer than that.
+    #[inline(always)]
+    pub fn read_later(&self, later: usize, delay: f64) -> f64 {
         let delay = delay.clamp(1.0, (self.data.len() - 4) as f64);
         let (whole, t) = (delay as usize, delay.fract());
-        let mask = self.data.len() - 1;
-        let [a, b, c, d] = [0, 1, 2, 3].map(|i| self.data[self.at.wrapping_sub(whole + i).wrapping_add(1) & mask]);
+        let [a, b, c, d] = [0, 1, 2, 3].map(|i| self.one((self.at + later).wrapping_sub(whole + i).wrapping_add(1)));
         // Lagrange, between `b` and `c`
         let (u, v, w) = (t + 1.0, t - 1.0, t - 2.0);
         -a * t * v * w / 6.0 + b * u * v * w / 2.0 - c * u * t * w / 2.0 + d * u * t * v / 6.0
@@ -503,10 +509,92 @@ impl Delay {
     pub fn read(&self, delay: f64) -> f64 {
         let delay = delay.clamp(0.0, (self.data.len() - 2) as f64);
         let (whole, part) = (delay as usize, delay.fract());
-        let mask = self.data.len() - 1;
-        let a = self.data[self.at.wrapping_sub(whole) & mask];
-        let b = self.data[self.at.wrapping_sub(whole + 1) & mask];
+        let a = self.one(self.at.wrapping_sub(whole));
+        let b = self.one(self.at.wrapping_sub(whole + 1));
         a + (b - a) * part
+    }
+
+    /// Adds to `out` what `read` gave while the last ones were pushed, as many as
+    /// `out` has.
+    pub fn add(&self, delay: f64, k: f64, out: &mut [f64]) {
+        let n = out.len();
+        let delay = delay.clamp(0.0, (self.data.len() - 2 - n) as f64);
+        let (whole, part) = (delay as usize, delay.fract());
+        let (new, old) = (k * (1.0 - part), k * part);
+        let start = self.at.wrapping_sub(whole + n) & (self.data.len() - 1);
+        if let Some(row) = self.data.get(start..=start + n) {
+            for ((o, a), b) in out.iter_mut().zip(&row[1..]).zip(row) {
+                *o += a * new + b * old;
+            }
+        } else {
+            for (i, o) in out.iter_mut().enumerate() {
+                *o += self.one(start + i + 1) * new + self.one(start + i) * old;
+            }
+        }
+    }
+
+    #[inline(always)]
+    fn one(&self, place: usize) -> f64 {
+        // SAFETY: it is made with a length that is a power of two, and it never
+        // changes: with this mask no place falls outside.
+        unsafe { *self.data.get_unchecked(place & (self.data.len() - 1)) }
+    }
+}
+
+/// While it is there the numbers that are too small to be heard, those of a tail
+/// that never ends, are 0: a processor takes a hundred times longer with them.
+pub struct Quiet(#[allow(dead_code)] u64);
+
+impl Quiet {
+    #[inline]
+    pub fn new() -> Quiet {
+        #[cfg(target_arch = "x86_64")]
+        {
+            let mut old = 0u32;
+            // SAFETY: it only changes how this thread rounds what is almost 0, and
+            // what there was comes back at the end.
+            unsafe {
+                std::arch::asm!("stmxcsr [{}]", in(reg) &raw mut old, options(nostack, preserves_flags));
+                let new = old | 0x8040;
+                std::arch::asm!("ldmxcsr [{}]", in(reg) &raw const new, options(nostack, preserves_flags));
+            }
+            Quiet(old as u64)
+        }
+        #[cfg(target_arch = "aarch64")]
+        {
+            let old: u64;
+            // SAFETY: the same.
+            unsafe {
+                std::arch::asm!("mrs {}, fpcr", out(reg) old, options(nomem, nostack, preserves_flags));
+                std::arch::asm!("msr fpcr, {}", in(reg) old | 1 << 24, options(nomem, nostack, preserves_flags));
+            }
+            Quiet(old)
+        }
+        #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+        Quiet(0)
+    }
+}
+
+impl Default for Quiet {
+    fn default() -> Self {
+        Quiet::new()
+    }
+}
+
+impl Drop for Quiet {
+    #[inline]
+    fn drop(&mut self) {
+        #[cfg(target_arch = "x86_64")]
+        // SAFETY: it is what there was.
+        unsafe {
+            let old = self.0 as u32;
+            std::arch::asm!("ldmxcsr [{}]", in(reg) &raw const old, options(nostack, preserves_flags));
+        }
+        #[cfg(target_arch = "aarch64")]
+        // SAFETY: it is what there was.
+        unsafe {
+            std::arch::asm!("msr fpcr, {}", in(reg) self.0, options(nomem, nostack, preserves_flags));
+        }
     }
 }
 

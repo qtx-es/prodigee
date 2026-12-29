@@ -1,7 +1,7 @@
 use super::voices::Slow;
 use crate::catalog::{Place, Preset, Spec, Track, audio, choice, cv, lin, log, notes, whole};
 use crate::dsp::*;
-use crate::engine::{BLOCK, Context, Inputs, Processor, SAID, Signal};
+use crate::engine::{BLOCK, Context, Inputs, Processor, SAID, Signal, Sound};
 use crate::lyrics::Mouth;
 use crate::voice::{BANDS, Frame, HOP, POINTS, Voice, point, voice};
 use std::f64::consts::{PI, TAU};
@@ -9,7 +9,7 @@ use std::f64::consts::{PI, TAU};
 /// How late it sounds: what is said before a vowel has to fit here, so that the
 /// vowel is what comes in time.
 const LATE: usize = 21600;
-const MOST: usize = 6;
+pub const MOST: usize = 6;
 const LEGS: usize = 64;
 /// The largest of its transforms, for 96 kHz.
 const LONG: usize = 2048;
@@ -18,24 +18,27 @@ const STEP: usize = 128;
 
 crate::params! {
     voice: choice("Voice", "Voice", crate::voice::NAMES, 0),
+    engine: choice("Engine", "Voice", &["studio", "live"], 0),
     vowel: choice("No words", "Voice", &["ah", "eh", "ee", "oh", "oo", "la", "na", "mm"], 0),
-    size: lin("Throat", "Voice", -6.0, 6.0, 0.0, "st"),
-    force: lin("Force", "Voice", 0.0, 1.0, 0.5, ""),
-    breath: lin("Breath", "Voice", 0.0, 1.0, 0.15, ""),
-    bright: lin("Bright", "Voice", -1.0, 1.0, 0.0, ""),
-    open: lin("Mouth", "Voice", -1.0, 1.0, 0.0, ""),
-    rough: lin("Rough", "Voice", 0.0, 1.0, 0.0, ""),
+    turn: whole("Another take", "Studio", 1.0, 20.0, 1.0, ""),
+    air: lin("Air", "Studio", -12.0, 12.0, 0.0, "dB"),
+    size: lin("Throat", "Throat", -6.0, 6.0, 0.0, "st"),
+    force: lin("Force", "Throat", 0.0, 1.0, 0.5, ""),
+    breath: lin("Breath", "Throat", 0.0, 1.0, 0.15, ""),
+    bright: lin("Bright", "Throat", -1.0, 1.0, 0.0, ""),
+    open: lin("Mouth", "Throat", -1.0, 1.0, 0.0, ""),
+    rough: lin("Rough", "Throat", 0.0, 1.0, 0.0, ""),
+    alive: lin("Alive", "Throat", 0.0, 2.0, 1.0, "x"),
     oct: whole("Octave", "Pitch", -2.0, 2.0, 0.0, ""),
     semi: whole("Semi", "Pitch", -12.0, 12.0, 0.0, "st"),
-    tune: lin("Tune", "Pitch", -50.0, 50.0, 0.0, "ct"),
-    glide: log("Glide", "Pitch", 0.005, 0.6, 0.06, "s"),
-    scoop: lin("From below", "Pitch", 0.0, 1.0, 0.25, ""),
-    human: lin("Human", "Pitch", 0.0, 1.0, 0.4, ""),
-    alive: lin("Alive", "Voice", 0.0, 2.0, 1.0, "x"),
-    inhale: lin("Breaths", "Words", 0.0, 1.0, 0.4, ""),
+    tune: lin("Tune", "Line", -50.0, 50.0, 0.0, "ct"),
+    glide: log("Glide", "Line", 0.005, 0.6, 0.06, "s"),
+    scoop: lin("From below", "Line", 0.0, 1.0, 0.25, ""),
+    human: lin("Human", "Line", 0.0, 1.0, 0.4, ""),
     vibrato: lin("Vibrato", "Vibrato", 0.0, 1.0, 0.45, ""),
     rate: lin("Rate", "Vibrato", 3.0, 8.0, 5.4, "Hz"),
     wait: lin("Wait", "Vibrato", 0.0, 2.0, 0.35, "s"),
+    inhale: lin("Breaths", "Words", 0.0, 1.0, 0.4, ""),
     letters: lin("Consonants", "Words", -12.0, 12.0, 0.0, "dB"),
     pace: lin("Pace", "Words", 0.5, 2.0, 1.0, "x"),
     vel: lin("Velocity", "Words", 0.0, 1.0, 0.5, ""),
@@ -49,7 +52,7 @@ crate::params! {
 pub static SPEC: Spec = Spec {
     kind: "singer",
     title: "Singer",
-    about: "Sings words. Each note of its clips has a syllable: the operation `sing` takes the text of a clip and shares it among its notes in order, `-` holds the syllable before in another note. Alba and Bruno sing in Spanish of Spain, Skye and Cole in English of the United States, and each one only knows its language. One melody at a time: for harmonies, use another one. The notes that touch are sung in one breath. Women are at ease from 57 to 76, men from 45 to 64. `force` goes from soft to pushed, `size` makes the throat smaller, `singers` makes a group. The vowel falls on the start of the note and its consonants before, so everything else waits 0.28 s for it: for playing with the keys, `timing` live. It is dry: give it a reverb and some compression.",
+    about: "Sings words, as a person. Each note of its clips has a syllable: the operation `sing` takes the text of a clip and shares it among its notes in order, `-` holds the syllable before in another note. Alba, Vera (women), Bruno and Hugo (men) sing in Spanish of Spain; Skye, June (women), Cole and Reed (men) in English of the United States, and each one only knows its language. Women are at ease from 57 to 76, men from 40 to 64. With `engine` in studio (the usual) each phrase is sung aside in some seconds, and until then a sketch sounds; it only follows the notes, `oct`, `semi`, `turn` (another number, and it is sung in another way), `singers` (doubles, each one really sung), `apart`, `width`, `air` and `level`: how it is sung comes from the melody and the words, so write them as somebody would sing them, with rests of a beat or more to breathe, and vowels in the long notes. The other knobs are of the engine live, for playing with the keyboard: `force` goes from soft to pushed, `size` makes the throat smaller; there, if `timing` is on the beat, everything else waits 0.45 s for it. One melody at a time: for harmonies, use another one. It is dry: give it a reverb and some compression.",
     color: [150, 74, 92],
     params: PARAMS,
     inputs: &[cv("pitch_cv"), notes("notes")],
@@ -58,28 +61,37 @@ pub static SPEC: Spec = Spec {
     place: Place::Rack,
     buses: 0,
     presets: &[
-        Preset { name: "Alba, close", group: "Spanish", params: "voice=Alba breath=0.3 force=0.35 vibrato=0.25" },
+        Preset { name: "Alba, close", group: "Spanish", params: "voice=Alba air=2 breath=0.3 force=0.35 vibrato=0.25" },
         Preset { name: "Alba, on stage", group: "Spanish", params: "voice=Alba force=0.75 breath=0.05 vibrato=0.45 bright=0.15" },
-        Preset { name: "Bruno, ballad", group: "Spanish", params: "voice=Bruno force=0.45 breath=0.2 vibrato=0.35" },
+        Preset { name: "Vera, two at once", group: "Spanish", params: "voice=Vera singers=2 apart=0.3 width=0.8" },
+        Preset { name: "Bruno, ballad", group: "Spanish", params: "voice=Bruno air=1.5 force=0.45 breath=0.2 vibrato=0.35" },
         Preset { name: "Bruno, on stage", group: "Spanish", params: "voice=Bruno force=0.8 breath=0.05 vibrato=0.4 bright=0.2" },
-        Preset { name: "Skye, close", group: "English", params: "voice=Skye breath=0.35 force=0.3 vibrato=0.2" },
-        Preset { name: "Skye, pop", group: "English", params: "voice=Skye force=0.65 breath=0.1 vibrato=0.3 bright=0.2" },
-        Preset { name: "Cole, ballad", group: "English", params: "voice=Cole force=0.45 breath=0.2 vibrato=0.3" },
+        Preset { name: "Hugo, low", group: "Spanish", params: "voice=Hugo oct=-1 air=1" },
+        Preset { name: "Skye, close", group: "English", params: "voice=Skye air=2 breath=0.35 force=0.3 vibrato=0.2" },
+        Preset { name: "Skye, pop", group: "English", params: "voice=Skye singers=2 apart=0.15 width=0.5 air=3 force=0.65 breath=0.1 vibrato=0.3 bright=0.2" },
+        Preset { name: "June, one take", group: "English", params: "voice=June air=1" },
+        Preset { name: "Cole, ballad", group: "English", params: "voice=Cole air=1.5 force=0.45 breath=0.2 vibrato=0.3" },
         Preset { name: "Cole, on stage", group: "English", params: "voice=Cole force=0.8 vibrato=0.35 bright=0.2" },
-        Preset { name: "Whisper", group: "Others", params: "breath=1 force=0.1 vibrato=0" },
+        Preset { name: "Reed, low", group: "English", params: "voice=Reed oct=-1 air=1" },
         Preset { name: "Doubled", group: "Others", params: "singers=2 apart=0.35 width=1" },
         Preset { name: "Six in a room", group: "Others", params: "singers=6 apart=0.6 width=1 vibrato=0.4" },
-        Preset { name: "Machine", group: "Others", params: "glide=0.005 scoop=0 human=0 vibrato=0 force=0.7" },
+        Preset { name: "Whisper", group: "Others", params: "engine=live breath=1 force=0.1 vibrato=0" },
+        Preset { name: "Machine", group: "Others", params: "engine=live glide=0.005 scoop=0 human=0 vibrato=0 force=0.7" },
     ],
     sampler: false,
     zones: 0,
-    latency: |p| if p[P::timing as usize] < 0.5 { LATE } else { 0 },
+    latency: |p| if p[P::timing as usize] < 0.5 && !aside(p) { LATE } else { 0 },
     plugin: None,
     build: |sr| {
         crate::voice::load();
         Box::new(Singer::new(sr))
     },
 };
+
+/// What it sings is made before: it does not have to come late.
+fn aside(p: &[f64]) -> bool {
+    p[P::engine as usize] < 0.5 && crate::voice::person(p[P::voice as usize])
+}
 
 /// A piece of what the mouth does: some frames, or a sound that lasts.
 #[derive(Clone, Copy)]
@@ -181,6 +193,8 @@ struct Singer {
     grain: u64,
     level: Ramp,
     count: Ramp,
+    /// Of its air, when it was sung aside.
+    shelf: [BiquadState; 2],
     seen: [f64; 3],
     /// How near it is to the end of the phrase, from 0 to 1.
     falls: f64,
@@ -234,6 +248,7 @@ impl Singer {
             im: vec![0.0; LONG],
             window: (0..4 * STEP).map(|i| 0.5 - 0.5 * (TAU * (i as f64 + 0.5) / (4 * STEP) as f64).cos()).collect(),
             grain: 0,
+            shelf: Default::default(),
             level: Ramp::default(),
             count: Ramp::default(),
             seen: [0.0; 3],
@@ -560,6 +575,64 @@ impl Colour {
     }
 }
 
+impl Singer {
+    /// What was sung aside, in its place. Each of them has theirs.
+    fn sung(&mut self, cx: &Context, p: &[f64], o: &mut Signal) {
+        let g = |i: P| p[i as usize];
+        let many = g(P::singers).max(1.0).sqrt();
+        let (mut l, mut r) = ([0.0; BLOCK], [0.0; BLOCK]);
+        for span in cx.spans {
+            for clip in cx.clips {
+                let Sound::Sung(parts) = &clip.sound else { continue };
+                // what is said before the first beat comes before the clip, and the end rings
+                let (before, after) = (1.0 / cx.step_seconds, 1.5 / cx.step_seconds);
+                if clip.start - before > span.to || clip.start + clip.len + after < span.from {
+                    continue;
+                }
+                let since = |step: f64| if cx.time.moves() { cx.time.seconds(step) } else { step * cx.step_seconds };
+                let pace = if cx.time.moves() { 1.0 / cx.sr } else { cx.per_sample * cx.step_seconds };
+                let (start, now) = (since(clip.start), since(span.from));
+                let end = since(clip.start + clip.len);
+                let turn = clip.cycle.map_or(0.0, |c| ((span.from - clip.start) / c).floor());
+                let last = clip.cycle.map_or(0.0, |c| (clip.len / c).ceil() - 1.0);
+                // the turn that sounds, the end of the one before, and the start of the next
+                for t in [turn - 1.0, turn, turn + 1.0] {
+                    if t < 0.0 || t > last || (clip.cycle.is_none() && t != 0.0) {
+                        continue;
+                    }
+                    let base = if t == 0.0 { start } else { since(clip.start + t * clip.cycle.unwrap_or(0.0)) };
+                    for (at, who, take) in parts {
+                        let from = base + at;
+                        // a phrase that would start when its clip is over
+                        if from + crate::sung::BEFORE > end || now + BLOCK as f64 / cx.sr < from || now > from + take.seconds() as f64 {
+                            continue;
+                        }
+                        let apart = g(P::apart);
+                        let throat = &self.throats[*who];
+                        let from = from + throat.late * apart * 0.03;
+                        let pan = throat.pan * g(P::width);
+                        let sides = [((1.0 - pan) * PI / 4.0).sin() * 2f64.sqrt(), ((1.0 + pan) * PI / 4.0).sin() * 2f64.sqrt()];
+                        for i in 0..span.n {
+                            let time = now + i as f64 * pace;
+                            // a clip that is cut does not click
+                            let k = ((end + 0.25 - time) / 0.05).clamp(0.0, 1.0);
+                            let (x, _) = take.at(time - from);
+                            l[span.at + i] += x * k * sides[0];
+                            r[span.at + i] += x * k * sides[1];
+                        }
+                    }
+                }
+            }
+        }
+        let shelf = Biquad::shelf(-1.0, 6500.0, g(P::air), self.sr);
+        let level = db(g(P::level) + 6.0) / many;
+        for i in 0..BLOCK {
+            o.l[i] += shelf.tick(&mut self.shelf[0], l[i]) * level;
+            o.r[i] += shelf.tick(&mut self.shelf[1], r[i]) * level;
+        }
+    }
+}
+
 impl Processor for Singer {
     fn process(&mut self, cx: &Context, p: &[f64], inputs: &Inputs, out: &mut [Signal]) {
         let g = |i: P| p[i as usize];
@@ -575,7 +648,7 @@ impl Processor for Singer {
             self.mouth = Mouth::default();
         }
         let sr = self.sr;
-        let late = if g(P::timing) < 0.5 { LATE as f64 } else { 0.0 };
+        let late = if g(P::timing) < 0.5 && !aside(p) { LATE as f64 } else { 0.0 };
         for e in cx.notes {
             let at = self.now + e.at as f64 + late;
             if e.vel > 0.0 {
@@ -775,6 +848,9 @@ impl Processor for Singer {
                 o.l[i] += std::mem::take(&mut throat.out[0][at]) * level * many;
                 o.r[i] += std::mem::take(&mut throat.out[1][at]) * level * many;
             }
+        }
+        if aside(p) {
+            self.sung(cx, p, o);
         }
         self.now += BLOCK as f64;
         self.seen = [self.pitch + knobs, shown.map_or(0.0, |f| f.voiced), self.heart as f64];

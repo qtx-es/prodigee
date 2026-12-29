@@ -1,6 +1,5 @@
 pub mod app;
 mod audio;
-mod chat;
 mod desk;
 pub mod export;
 mod grid;

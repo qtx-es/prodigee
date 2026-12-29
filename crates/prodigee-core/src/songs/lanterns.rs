@@ -201,10 +201,11 @@ fn drums(s: &mut Song) {
     s.add("pads", "big", "Big room", json!({"p1_sound": "deep kick", "p1_decay": 1.6, "p1_pitch": 2, "room": 0.6}));
     s.add("space", "barn", "Drum room", json!({}));
     s.add("channel", "big_ch", "", json!({"level": 1, "send1": -16, "comp_on": "on", "comp_threshold": -16, "comp_ratio": 2.5, "lf": 1.5}));
-    s.chain("big barn big_ch");
+    s.add("drum_bus", "big_skin", "Dry and near", json!({"tail": 0, "box_": -1, "clip": 5, "body": -2, "level": -2, "snap": 5}));
+    s.chain("big barn big_skin big_ch");
     s.add("chance", "palms", "Human", json!({"velocity": 0.25}));
     s.add("pads", "little", "Small and dry", json!({}));
-    s.add("channel", "little_ch", "", json!({"level": -3, "pan": 0.3, "send1": -12, "hpf_on": "on", "hpf": 150, "y": 0.2, "z": 0.2}));
+    s.add("channel", "little_ch", "", json!({"level": -3, "pan": 0.3, "send1": -12, "hpf_on": "on", "hpf": 150, "hf": 3, "y": 0.2, "z": 0.2}));
     s.wire("palms.notes>little.notes little.out>little_ch.in");
     s.add("mallets", "bells", "Cathedral bells", json!({}));
     s.add("channel", "bells_ch", "", json!({"level": -1, "send2": -10, "hpf_on": "on", "hpf": 120, "z": 0.9, "y": -0.4}));
@@ -232,9 +233,9 @@ fn drums(s: &mut Song) {
 fn places(s: &mut Song) {
     s.add("space", "hall", "Orchestra", json!({"mix": 1, "low": 120}));
     s.add("space", "church", "Church", json!({"mix": 1, "low": 150}));
-    s.add("reverb", "shimmer", "Shimmer", json!({"mix": 1, "low_cut": 300}));
+    s.add("skies", "shimmer", "Nobody comes back", json!({"mix": 1, "low_cut": 300, "damp": 9000}));
     s.wire("out.send1>hall.in hall.out>out.return1 out.send2>church.in church.out>out.return2 out.send3>shimmer.in shimmer.out>out.return3");
-    s.set("out", json!({"format": "7.1.4", "comp_on": "on", "comp_threshold": -10, "comp_ratio": "2:1", "comp_attack": "30 ms", "comp_release": "0.6 s"}));
+    s.set("out", json!({"format": "7.1.4", "comp_on": "on", "comp_threshold": -12, "comp_ratio": "2:1", "comp_attack": "10 ms", "comp_release": "0.6 s"}));
     s.color(2, "piano breath tinkle");
     s.color(5, "harp thumbs flute neck");
     s.color(8, "strings lows brass");

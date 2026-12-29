@@ -99,7 +99,7 @@ In this order. What was here already gets the new part; the rest is a new module
 - [x] Exciter: harmonics made only from the highs, and lows that are late
 - [x] Transients with two bands, and its output limited (`transient`)
 - [x] Drum bus: punch, body, dirt and clip in one
-- [x] Master chain in one module: equalizer, bands, exciter, width, loudness, with a target; and an assistant that sets it by listening
+- [x] Master chain in one module: equalizer, bands, exciter, width, loudness, with a target; and a tool that sets it by listening
 
 ### 1b. The face of the rack
 - [x] Envelopes and filters drawn beside their knobs, and moved there; switches that slide; waves with their shape; rows that are full; the color in the head and not behind the knobs

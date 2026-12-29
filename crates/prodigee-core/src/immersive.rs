@@ -43,7 +43,7 @@ fn start(project: &Project, takes: &Takes) -> Result<(Engine, usize, usize), Str
     }
     let sr = RATE as f64;
     let mut engine = Engine::new(Box::new(Plan::new(project, takes, sr, |_| Default::default())), sr);
-    engine.crew = Some(Crew::of_this_computer());
+    engine.crew = Some(Crew::of_this_computer(|| {}));
     engine.handle(Message::Loop(Loop::default()));
     engine.handle(Message::Seek(0.0));
     engine.handle(Message::Play);

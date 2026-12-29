@@ -61,6 +61,9 @@ pub enum Sound {
     Notes(Vec<Note>, Vec<Sung>),
     /// The fades, in seconds.
     Audio { take: Option<Arc<Take>>, offset: f64, gain: f64, fades: (f64, f64) },
+    /// Phrases that somebody sang: the seconds after the start of the clip, which
+    /// of the singers it is, and their sound.
+    Sung(Vec<(f64, usize, Arc<Take>)>),
 }
 
 /// A clip ready to play, in steps.
@@ -636,7 +639,7 @@ struct Tied {
 }
 
 /// What is said in the notes of a clip, if anything is.
-fn words(notes: &[Note]) -> Vec<Sung> {
+pub(crate) fn words(notes: &[Note]) -> Vec<Sung> {
     if notes.iter().all(|n| n.word.is_empty()) {
         return Vec::new();
     }
@@ -646,6 +649,35 @@ fn words(notes: &[Note]) -> Vec<Sung> {
     let mut all = vec![Sung::default(); notes.len()];
     for (i, sung) in order.into_iter().zip(crate::lyrics::read(&said)) {
         all[i] = sung;
+    }
+    all
+}
+
+/// A clip of who sings aside: the phrases that are ready, and the notes of the others
+/// to be sung as they are played.
+fn sung(project: &Project, module: &Module, c: &crate::project::Clip, sr: f64) -> Vec<PlanClip> {
+    let Content::Notes(notes) = &c.content else { return Vec::new() };
+    let said = words(notes);
+    let time = project.time();
+    let mut left = vec![true; notes.len()];
+    let mut parts = Vec::new();
+    for (who, turn) in crate::sung::turns(module).into_iter().enumerate() {
+        for phrase in crate::sung::phrases(project, &time, module, c, &said, turn) {
+            let Some(take) = crate::sung::get(phrase.key) else { continue };
+            parts.push((phrase.start, who, Take::at_rate(&take, sr as f32)));
+            // the notes that it left out, of a chord, are not sung either
+            let (first, last) = (notes[phrase.from[0]].step, notes[phrase.from[phrase.from.len() - 1]].step);
+            notes.iter().zip(&mut left).filter(|(n, _)| (first..last + 0.05).contains(&n.step)).for_each(|(_, l)| *l = false);
+        }
+    }
+    let clip = |sound| PlanClip { start: c.start as f64, len: c.len as f64, cycle: c.cycle.map(f64::from), sound };
+    let mut all = Vec::new();
+    if left.contains(&true) {
+        let some = |i: &usize| left[*i];
+        all.push(clip(Sound::Notes((0..notes.len()).filter(some).map(|i| notes[i]).collect(), if said.is_empty() { said } else { (0..notes.len()).filter(some).map(|i| said[i]).collect() })));
+    }
+    if !parts.is_empty() {
+        all.push(clip(Sound::Sung(parts)));
     }
     all
 }
@@ -709,7 +741,7 @@ impl Plan {
                     let out = project.modules[order[source]].spec().outputs.iter().position(|p| p.key == from.port)?;
                     Some((source, out))
                 };
-                let clip = |c: &crate::project::Clip| PlanClip {
+                let clip = |c: &crate::project::Clip| if crate::sung::studio(module) { sung(project, module, c, sr) } else { vec![PlanClip {
                     start: c.start as f64,
                     len: c.len as f64,
                     cycle: c.cycle.map(f64::from),
@@ -717,7 +749,7 @@ impl Plan {
                         Content::Notes(notes) => Sound::Notes(notes.clone(), words(notes)),
                         Content::Audio(s) => Sound::Audio { take: takes.get(&s.take).map(|t| Take::at_rate(t, sr as f32)), offset: s.offset as f64, gain: crate::dsp::db(s.gain as f64), fades: (s.fade_in as f64, s.fade_out as f64) },
                     },
-                };
+                }] };
                 Node {
                     id: module.id.clone(),
                     kind: spec.kind,
@@ -746,7 +778,7 @@ impl Plan {
                     sent: Vec::with_capacity(if spec.player() { 2 * MAX_EVENTS } else { 0 }),
                     bend: 0.0,
                     groove: module.groove,
-                    clips: module.clips.iter().filter(|c| !c.mute).map(clip).collect(),
+                    clips: module.clips.iter().filter(|c| !c.mute).flat_map(clip).collect(),
                     sample: module.sample.as_ref().and_then(|s| takes.get(s)).inspect(|t| t.prepare()).cloned(),
                     zones: crate::library::zones(module).iter().filter_map(|z| Some((z.clone(), takes.get(&z.take)?.clone()))).inspect(|(z, t)| t.prepare_up_to(copies(project, module, z, t, sr))).collect(),
                     held: Vec::with_capacity(MAX_HELD),
@@ -1063,6 +1095,8 @@ unsafe impl Sync for Moment<'_> {}
 impl Moment<'_> {
     /// The work of a module in this block.
     fn node(&self, i: usize) {
+        // each one, as any thread can do it and all of them have to give the same
+        let _quiet = crate::dsp::Quiet::new();
         let nodes: *const Node = self.nodes;
         // SAFETY: each one is given once in a block, to a single thread.
         let node = unsafe { &mut *self.nodes.add(i) };
@@ -1128,6 +1162,11 @@ impl Moment<'_> {
         }
         let inputs = Inputs { nodes, of: PhantomData, wires: &node.wires, channels: &node.channels, late: &node.late, me: i };
         let mut cost = 0.0;
+        // what was sung aside comes without notes
+        let aside = |c: &PlanClip| matches!(c.sound, Sound::Sung(_)) && cx.spans.iter().any(|s| s.to > c.start - 1.0 / cx.step_seconds && s.from < c.start + c.len + 1.0 / cx.step_seconds);
+        if node.kind == "singer" && node.clips.iter().any(aside) {
+            node.rest.still = 0;
+        }
         if !node.rest.sleeps(&node.smooth, &node.notes, &node.down, &inputs) {
             let start = Instant::now();
             node.proc.process(&cx, &node.smooth, &inputs, &mut node.outs);

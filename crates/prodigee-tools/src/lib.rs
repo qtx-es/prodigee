@@ -1,17 +1,12 @@
 #![recursion_limit = "256"]
-//! Claude at the rack. It runs in its own thread; it never touches the project,
-//! but asks the panel to do it with the same operations that a person uses.
+//! What other programs can do in a song, as tools of the Model Context Protocol:
+//! what each one is given, what it does and what it answers. They never touch the
+//! project, but ask who has it to do it, with the same operations that a person uses.
 
 mod tools;
 
 pub use tools::{Tool, listed};
 
-use anthropic::error::{ApiErrorKind, CallError};
-use anthropic::types::beta::messages::{
-    BetaCacheControl, BetaCompact20260112Edit, BetaContentBlock, BetaContextManagementConfig, BetaEffortLevel, BetaFallbacksParam, BetaMessage, BetaMessageParam, BetaOutputConfig, BetaStopReason, BetaTextBlockParam,
-    BetaToolResultBlockParam, BetaToolUseBlock, MessageCreateParams,
-};
-use anthropic::{Client, ConfigError};
 use prodigee_core::analysis::listen;
 use prodigee_core::catalog;
 use prodigee_core::hearing::Hearing;
@@ -22,71 +17,17 @@ use prodigee_core::project::{Clip, Content, Point, Project};
 use prodigee_core::library;
 use prodigee_core::take::{Take, Takes};
 use std::collections::BTreeMap;
-use std::sync::mpsc::{Receiver, channel};
-use tokio::sync::{mpsc, oneshot};
+use serde_json::Value;
+use tokio::sync::oneshot;
 
-const MODEL: &str = "claude-opus-5-6";
-const MAX_ROUNDS: usize = 24;
-
+/// What a tool needs of who has the project.
 pub enum Event {
-    /// A piece of the answer.
-    Text(String),
-    /// What it is doing meanwhile.
-    Working(&'static str),
-    /// To be applied as one step of undo; the answer goes back to Claude.
+    /// To be applied as one step of undo; the answer goes back.
     Edit { summary: String, ops: Vec<Op>, reply: oneshot::Sender<Result<(), String>> },
     /// A new sound for the project; its name goes back.
     Take { take: Take, reply: oneshot::Sender<String> },
     /// It needs the project as it is now.
     Snapshot(oneshot::Sender<(Project, Takes)>),
-    Error(String),
-    /// The turn is over, well or not.
-    Done,
-}
-
-enum Command {
-    Ask(String, Box<Project>),
-    Cancel,
-}
-
-pub struct Assistant {
-    commands: mpsc::UnboundedSender<Command>,
-    pub events: Receiver<Event>,
-}
-
-impl Assistant {
-    /// `wake` is called when there is an event to read.
-    pub fn new(wake: impl Fn() + Send + 'static) -> Self {
-        Self::with_client(Client::from_env, wake)
-    }
-
-    pub fn with_client(client: impl FnMut() -> Result<Client, ConfigError> + Send + 'static, wake: impl Fn() + Send + 'static) -> Self {
-        let (commands, inbox) = mpsc::unbounded_channel();
-        let (sender, events) = channel();
-        std::thread::Builder::new()
-            .name("assistant".into())
-            .spawn(move || {
-                let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
-                let out = Out(Box::new(move |event| {
-                    let _ = sender.send(event);
-                    wake();
-                }));
-                match runtime {
-                    Ok(runtime) => runtime.block_on(run(inbox, out, client)),
-                    Err(e) => out.send(Event::Error(e.to_string())),
-                }
-            })
-            .expect("the system can start a thread");
-        Assistant { commands, events }
-    }
-
-    pub fn ask(&self, text: &str, project: &Project) {
-        let _ = self.commands.send(Command::Ask(text.into(), Box::new(project.clone())));
-    }
-
-    pub fn cancel(&self) {
-        let _ = self.commands.send(Command::Cancel);
-    }
 }
 
 /// Who does what is asked for.
@@ -104,150 +45,17 @@ impl Out {
     }
 }
 
-fn start() -> MessageCreateParams {
-    let system = format!("{}{}{LIBRARY}{}", include_str!("prompt.md"), catalog::describe(), library::describe());
-    let model = std::env::var("PRODIGEE_MODEL").unwrap_or_else(|_| MODEL.into());
-    let mut params = MessageCreateParams::new(model, Vec::<BetaMessageParam>::new(), 64000)
-        .system([BetaTextBlockParam::new(system).cache_control(BetaCacheControl::ephemeral())])
-        .cache_control(BetaCacheControl::ephemeral())
-        .output_config(BetaOutputConfig::new().effort(BetaEffortLevel::Medium))
-        // if the model declines a request by mistake, another one answers
-        .add_beta("server-side-fallback-2026-07-01")
-        .fallbacks(BetaFallbacksParam::Default)
-        // a long conversation goes on from a summary of itself
-        .add_beta("compact-2026-01-12")
-        .context_management(BetaContextManagementConfig::new().add_edit(BetaCompact20260112Edit::new()));
-    for tool in tools::all() {
-        params = params.add_tool(tool);
-    }
-    params
-}
-
-async fn run(mut inbox: mpsc::UnboundedReceiver<Command>, out: Out, mut connect: impl FnMut() -> Result<Client, ConfigError>) {
-    // the conversation only grows, and only with complete rounds, so that
-    // a turn that is cancelled or fails leaves it valid
-    let mut talk = start();
-    let mut client = None;
-    while let Some(command) = inbox.recv().await {
-        let Command::Ask(text, project) = command else { continue };
-        if client.is_none() {
-            match connect() {
-                Ok(c) => client = Some(c),
-                Err(e) => {
-                    out.send(Event::Error(no_credentials(&e.to_string())));
-                    out.send(Event::Done);
-                    continue;
-                }
-            }
-        }
-        let client = client.as_ref().expect("just connected");
-        let turn = turn(client, &mut talk, &text, &project, &out);
-        tokio::pin!(turn);
-        loop {
-            tokio::select! {
-                result = &mut turn => {
-                    if let Err(e) = result {
-                        out.send(Event::Error(e));
-                    }
-                    break;
-                }
-                command = inbox.recv() => match command {
-                    Some(Command::Ask(..)) => {} // the panel does not ask twice at once
-                    Some(Command::Cancel) => break,
-                    None => return,
-                }
-            }
-        }
-        out.send(Event::Done);
-    }
-}
-
-async fn turn(client: &Client, talk: &mut MessageCreateParams, text: &str, project: &Project, out: &Out) -> Result<(), String> {
-    let question = format!("<rack>\n{}\n</rack>\n\n{text}", rack(project));
-    let mut next = talk.clone().add_message(BetaMessageParam::user(question));
-    for _ in 0..MAX_ROUNDS {
-        out.send(Event::Working("Thinking"));
-        let mut stream = client.beta().messages().create_stream(&next).accumulate().await.map_err(explain)?;
-        while let Some(event) = stream.try_next().await.map_err(|e| e.to_string())? {
-            if let Some(text) = event.text_delta() {
-                out.send(Event::Text(text.into()));
-            }
-        }
-        let reply = clean(stream.final_message().await.map_err(|e| e.to_string())?);
-        match &reply.stop_reason {
-            Some(BetaStopReason::ToolUse) => {
-                let mut results = Vec::new();
-                for call in reply.tool_uses() {
-                    results.push(run_tool(call, out).await);
-                }
-                next = next.add_message(reply).add_message(BetaMessageParam::user(results));
-                *talk = next.clone();
-            }
-            Some(BetaStopReason::EndTurn) => {
-                if !reply.content.is_empty() {
-                    *talk = next.add_message(reply);
-                }
-                return Ok(());
-            }
-            // its calls can be incomplete: none is run and the round is forgotten
-            Some(BetaStopReason::Refusal) => return Err("Claude declined to answer this one.".into()),
-            // not even its summary fits: what was said is forgotten, and the rack is not
-            Some(BetaStopReason::ModelContextWindowExceeded) => {
-                *talk = start();
-                return Err("The conversation was too long and starts anew. What was done stays in the rack: ask again.".into());
-            }
-            Some(BetaStopReason::MaxTokens) => return Err("The answer was too long and was cut off. Try asking for it in parts.".into()),
-            other => return Err(format!("The answer stopped halfway ({other:?}).")),
-        }
-    }
-    Err("Stopped after many steps without finishing. Ask it to go on if you like what you hear.".into())
-}
-
-/// Takes out what the API does not want back: empty texts, and the thoughts and
-/// calls of a model that handed over to another.
-fn clean(mut reply: BetaMessage) -> BetaMessage {
-    let handover = reply.content.iter().rposition(|b| b.kind() == "fallback").unwrap_or(0);
-    let mut at = 0;
-    reply.content.retain(|block| {
-        at += 1;
-        match block {
-            BetaContentBlock::Text(text) => !text.text.is_empty(),
-            BetaContentBlock::Thinking(_) | BetaContentBlock::RedactedThinking(_) | BetaContentBlock::ToolUse(_) => at > handover,
-            _ => true,
-        }
-    });
-    reply
-}
-
 const LIBRARY: &str = "\n\nThese are the sounds of the library of recorded instruments, for the operation `library`:\n";
 
-async fn run_tool(call: &BetaToolUseBlock, out: &Out) -> BetaToolResultBlockParam {
-    match do_tool(&call.name, Given::Block(call), out).await {
-        Ok(text) => call.result(text),
-        Err(text) => call.error_result(text),
-    }
+fn read<T: serde::de::DeserializeOwned>(input: Value) -> Result<T, String> {
+    serde_json::from_value(input).map_err(|e| e.to_string())
 }
 
-/// What a tool is given: by the assistant, or by another program.
-enum Given<'a> {
-    Block(&'a BetaToolUseBlock),
-    Json(serde_json::Value),
-}
-
-impl Given<'_> {
-    fn parse_input<T: serde::de::DeserializeOwned>(self) -> Result<T, String> {
-        match self {
-            Given::Block(call) => call.parse_input().map_err(|e| e.to_string()),
-            Given::Json(value) => serde_json::from_value(value).map_err(|e| e.to_string()),
-        }
-    }
-}
-
-/// One of the tools for another program: it waits until it is done, and `send`
+/// Does one of them: it waits until it is done, and `send`
 /// gets what has to be done meanwhile.
-pub fn call(name: &str, input: serde_json::Value, send: impl Fn(Event) + Send + 'static) -> Result<String, String> {
+pub fn call(name: &str, input: Value, send: impl Fn(Event) + Send + 'static) -> Result<String, String> {
     let runtime = tokio::runtime::Builder::new_current_thread().build().map_err(|e| e.to_string())?;
-    runtime.block_on(do_tool(name, Given::Json(input), &Out(Box::new(send))))
+    runtime.block_on(do_tool(name, input, &Out(Box::new(send))))
 }
 
 /// How to work here, for one that does not know it. The catalog is long, so the
@@ -257,14 +65,7 @@ pub fn guide(kinds: &[String]) -> Result<String, String> {
         let specs = kinds.iter().map(|k| catalog::spec(k).ok_or_else(|| format!("there is no kind `{k}`"))).collect::<Result<Vec<_>, _>>()?;
         return Ok(catalog::describe_these(specs.into_iter()));
     }
-    let prompt = include_str!("prompt.md");
-    let between = |a: &str, b: &str| prompt.split_once(a).and_then(|(_, rest)| rest.split_once(b)).map_or("", |(text, _)| text);
-    // what is only so inside of the program
-    let work = between("How to work:\n", "\nAnswer in").lines().filter(|l| !l.starts_with("- You cannot load files")).collect::<Vec<_>>().join("\n");
-    let mut out = format!(
-        "prodigee is a rack of instruments, effects and players with a desk and a sequencer. `get_rack` tells its state: the person can change it at any moment, so ask again before editing after a while.\n\nHow to work:\n{work}\n- `import` puts files of sound in audio tracks; the takes that it makes can go to `prism`, `sampler`, `slicer`, `pads` and `space`, with `sample` or `zones`.\n\nFacts of the format:\n{}\nThese are the kinds of module. Ask `guide` with `kinds` for the ports, parameters and presets of those that you are going to add, connect or set:\n",
-        between("Facts of the format:\n", "These are the kinds")
-    );
+    let mut out = include_str!("guide.md").to_string();
     for s in catalog::CATALOG.iter() {
         let first = s.about.split_once(". ").map_or(s.about, |(first, _)| first);
         out += &format!("- {}: {first}\n", s.kind);
@@ -274,40 +75,25 @@ pub fn guide(kinds: &[String]) -> Result<String, String> {
     Ok(out)
 }
 
-async fn do_tool(name: &str, call: Given<'_>, out: &Out) -> Result<String, String> {
+async fn do_tool(name: &str, input: Value, out: &Out) -> Result<String, String> {
     match name {
-        "edit_rack" => edit(call, out).await,
-        "listen" => match call.parse_input::<tools::ListenInput>() {
-            Ok(input) => hear(input.from_bar, input.bars, out).await,
-            Err(e) => Err(e.to_string()),
-        },
-        "find_key" => match call.parse_input::<tools::FindInput>() {
-            Ok(input) => find_key(input, out).await,
-            Err(e) => Err(e.to_string()),
-        },
-        "match_tone" => match call.parse_input::<tools::MatchInput>() {
-            Ok(input) => match_tone(input, out).await,
-            Err(e) => Err(e.to_string()),
-        },
-        "finish_mix" => match call.parse_input::<tools::FinishInput>() {
-            Ok(input) => finish_mix(input, out).await,
-            Err(e) => Err(e.to_string()),
-        },
-        "tune_audio" => match call.parse_input::<tools::TuneInput>() {
-            Ok(input) => tune_audio(input, out).await,
-            Err(e) => Err(e.to_string()),
-        },
-        "plugins" => match call.parse_input::<tools::PluginsInput>() {
-            Ok(input) => Ok(plugins(&input.words)),
-            Err(e) => Err(e.to_string()),
-        },
+        "edit_rack" => edit(input, out).await,
+        "listen" => {
+            let input = read::<tools::ListenInput>(input)?;
+            hear(input.from_bar, input.bars, out).await
+        }
+        "find_key" => find_key(read::<tools::FindInput>(input)?, out).await,
+        "match_tone" => match_tone(read::<tools::MatchInput>(input)?, out).await,
+        "finish_mix" => finish_mix(read::<tools::FinishInput>(input)?, out).await,
+        "tune_audio" => tune_audio(read::<tools::TuneInput>(input)?, out).await,
+        "plugins" => Ok(plugins(&read::<tools::PluginsInput>(input)?.words)),
         "get_rack" => out.snapshot().await.map(|(p, _)| rack(&p)),
         name => Err(format!("there is no tool `{name}`")),
     }
 }
 
-async fn edit(call: Given<'_>, out: &Out) -> Result<String, String> {
-    let input = call.parse_input::<tools::EditInput>().map_err(|e| format!("{e}. Nothing was changed"))?;
+async fn edit(input: Value, out: &Out) -> Result<String, String> {
+    let input = read::<tools::EditInput>(input).map_err(|e| format!("{e}. Nothing was changed"))?;
     let (reply, answer) = oneshot::channel();
     let sung: Vec<_> = input.ops.iter().filter_map(|op| if let Op::Sing { id, clip, text } = op { Some((id.clone(), *clip, text.clone())) } else { None }).collect();
     out.send(Event::Edit { summary: input.summary, ops: input.ops, reply });
@@ -327,7 +113,6 @@ async fn edit(call: Given<'_>, out: &Out) -> Result<String, String> {
 }
 
 async fn match_tone(input: tools::MatchInput, out: &Out) -> Result<String, String> {
-    out.send(Event::Working("Listening"));
     let (project, takes) = out.snapshot().await?;
     let summary = format!("Give {} the balance of {}", input.id, input.reference);
     let ops = tokio::task::spawn_blocking(move || prodigee_core::tone::ops_to_match(&project, &takes, &input.id, &input.reference, input.bands.clamp(1, 16))).await.map_err(|e| e.to_string())??;
@@ -338,7 +123,6 @@ async fn match_tone(input: tools::MatchInput, out: &Out) -> Result<String, Strin
 }
 
 async fn finish_mix(input: tools::FinishInput, out: &Out) -> Result<String, String> {
-    out.send(Event::Working("Listening"));
     let (project, takes) = out.snapshot().await?;
     let summary = format!("Finish the song at {} LUFS", input.lufs);
     let ops = tokio::task::spawn_blocking(move || prodigee_core::modules::finisher::ops_to_finish(&project, &takes, &input.id, input.lufs)).await.map_err(|e| e.to_string())??;
@@ -428,7 +212,6 @@ fn tuned(project: &Project, takes: &Takes, input: &tools::TuneInput) -> Result<(
 }
 
 async fn tune_audio(input: tools::TuneInput, out: &Out) -> Result<String, String> {
-    out.send(Event::Working("Listening"));
     let (project, takes) = out.snapshot().await?;
     let (id, clip) = (input.id.clone(), input.clip);
     let (then, now) = (project.clone(), takes);
@@ -457,7 +240,6 @@ async fn find_key(input: tools::FindInput, out: &Out) -> Result<String, String> 
     if !(bars.is_finite() && input.from_bar.is_finite()) {
         return Err("that is not a number of bars".into());
     }
-    out.send(Event::Working("Listening"));
     let (project, takes) = out.snapshot().await?;
     let heard = tokio::task::spawn_blocking(move || match &input.id {
         Some(id) => Hearing::of_clip(&project, &takes, id, input.clip.unwrap_or(1)),
@@ -471,7 +253,6 @@ async fn hear(from_bar: f32, bars: f32, out: &Out) -> Result<String, String> {
     if !(bars.is_finite() && from_bar.is_finite()) {
         return Err("that is not a number of bars".into());
     }
-    out.send(Event::Working("Listening"));
     let (project, takes) = out.snapshot().await?;
     let heard = tokio::task::spawn_blocking(move || listen(&project, &takes, from_bar, bars)).await.map_err(|e| e.to_string())?;
     serde_json::to_string(&heard).map_err(|e| e.to_string())
@@ -624,22 +405,4 @@ fn rack(project: &Project) -> String {
         let _ = writeln!(out, "{} -> {}", c.from, c.to);
     }
     out
-}
-
-fn no_credentials(detail: &str) -> String {
-    format!(
-        "I cannot reach Claude: there are no credentials. Run `ant auth login`, or start prodigee with ANTHROPIC_API_KEY set. The rest of the rack works without it.\n({detail})"
-    )
-}
-
-fn explain(error: CallError) -> String {
-    match &error {
-        CallError::Api(e) => match e.kind() {
-            ApiErrorKind::Authentication => no_credentials(&error.to_string()),
-            ApiErrorKind::RateLimit => "Too many requests for now. Wait a little and try again.".into(),
-            ApiErrorKind::Overloaded => "Claude is overloaded right now. Try again in a moment.".into(),
-            _ => error.to_string(),
-        },
-        _ => error.to_string(),
-    }
 }

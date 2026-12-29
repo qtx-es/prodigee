@@ -353,7 +353,8 @@ fn beaten(s: &mut Song) {
 fn stage(s: &mut Song) {
     s.lone("drums", "rock", json!({}), [3.0, 0.0, -18.0, -40.0]);
     s.add("comp", "drums_comp", "Drums, snap", json!({"mix": 0.9}));
-    s.chain("drums drums_comp drums_ch");
+    s.add("drum_bus", "drums_room", "The room comes up", json!({"clip": 4, "level": -5, "snap": 3}));
+    s.chain("drums drums_comp drums_room drums_ch");
     let hats = |v: f32| -> Vec<N> { (0..8).map(|i| (i as f32 * 2.0, 42, 1.0, if i % 2 == 0 { v } else { v * 0.6 })).collect() };
     let verse = [&hats(0.75)[..], &[(0.0, 36, 1.0, 0.85), (7.0, 36, 1.0, 0.6), (10.0, 36, 1.0, 0.8), (4.0, 38, 1.0, 0.85), (12.0, 38, 1.0, 0.88), (9.0, 38, 1.0, 0.22), (15.0, 38, 1.0, 0.25)]].concat();
     let ride: Vec<N> = (0..8).map(|i| (i as f32 * 2.0, if i % 2 == 0 { 53 } else { 51 }, 1.0, if i % 2 == 0 { 0.7 } else { 0.55 })).collect();
@@ -451,7 +452,7 @@ fn desk(s: &mut Song) {
     s.moves("orchestra", "level", &[(0.0, -1.5), (EVERYONE - 1.0, -1.5), (EVERYONE, -2.5)]);
     s.moves("piano_ch", "level", &[(0.0, 3.0), (CHORUS - 1.0, 3.0), (CHORUS, -3.0), (AGAIN - 1.0, -3.0), (AGAIN, 3.0)]);
     s.add("tape", "master_tape", "Studio, 30 ips", json!({}));
-    s.add("limiter", "loud", "Only safety", json!({"gain": 3, "clip": 1}));
+    s.add("finisher", "loud", "Only finish", json!({"warm": -1, "clear": 1.5, "air": 3, "shine": 0.15, "gain": 1.2, "dense": 0.2}));
     s.wire("out.insert_send>master_tape.in master_tape.out>loud.in loud.out>out.insert_return");
     s.set("out", json!({"comp_on": "on", "comp_threshold": -12, "comp_ratio": "2:1", "comp_attack": "30 ms", "comp_release": "0.3 s"}));
     s.color(2, "piano upright archtop tines nylon scratch wall other_wall solo bass");

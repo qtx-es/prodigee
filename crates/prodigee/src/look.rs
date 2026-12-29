@@ -115,7 +115,6 @@ pub enum Icon {
     Cables,
     Tracks,
     Keys,
-    Chat,
     Power,
     Arrow,
     Cut,
@@ -123,7 +122,6 @@ pub enum Icon {
     Erase,
     Follow,
     Tall,
-    Send,
     Close,
     Up,
     Down,
@@ -223,7 +221,6 @@ pub fn icon(painter: &Painter, rect: Rect, which: Icon, color: Color32) {
             plate(5.0, 3.5, 2.0, 5.0);
             plate(9.0, 3.5, 2.0, 5.0);
         }
-        Icon::Chat => line(&[(4.0, 3.0), (12.0, 3.0), (13.8, 4.8), (13.8, 9.2), (12.0, 11.0), (7.6, 11.0), (4.6, 13.8), (4.6, 11.0), (4.0, 11.0), (2.2, 9.2), (2.2, 4.8), (4.0, 3.0)]),
         Icon::Power => {
             arc(8.0, 8.6, 5.0, -0.13, 0.63);
             line(&[(8.0, 2.4), (8.0, 8.0)]);
@@ -259,10 +256,6 @@ pub fn icon(painter: &Painter, rect: Rect, which: Icon, color: Color32) {
             line(&[(8.0, 2.5), (8.0, 13.5)]);
             line(&[(5.4, 5.0), (8.0, 2.4), (10.6, 5.0)]);
             line(&[(5.4, 11.0), (8.0, 13.6), (10.6, 11.0)]);
-        }
-        Icon::Send => {
-            line(&[(8.0, 13.5), (8.0, 3.0)]);
-            line(&[(3.6, 7.2), (8.0, 2.8), (12.4, 7.2)]);
         }
         Icon::Close => {
             line(&[(4.0, 4.0), (12.0, 12.0)]);

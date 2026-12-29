@@ -2,25 +2,20 @@
 //! tests of the panel because the plugins that run are of the whole process.
 //! Without PRODIGEE_PLUGINS (a folder with vst3/3BandEQ.vst3) it does nothing.
 
-use anthropic::transport::mock::MockHttpClient;
 use eframe::egui::{Key, Modifiers, Pos2, Rect, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use prodigee::app::App;
-use prodigee_ai::Assistant;
 use prodigee_core::ops::Op;
 use prodigee_core::project::Project;
 use serde_json::json;
 
-fn open(project: Project, api: MockHttpClient) -> Harness<'static, App> {
-    sized(project, api, 1900.0)
+fn open(project: Project) -> Harness<'static, App> {
+    sized(project, 1900.0)
 }
 
-fn sized(project: Project, api: MockHttpClient, tall: f32) -> Harness<'static, App> {
-    let mut h = Harness::builder().with_size(vec2(1440.0, tall)).with_step_dt(1.0 / 60.0).build_eframe(move |cx| {
-        let client = api.client();
-        App::with_assistant(&cx.egui_ctx, project, Assistant::with_client(move || Ok(client.clone()), || {}))
-    });
+fn sized(project: Project, tall: f32) -> Harness<'static, App> {
+    let mut h = Harness::builder().with_size(vec2(1440.0, tall)).with_step_dt(1.0 / 60.0).build_eframe(move |cx| App::plain(&cx.egui_ctx, project));
     h.run_steps(3);
     h
 }
@@ -51,7 +46,7 @@ fn the_window_of_a_plugin_moves_the_song() {
     let mut p = Project::default();
     p.apply(&p.ops_to_add("synth")).unwrap();
     p.apply(&serde_json::from_value::<Vec<Op>>(json!([{"op": "clip", "id": "synth1", "clip": 1, "start": 0, "len": 16, "notes": []}])).unwrap()).unwrap();
-    let mut h = open(p, MockHttpClient::new());
+    let mut h = open(p);
     let track = rect(&h, "synth1 clip 1").center();
     click(&mut h, track);
     h.run_steps(30);
@@ -120,7 +115,7 @@ fn a_plugin_that_does_not_run_is_started_again() {
     let mut p = Project::default();
     p.apply(&p.ops_to_add(register(&found).kind)).unwrap();
     let id = p.modules.iter().find(|m| m.plugin.is_some()).unwrap().id.clone();
-    let mut h = open(p, MockHttpClient::new());
+    let mut h = open(p);
     let says = |h: &Harness<App>| h.query_by_label_contains("Great Echo does not start").is_some();
     h.run_steps(5);
     assert!(is_broken(&id) && says(&h));

@@ -152,6 +152,11 @@ impl Shared {
 impl Crew {
     /// `helpers` threads besides the one that calls `run`.
     pub fn new(helpers: usize) -> Crew {
+        Crew::with(helpers, || {})
+    }
+
+    /// Each one calls `first` when it starts, to say how it wants to be treated.
+    pub fn with(helpers: usize, first: impl Fn() + Send + Clone + 'static) -> Crew {
         let shared = Arc::new(Shared {
             head: AtomicU64::new(0),
             tail: AtomicUsize::new(0),
@@ -165,17 +170,20 @@ impl Crew {
         });
         let helpers = (0..helpers).filter_map(|i| {
             let (asleep, shared) = (Arc::new(AtomicBool::new(false)), shared.clone());
-            let its = asleep.clone();
-            let thread = std::thread::Builder::new().name(format!("audio {}", i + 2)).spawn(move || shared.help(&its)).ok()?;
+            let (its, first) = (asleep.clone(), first.clone());
+            let thread = std::thread::Builder::new().name(format!("audio {}", i + 2)).spawn(move || {
+                first();
+                shared.help(&its)
+            }).ok()?;
             Some(Helper { asleep, thread })
         }).collect();
         Crew { shared, helpers, number: 0 }
     }
 
     /// As many as this computer can give without being only for this.
-    pub fn of_this_computer() -> Crew {
+    pub fn of_this_computer(first: impl Fn() + Send + Clone + 'static) -> Crew {
         let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
-        Crew::new((cores / 2).saturating_sub(1).min(3))
+        Crew::with((cores / 2).saturating_sub(1).min(3), first)
     }
 
     pub fn helpers(&self) -> usize {

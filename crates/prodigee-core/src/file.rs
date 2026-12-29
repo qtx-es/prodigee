@@ -21,6 +21,12 @@ pub fn save(project: &Project, takes: &Takes) -> Result<Vec<u8>, String> {
         wav::write(&mut data, take.sr as u32, &take.left, &take.right, wav::Format::Float).map_err(|e| e.to_string())?;
         add(format!("takes/{name}.wav"), &data)?;
     }
+    // and what was sung for it, that another computer may not be able to sing
+    for phrase in crate::sung::all(project) {
+        if let Some(take) = crate::sung::get(phrase.key) {
+            add(format!("sung/{:016x}.flac", phrase.key), &crate::flac::write(take.sr as u32, &take.left, &take.right, true))?;
+        }
+    }
     Ok(zip.finish().map_err(|e| e.to_string())?.into_inner())
 }
 
@@ -43,6 +49,11 @@ pub fn load(data: &[u8]) -> Result<(Project, Takes), String> {
             project = Some(Project::from_json(std::str::from_utf8(&data).map_err(|e| e.to_string())?)?);
         } else if let Some(take) = name.strip_prefix("takes/").and_then(|n| n.strip_suffix(".wav")) {
             takes.insert(take.into(), Arc::new(wav::read(&data).map_err(|e| format!("{name}: {e}"))?));
+        } else if let Some(key) = name.strip_prefix("sung/").and_then(|n| u64::from_str_radix(n.strip_suffix(".flac")?, 16).ok()) {
+            // one that is broken is sung again
+            if let Ok(take) = crate::sounds::read(&data) {
+                crate::sung::put(key, Arc::new(take));
+            }
         }
     }
     let project = project.ok_or("there is no project inside")?;

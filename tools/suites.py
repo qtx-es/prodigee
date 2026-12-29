@@ -10,7 +10,7 @@ def one(job):
     return time.time() - t, name, r.returncode, r.stdout + r.stderr
 jobs = []
 for suite in sys.argv[1:]:
-    crate = {"panel": "prodigee", "talk": "prodigee-ai"}.get(suite, "prodigee-core")
+    crate = {"panel": "prodigee", "tools": "prodigee-tools"}.get(suite, "prodigee-core")
     out = subprocess.run(["cargo", "test", "-p", crate, "--test", suite, "--no-run"], cwd=ROOT, capture_output=True, text=True)
     exe = ROOT + "/" + re.search(r"\((target/[^)]*)\)", out.stdout + out.stderr).group(1)
     names = subprocess.run([exe, "--list"], cwd=ROOT, capture_output=True, text=True).stdout

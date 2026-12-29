@@ -309,6 +309,7 @@ impl Controller {
         let heard = project.heard();
         let project = &*heard;
         let same_shape = !self.stale
+            && !crate::sung::moved(project, &self.sent)
             && project.cables == self.sent.cables
             && project.meters == self.sent.meters
             && project.links == self.sent.links

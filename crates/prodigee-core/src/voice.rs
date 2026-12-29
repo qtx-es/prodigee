@@ -9,7 +9,10 @@ use std::sync::atomic::{AtomicPtr, Ordering::{Acquire, Release}};
 
 /// Their files, in the order of the parameter.
 pub const FILES: [&str; 4] = ["alba", "bruno", "skye", "cole"];
-pub const NAMES: &[&str] = &["Alba", "Bruno", "Skye", "Cole", "Mine", "My English"];
+pub const NAMES: &[&str] = &["Alba", "Bruno", "Skye", "Cole", "Mine", "My English", "Vera", "Hugo", "June", "Reed"];
+/// Those of the files and those that are made here: the others only sing aside, and
+/// one of these does it while they are not ready.
+const LIVE: usize = FILES.len() + MINE.len();
 /// Seconds of each frame.
 pub const HOP: f64 = 0.005;
 /// Of the envelope, and of the air.
@@ -190,7 +193,17 @@ pub fn which(voice: f64) -> usize {
 
 /// The language of each one, also of those that are not here.
 pub fn tongue(voice: f64) -> Tongue {
-    if matches!(which(voice), 2 | 3 | 5) { Tongue::English } else { Tongue::Spanish }
+    if matches!(which(voice), 2 | 3 | 5 | 8 | 9) { Tongue::English } else { Tongue::Spanish }
+}
+
+/// Somebody sings with it aside, and not only as it is played.
+pub fn person(voice: f64) -> bool {
+    !mine(voice)
+}
+
+/// It is made here, from what the person reads.
+pub fn mine(voice: f64) -> bool {
+    (FILES.len()..LIVE).contains(&which(voice))
 }
 
 /// Where the ones that are made here are kept: only in this computer.
@@ -205,8 +218,8 @@ pub fn folder() -> Option<PathBuf> {
 /// All of them, or nothing for those that are not in this computer. The ones
 /// that are made here can change while they sound: the old one is never freed,
 /// because the audio thread can be looking at it, and they are few.
-fn places() -> &'static [AtomicPtr<Voice>; NAMES.len()] {
-    static VOICES: OnceLock<[AtomicPtr<Voice>; NAMES.len()]> = OnceLock::new();
+fn places() -> &'static [AtomicPtr<Voice>; LIVE] {
+    static VOICES: OnceLock<[AtomicPtr<Voice>; LIVE]> = OnceLock::new();
     VOICES.get_or_init(|| {
         let mut all = std::array::from_fn(|_| AtomicPtr::default());
         let given = FILES.iter().map(|f| crate::library::file(&format!("voices/{f}.voice")));
@@ -226,8 +239,9 @@ pub fn load() {
 }
 
 pub fn voice(which_one: f64) -> Option<&'static Voice> {
+    let which = which(which_one);
     // SAFETY: what is put there is leaked, and nobody changes it after
-    unsafe { places()[which(which_one)].load(Acquire).as_ref() }
+    unsafe { places()[if which < LIVE { which } else { which - LIVE }].load(Acquire).as_ref() }
 }
 
 /// Puts one that was made here in its place, and it sounds from now on.

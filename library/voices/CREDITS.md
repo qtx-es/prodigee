@@ -1,5 +1,18 @@
 # The voices of the Singer
 
+## In the studio
+
+They are sung by a network, [SoulX-Singer](https://github.com/Soul-AILab/SoulX-Singer) by Soul AI Lab ([Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0)), that is not here: the program brings it when it is asked to, changes its numbers to others of 8 and 16 bits, and keeps it in this computer.
+
+| File | From | By | License |
+|---|---|---|---|
+| `people`: Alba, Vera, Bruno, Hugo, Skye, June, Cole and Reed | [VocalSet 1.2](https://zenodo.org/records/1442513): nine seconds of each of eight singers (f7, f3, m7, m11, f5, f9, m3, m6), as a spectrum | J. Wilkins, P. Seetharaman, A. Wahl and B. Pardo, 2018 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| `spanish`: what the network learnt here to sing in Spanish | [The Sharvard Corpus](https://zenodo.org/records/3547446) | V. Aubanel, M. L. García Lecumberri and M. Cooke, 2014 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+
+Their names are invented. What is sung in `library/sung` was made with them, for the demo songs.
+
+## Live, and before the network comes
+
 They are not recordings: they are measurements, sound by sound, of people who read sentences for research. They were made with `tools/voices/build.py`. All of these are under a license that asks to name them.
 
 | Voice | From | By | License |

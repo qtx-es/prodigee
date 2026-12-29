@@ -1,8 +1,8 @@
-//! What other programs can do here: the tools of the assistant, and those of
+//! What other programs can do here: the tools that work in the song, and those of
 //! the menus and the transport. The song is in a window, or in none.
 
 use crate::export::{self, Choices, Kind, Level};
-use prodigee_ai::Event;
+use prodigee_tools::Event;
 use prodigee_core::project::Project;
 use prodigee_core::take::Takes;
 use serde::Deserialize;
@@ -86,7 +86,7 @@ pub fn tools(window: bool) -> Vec<Value> {
         false,
     )];
     // each change can be undone, so none of these destroys anything
-    all.extend(prodigee_ai::listed().into_iter().map(|t| tool(t.name, t.about, t.schema, t.reads, false)));
+    all.extend(prodigee_tools::listed().into_iter().map(|t| tool(t.name, t.about, t.schema, t.reads, false)));
     if window {
         all.push(tool("play", "The person hears the song from their loudspeakers.", json!({"type": "object", "properties": {"from_bar": {"type": "number", "description": "The first is 1. Without it, from where it is"}}}), false, false));
         all.push(tool("stop", "Stops the song.", none(), false, false));
@@ -144,16 +144,16 @@ struct Given {
 
 /// It waits until it is done.
 pub fn run(name: &str, input: Value, line: &Line) -> Answer {
-    if prodigee_ai::listed().iter().any(|t| t.name == name) {
+    if prodigee_tools::listed().iter().any(|t| t.name == name) {
         let line = line.clone();
-        return prodigee_ai::call(name, input, move |event| line.send(Call::Tool(event)));
+        return prodigee_tools::call(name, input, move |event| line.send(Call::Tool(event)));
     }
     let given: Given = serde_json::from_value(input).map_err(|e| e.to_string())?;
     if [given.bar, given.from_bar, given.bars].iter().flatten().any(|b| !b.is_finite() || *b < 0.0) || given.lufs.is_some_and(|l| !(-60.0..=0.0).contains(&l)) {
         return Err("a number cannot be".into());
     }
     match name {
-        "guide" => prodigee_ai::guide(&given.kinds),
+        "guide" => prodigee_tools::guide(&given.kinds),
         "play" => line.order(What::Play(given.from_bar)),
         "stop" => line.order(What::Stop),
         "undo" => line.order(What::Undo),

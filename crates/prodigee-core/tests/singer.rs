@@ -9,7 +9,7 @@ const SR: f64 = 48000.0;
 
 fn project(params: Value, notes: &[(f32, u8, f32)], text: &str) -> Project {
     let notes: Vec<Value> = notes.iter().map(|(s, p, l)| json!({"step": s, "pitch": p, "len": l, "vel": 0.8})).collect();
-    let ops = json!([{"op": "add", "kind": "singer", "id": "s"}, {"op": "set", "id": "s", "params": params}, {"op": "clip", "id": "s", "clip": 1, "start": 0, "len": 64, "notes": notes}, {"op": "sing", "id": "s", "clip": 1, "text": text}]);
+    let ops = json!([{"op": "add", "kind": "singer", "id": "s", "params": {"engine": "live"}}, {"op": "set", "id": "s", "params": params}, {"op": "clip", "id": "s", "clip": 1, "start": 0, "len": 64, "notes": notes}, {"op": "sing", "id": "s", "clip": 1, "text": text}]);
     let mut p = Project::default();
     p.apply(&serde_json::from_value::<Vec<Op>>(ops).unwrap()).unwrap();
     p

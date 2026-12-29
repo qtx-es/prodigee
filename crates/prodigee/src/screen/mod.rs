@@ -12,6 +12,7 @@ mod players;
 mod plugin;
 pub mod samples;
 mod shape;
+pub mod singer;
 mod space;
 mod synths;
 
@@ -44,6 +45,7 @@ pub fn height(spec: &Spec) -> f32 {
         "plush" => 92.0,
         "lightyear" => 150.0,
         "rosin" => 118.0,
+        "singer" => singer::TALL,
         "low_four" => 112.0,
         "crossroads" => 216.0,
         "neighbours" => 226.0,
@@ -66,6 +68,12 @@ pub fn page(ui: &Ui, id: &str) -> usize {
     ui.data(|d| d.get_temp(Id::unique(("page", id)))).unwrap_or(0)
 }
 
+/// The page of a module that does not depend on what is chosen in its screen: what
+/// is sung aside and what is sung as it is played have other knobs.
+pub fn side(module: &Module) -> usize {
+    (module.kind == "singer" && !prodigee_core::sung::studio(module)) as usize
+}
+
 /// This group of knobs is already in the screen, or belongs to another page.
 pub fn drawn(spec: &Spec, group: &str, page: usize) -> bool {
     if spec.kind == "pads" {
@@ -85,6 +93,9 @@ pub fn drawn(spec: &Spec, group: &str, page: usize) -> bool {
     }
     if ["beat", "steps", "stacked"].contains(&spec.kind) {
         return group.starts_with("Pattern ") || ["A ", "B ", "C ", "D "].iter().any(|p| group.starts_with(p));
+    }
+    if spec.kind == "singer" {
+        return if page == 0 { ["Throat", "Line", "Vibrato", "Words"].contains(&group) } else { group == "Studio" };
     }
     if spec.kind == "organ" {
         return group == "Bars";
@@ -120,6 +131,7 @@ pub fn show(ui: &mut Ui, rect: Rect, module: &Module, project: &Project, takes: 
         "plush" => synths::plush(&mut s),
         "lightyear" => synths::lightyear(&mut s),
         "rosin" => synths::rosin(&mut s),
+        "singer" => singer::show(&mut s),
         "low_four" => synths::low_four(&mut s),
         "crossroads" => synths::crossroads(&mut s),
         "neighbours" => synths::neighbours(&mut s),

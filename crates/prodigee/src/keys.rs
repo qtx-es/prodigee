@@ -29,7 +29,6 @@ pub enum Do {
     Room,
     Turn,
     Piano,
-    Chat,
     Add,
     Remove,
     Duplicate,
@@ -56,7 +55,7 @@ const fn command(what: Do, id: &'static str, title: &'static str, group: &'stati
 }
 
 /// In the order of `Do`.
-static ALL: [Command; 26] = [
+static ALL: [Command; 25] = [
     command(Do::Play, "play", "Play and stop", "Song", &[(NO, Key::Space)]),
     command(Do::Start, "start", "To the start", "Song", &[(NO, Key::Home)]),
     command(Do::Record, "record", "Record", "Song", &[(CTRL, Key::Enter)]),
@@ -76,7 +75,6 @@ static ALL: [Command; 26] = [
     command(Do::Room, "room", "Room", "What is seen", &[(NO, Key::F9)]),
     command(Do::Turn, "turn", "Turn the rack around", "What is seen", &[(NO, Key::Tab)]),
     command(Do::Piano, "keyboard", "Keyboard to play", "What is seen", &[(NO, Key::F4)]),
-    command(Do::Chat, "chat", "The chat with Claude", "What is seen", &[(NO, Key::F10)]),
     command(Do::Add, "add", "Add an instrument, an effect or a sound", "What is seen", &[(NO, Key::A)]),
     command(Do::Remove, "remove", "Remove what is chosen", "Clips, notes and bands", &[(NO, Key::Delete), (NO, Key::Backspace)]),
     command(Do::Duplicate, "duplicate", "Duplicate", "Clips, notes and bands", &[(CTRL, Key::D)]),

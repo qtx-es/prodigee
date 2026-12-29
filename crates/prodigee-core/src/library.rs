@@ -50,7 +50,7 @@ pub struct Library {
 }
 
 /// Where it can be, the first one first.
-fn folders() -> Vec<PathBuf> {
+pub fn folders() -> Vec<PathBuf> {
     let mut all: Vec<PathBuf> = std::env::var_os("PRODIGEE_LIBRARY").map(PathBuf::from).into_iter().collect();
     if let Ok(exe) = std::env::current_exe() {
         for up in exe.ancestors().skip(1).take(5) {
@@ -329,11 +329,13 @@ pub fn credits(project: &Project) -> Vec<String> {
     }
     for m in project.modules.iter().filter(|m| m.kind == "singer") {
         let voice = m.params.get("voice").copied().unwrap_or(0.0) as f64;
-        if crate::voice::which(voice) >= crate::voice::FILES.len() {
+        if crate::voice::mine(voice) {
             // what it did not say came from one of the others
             continue;
         }
-        let line = if crate::voice::tongue(voice) == crate::lyrics::Tongue::Spanish {
+        let line = if crate::sung::studio(m) {
+            "VocalSet by J. Wilkins, P. Seetharaman, A. Wahl and B. Pardo (CC BY 4.0)"
+        } else if crate::voice::tongue(voice) == crate::lyrics::Tongue::Spanish {
             "the Sharvard Corpus by V. Aubanel, M. L. García Lecumberri and M. Cooke (CC BY 4.0)"
         } else {
             "the VCTK Corpus by J. Yamagishi, C. Veaux and K. MacDonald (CC BY 4.0)"

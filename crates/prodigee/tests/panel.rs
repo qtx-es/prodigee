@@ -1,13 +1,10 @@
 //! Uses the program as a person would, without a window. With PRODIGEE_SHOTS=dir
 //! it also leaves pictures there.
 
-use anthropic::transport::mock::MockHttpClient;
-use anthropic::types::beta::messages::{BetaMessage, BetaToolUseBlockParam};
 use eframe::egui::{Event, Key, Modifiers, OutputCommand, Pos2, Rect, pos2, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use prodigee::app::App;
-use prodigee_ai::Assistant;
 use prodigee_core::demo;
 use prodigee_core::ops::Op;
 use prodigee_core::project::{Clip, Content, PortRef, Project, Zone};
@@ -15,15 +12,12 @@ use prodigee_core::take::Take;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
-fn open(project: Project, api: MockHttpClient) -> Harness<'static, App> {
-    sized(project, api, 1900.0)
+fn open(project: Project) -> Harness<'static, App> {
+    sized(project, 1900.0)
 }
 
-fn sized(project: Project, api: MockHttpClient, tall: f32) -> Harness<'static, App> {
-    let mut h = Harness::builder().with_size(vec2(1440.0, tall)).with_step_dt(1.0 / 60.0).build_eframe(move |cx| {
-        let client = api.client();
-        App::with_assistant(&cx.egui_ctx, project, Assistant::with_client(move || Ok(client.clone()), || {}))
-    });
+fn sized(project: Project, tall: f32) -> Harness<'static, App> {
+    let mut h = Harness::builder().with_size(vec2(1440.0, tall)).with_step_dt(1.0 / 60.0).build_eframe(move |cx| App::plain(&cx.egui_ctx, project));
     h.run_steps(3);
     h
 }
@@ -67,7 +61,7 @@ fn shot(h: &mut Harness<App>, name: &str) {
 
 #[test]
 fn knobs_turn_and_come_back() {
-    let mut h = open(demo::project(), MockHttpClient::new());
+    let mut h = open(demo::project());
     let before = h.state().project().module("bass").unwrap().params["cutoff"];
     let at = rect(&h, "bass cutoff").center();
     drag(&mut h, at, at - vec2(0.0, 40.0));
@@ -89,7 +83,7 @@ fn double_click(h: &mut Harness<App>, at: Pos2) {
 
 #[test]
 fn clips_move_stretch_and_are_copied() {
-    let mut h = open(demo::project(), MockHttpClient::new());
+    let mut h = open(demo::project());
     let old = clip(&h, "bass", 1);
     let r = rect(&h, "bass clip 1");
     // 16 steps to the right; it falls on the grid even if the hand does not
@@ -114,12 +108,12 @@ fn clips_move_stretch_and_are_copied() {
 
 /// The program writes down that nothing is armed.
 fn demo_disarmed() -> Project {
-    open(demo::project(), MockHttpClient::new()).state().project().clone()
+    open(demo::project()).state().project().clone()
 }
 
 #[test]
 fn notes_are_drawn_stretched_and_removed() {
-    let mut h = open(demo::project(), MockHttpClient::new());
+    let mut h = open(demo::project());
     let at = rect(&h, "bass clip 1").left_center() + vec2(60.0, 0.0);
     double_click(&mut h, at);
     shot(&mut h, "notes");
@@ -153,7 +147,7 @@ fn notes_are_drawn_stretched_and_removed() {
 /// In a window of the usual size.
 #[test]
 fn the_desk_mixes() {
-    let mut h = sized(demo::project(), MockHttpClient::new(), 900.0);
+    let mut h = sized(demo::project(), 900.0);
     h.key_press(Key::F5);
     h.key_press(Key::Space);
     h.run_steps(5);
@@ -180,7 +174,7 @@ fn the_desk_mixes() {
 
 #[test]
 fn what_is_recorded_lands_in_its_track() {
-    let mut h = open(demo::project(), MockHttpClient::new());
+    let mut h = open(demo::project());
     // an audio track with its R off has nothing to record
     h.get_by_label("track voice").click();
     h.run_steps(2);
@@ -226,7 +220,7 @@ impl eframe::egui::DroppedFile for Dropped {
 /// Files are dropped on the tracks: sound goes where the mouse is, and takes the name of its file.
 #[test]
 fn files_are_dropped_on_the_tracks() {
-    let mut h = open(demo::project(), MockHttpClient::new());
+    let mut h = open(demo::project());
     let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../prodigee-core/tests/sounds");
     let let_go = |h: &mut Harness<App>, at: Pos2, name: &str| {
         h.hover_at(at);
@@ -298,7 +292,7 @@ fn a_song_is_exported_in_every_way() {
 
 #[test]
 fn a_file_goes_over_what_there_was() {
-    let mut h = open(demo::project(), MockHttpClient::new());
+    let mut h = open(demo::project());
     let tone = |seconds: f32| -> Take {
         let x: Vec<f32> = (0..(44100.0 * seconds) as usize).map(|i| (i as f32 * 0.05).sin() * (i as f32 / 9000.0).sin().abs()).collect();
         Take::new(44100.0, x.clone(), x)
@@ -317,7 +311,7 @@ fn a_file_goes_over_what_there_was() {
 
 #[test]
 fn cables_are_plugged_and_pulled() {
-    let mut h = open(demo::project(), MockHttpClient::new());
+    let mut h = open(demo::project());
     h.key_press(Key::Tab);
     h.run_steps(2);
     shot(&mut h, "back");
@@ -338,7 +332,7 @@ fn cables_are_plugged_and_pulled() {
 
 #[test]
 fn modules_are_added_and_removed() {
-    let mut h = open(demo::project(), MockHttpClient::new());
+    let mut h = open(demo::project());
     h.get_by_label("Add").click();
     h.run_steps(3);
     h.get_by_label("Drum Computer").click();
@@ -352,29 +346,8 @@ fn modules_are_added_and_removed() {
 }
 
 #[test]
-fn claude_edits_what_is_on_the_screen() {
-    let api = MockHttpClient::new();
-    let ops = json!([{"op": "set", "id": "bass", "params": {"drive": 20}}, {"op": "tempo", "bpm": 98}]);
-    let call = BetaToolUseBlockParam::builder().id("t1").name("edit_rack").input(json!({"summary": "Dirtier and slower", "ops": ops})).build();
-    api.push_message_stream(BetaMessage::mock([call]));
-    api.push_message_stream(BetaMessage::mock("Now it bites. Try a longer glide."));
-    let mut h = open(demo::project(), api);
-    h.get_by_label("Make the bass dirtier and vary it at the end").click();
-    let limit = Instant::now() + Duration::from_secs(20);
-    while h.query_by_label_contains("Now it bites").is_none() {
-        assert!(Instant::now() < limit, "no answer");
-        std::thread::sleep(Duration::from_millis(10));
-        h.step();
-    }
-    assert_eq!(h.state().project().tempo, 98.0);
-    assert!(h.query_by_label("Dirtier and slower").is_some());
-    h.run_steps(5);
-    shot(&mut h, "chat");
-}
-
-#[test]
 fn space_plays_and_stops() {
-    let mut h = open(demo::project(), MockHttpClient::new());
+    let mut h = open(demo::project());
     h.key_press(Key::Space);
     h.run_steps(2);
     assert!(h.query_by_label("Stop").is_some());
@@ -388,7 +361,7 @@ fn the_big_synth_fits_in_the_rack() {
     let mut project = Project::default();
     project.apply(&project.ops_to_add("prism")).unwrap();
     let id = project.modules.iter().find(|m| m.kind == "prism").unwrap().id.clone();
-    let mut h = open(project, MockHttpClient::new());
+    let mut h = open(project);
     shot(&mut h, "prism");
     let spec = prodigee_core::catalog::spec("prism").unwrap();
     let mut cells: Vec<Rect> = Vec::new();
@@ -407,7 +380,7 @@ fn the_big_synth_fits_in_the_rack() {
 fn presets_and_samples_from_the_panel() {
     let mut project = Project::default();
     project.apply(&project.ops_to_add("prism")).unwrap();
-    let mut h = open(project, MockHttpClient::new());
+    let mut h = open(project);
     let at = rect(&h, "prism1 preset").center();
     click(&mut h, at);
     let at = rect(&h, "Pluck").center();
@@ -432,7 +405,7 @@ fn presets_and_samples_from_the_panel() {
 
 #[test]
 fn the_keyboard_plays_in_the_chosen_track() {
-    let mut h = open(demo::project(), MockHttpClient::new());
+    let mut h = open(demo::project());
     assert!(h.query_by_label("piano 60").is_none());
     h.key_press(Key::F4);
     h.run_steps(3);
@@ -466,7 +439,7 @@ fn the_keyboard_plays_in_the_chosen_track() {
 
 #[test]
 fn clips_are_copied_cut_and_pasted() {
-    let mut h = open(demo::project(), MockHttpClient::new());
+    let mut h = open(demo::project());
     let send = |h: &mut Harness<App>, event: Event| {
         h.input_mut().events.push(event);
         h.run_steps(2);
@@ -500,7 +473,7 @@ fn clips_are_copied_cut_and_pasted() {
 
 #[test]
 fn the_keyboard_records_notes() {
-    let mut h = open(demo::project(), MockHttpClient::new());
+    let mut h = open(demo::project());
     h.get_by_label("Count-in").click();
     h.get_by_label("track bass").click();
     h.run_steps(2);
@@ -556,7 +529,7 @@ fn the_equalizer_is_drawn_and_its_points_move() {
         {"op": "move", "id": "tone", "index": 0}
     ]);
     p.apply(&serde_json::from_value::<Vec<_>>(ops).unwrap()).unwrap();
-    let mut h = open(p, MockHttpClient::new());
+    let mut h = open(p);
     let get = |h: &Harness<App>, key: &str| h.state().project().module("tone").unwrap().params[key];
     // a new one, where it is asked, and heard alone while the button is held
     let screen = rect(&h, "tone screen");
@@ -592,7 +565,7 @@ fn the_equalizer_is_drawn_and_its_points_move() {
 
 #[test]
 fn effects_are_plugged_in_where_they_are_asked() {
-    let mut h = open(demo::project(), MockHttpClient::new());
+    let mut h = open(demo::project());
     let add = |h: &mut Harness<App>, name: &str| {
         h.get_by_label("Add").click();
         h.run_steps(3);
@@ -639,7 +612,7 @@ fn the_effects_show_what_they_do() {
         p.apply(&[prodigee_core::ops::Op::Move { id, index: i }]).unwrap();
     }
     assert_eq!(p.modules.len(), first + kinds.len());
-    let mut h = sized(p, MockHttpClient::new(), 4300.0);
+    let mut h = sized(p, 4300.0);
     let get = |h: &Harness<App>, id: &str, key: &str| {
         let project = h.state().project();
         let m = project.module(id).unwrap();
@@ -706,7 +679,7 @@ fn secondary(h: &mut Harness<App>, at: Pos2) {
 
 #[test]
 fn bands_change_from_their_menu() {
-    let mut h = open(toned(json!({"b1_on": "on", "b1_type": "bell", "b1_freq": 1000, "b1_gain": 5})), MockHttpClient::new());
+    let mut h = open(toned(json!({"b1_on": "on", "b1_type": "bell", "b1_freq": 1000, "b1_gain": 5})));
     let point = |h: &Harness<App>| rect(h, "tone band 1").center();
     for (item, key, want) in [("Make it spectral", "b1_spectral", 1.0), ("Make it still", "b1_range", 0.0), ("Turn its gain around", "b1_gain", -5.0), ("Bypass", "b1_on", 2.0), ("Use it", "b1_on", 1.0), ("Split in left and right", "b2_side", 4.0)] {
         let at = point(&h);
@@ -722,7 +695,7 @@ fn bands_change_from_their_menu() {
 
 #[test]
 fn a_curve_is_drawn_by_hand() {
-    let mut h = open(toned(json!({})), MockHttpClient::new());
+    let mut h = open(toned(json!({})));
     let screen = rect(&h, "tone screen");
     // a hill in the middle
     let at = |t: f32| pos2(screen.left() + screen.width() * (0.3 + 0.4 * t), screen.center().y - 70.0 * (std::f32::consts::PI * t).sin());
@@ -749,7 +722,7 @@ fn a_curve_is_drawn_by_hand() {
 
 #[test]
 fn several_bands_move_together() {
-    let mut h = open(toned(json!({"b1_on": "on", "b1_type": "bell", "b1_freq": 200, "b1_gain": 3, "b2_on": "on", "b2_freq": 2000, "b2_gain": -3, "b3_on": "on", "b3_freq": 9000})), MockHttpClient::new());
+    let mut h = open(toned(json!({"b1_on": "on", "b1_type": "bell", "b1_freq": 200, "b1_gain": 3, "b2_on": "on", "b2_freq": 2000, "b2_gain": -3, "b3_on": "on", "b3_freq": 9000})));
     let (a, b) = (rect(&h, "tone band 1").center(), rect(&h, "tone band 2").center());
     // a box around the first two
     drag(&mut h, pos2(a.x - 30.0, a.y - 30.0), pos2(b.x + 30.0, b.y + 30.0));
@@ -769,7 +742,7 @@ fn several_bands_move_together() {
 
 #[test]
 fn an_equalizer_is_compared_and_matched() {
-    let mut h = open(toned(json!({"b1_on": "on", "b1_type": "bell", "b1_freq": 1000, "b1_gain": 9})), MockHttpClient::new());
+    let mut h = open(toned(json!({"b1_on": "on", "b1_type": "bell", "b1_freq": 1000, "b1_gain": 9})));
     h.key_press(Key::Space);
     h.run_steps(30);
     let at = rect(&h, "tone against").center();
@@ -798,7 +771,7 @@ fn the_song_is_finished_from_its_screen() {
     p.apply(&serde_json::from_value::<Vec<_>>(json!([
         {"op": "add", "kind": "finisher", "id": "end"}, {"op": "move", "id": "end", "index": 0},
         {"op": "connect", "from": "out.insert_send", "to": "end.in"}, {"op": "connect", "from": "end.out", "to": "out.insert_return"}])).unwrap()).unwrap();
-    let mut h = open(p, MockHttpClient::new());
+    let mut h = open(p);
     h.key_press(Key::Space);
     h.run_steps(20);
     let of = |h: &Harness<App>, key: &str| { let m = h.state().project().module("end").unwrap(); m.get(m.spec().param(key).unwrap()) };
@@ -817,7 +790,7 @@ fn the_song_is_finished_from_its_screen() {
 
 #[test]
 fn a_peak_of_the_sound_is_taken() {
-    let mut h = open(toned(json!({})), MockHttpClient::new());
+    let mut h = open(toned(json!({})));
     h.key_press(Key::Space);
     h.run_steps(60);
     let screen = rect(&h, "tone screen");
@@ -846,7 +819,7 @@ fn a_peak_of_the_sound_is_taken() {
 fn all_the_equalizers_have_their_own_view() {
     let mut p = toned(json!({"b1_on": "on", "b1_type": "bell", "b1_freq": 1000, "b1_gain": 9}));
     p.apply(&serde_json::from_value::<Vec<prodigee_core::ops::Op>>(json!([{"op": "add", "kind": "equalizer", "id": "second", "params": {"b1_on": "on", "b1_type": "low cut", "b1_slope": "wall", "b1_freq": 90}}])).unwrap()).unwrap();
-    let mut h = open(p, MockHttpClient::new());
+    let mut h = open(p);
     let small = rect(&h, "tone screen");
     h.key_press(Key::F8);
     h.run_steps(3);
@@ -860,7 +833,7 @@ fn all_the_equalizers_have_their_own_view() {
 
 #[test]
 fn the_view_has_a_piano_and_keeps_the_highest() {
-    let mut h = open(toned(json!({"b1_on": "on", "b1_type": "bell", "b1_freq": 1000, "b1_gain": 2})), MockHttpClient::new());
+    let mut h = open(toned(json!({"b1_on": "on", "b1_type": "bell", "b1_freq": 1000, "b1_gain": 2})));
     let tall = rect(&h, "tone screen").height();
     let at = rect(&h, "tone view").center();
     click(&mut h, at);
@@ -887,7 +860,7 @@ fn delete_removes_the_bands_that_are_chosen() {
     project.apply(&project.ops_to_insert("equalizer", "synth1")).unwrap();
     let ops = json!([{"op": "set", "id": "equalizer1", "params": {"b1_on": "on", "b1_freq": 200, "b2_on": "on", "b2_freq": 2000}}, {"op": "clip", "id": "synth1", "clip": 1, "start": 0, "len": 16, "notes": []}]);
     project.apply(&serde_json::from_value::<Vec<Op>>(ops).unwrap()).unwrap();
-    let mut h = open(project, MockHttpClient::new());
+    let mut h = open(project);
     let on = |h: &Harness<App>| ["b1_on", "b2_on"].map(|k| h.state().project().module("equalizer1").unwrap().params.get(k).copied().unwrap_or(0.0));
     // with a clip chosen too: the key is for what was touched last
     let at = rect(&h, "synth1 clip 1").center();
@@ -909,7 +882,7 @@ fn delete_removes_the_bands_that_are_chosen() {
 
 #[test]
 fn players_go_before_the_instrument_and_can_be_written_down() {
-    let mut h = open(demo::project(), MockHttpClient::new());
+    let mut h = open(demo::project());
     let at = rect(&h, "track bass").center();
     click(&mut h, at);
     for (title, id) in [("Arpeggiator", "arp"), ("Chords", "chords")] {
@@ -948,7 +921,7 @@ fn turned(h: &Harness<App>, id: &str, key: &str) -> f32 {
 
 #[test]
 fn a_controller_moves_the_knob_that_learned_it() {
-    let mut h = open(demo::project(), MockHttpClient::new());
+    let mut h = open(demo::project());
     let menu = |h: &mut Harness<App>, item: &str| {
         h.get_by_label("bass cutoff").click_secondary();
         h.run_steps(3);
@@ -986,7 +959,7 @@ fn a_controller_moves_the_knob_that_learned_it() {
 
 #[test]
 fn lanes_are_drawn_and_edited() {
-    let mut h = open(demo::project(), MockHttpClient::new());
+    let mut h = open(demo::project());
     h.get_by_label("bass cutoff").click_secondary();
     h.run_steps(3);
     h.get_by_label("Automate").click();
@@ -1035,7 +1008,7 @@ fn samples_are_put_in_their_keys() {
     for kind in ["sampler", "slicer", "pads", "curve"] {
         p.apply(&p.ops_to_add(kind)).unwrap();
     }
-    let mut h = sized(p, MockHttpClient::new(), 2600.0);
+    let mut h = sized(p, 2600.0);
     // each one to the keys of its note, and the two of the same note by how loud they are
     let takes = [("low", 110.0, 0.5), ("mid soft", 220.0, 0.1), ("mid loud", 220.0, 0.8), ("high", 440.0, 0.5)];
     h.state_mut().load_samples("sampler1", takes.map(|(n, f, l)| (n.to_string(), wave(f, l, 0.5))).into(), 0);
@@ -1099,7 +1072,7 @@ fn every_module_has_a_face() {
         for s in some {
             p.apply(&p.ops_to_add(s.kind)).unwrap();
         }
-        let mut h = sized(p, MockHttpClient::new(), 3000.0);
+        let mut h = sized(p, 3000.0);
         shot(&mut h, &format!("faces{n}"));
         h.key_press(Key::Tab);
         h.run_steps(2);
@@ -1115,7 +1088,7 @@ fn a_kit_has_a_row_for_each_piece() {
         let id = p.modules.iter().find(|m| m.kind == kind).unwrap().id.clone();
         let notes = prodigee_core::modules::kit(kind).unwrap().iter().enumerate().map(|(i, k)| prodigee_core::project::Note { step: i as f32, pitch: k.1, len: 1.0, vel: 0.8, word: Default::default() }).collect();
         p.apply(&[Op::Clip { id: id.clone(), clip: 1, start: Some(0.0), len: Some(16.0), cycle: None, notes: Some(notes), audio: None }]).unwrap();
-        let mut h = open(p, MockHttpClient::new());
+        let mut h = open(p);
         let at = rect(&h, &format!("{id} clip 1")).left_center() + vec2(10.0, 0.0);
         double_click(&mut h, at);
         shot(&mut h, kind);
@@ -1139,7 +1112,7 @@ fn the_drum_machine_takes_recordings() {
     let old = serde_json::to_string(&p).unwrap().replace("\"beat_drum\"", "\"linn_drum\"");
     assert!(old.contains("linn_drum\""));
     let p = Project::from_json(&old).unwrap();
-    let mut h = open(p, MockHttpClient::new());
+    let mut h = open(p);
     let takes = ["my kick", "Snare", "tom", "strange"].map(|n| (n.to_string(), wave(200.0, 0.2, 0.5)));
     h.state_mut().load_samples("beat_drum1", takes.into(), 0);
     h.run_steps(2);
@@ -1152,7 +1125,7 @@ fn the_drum_machine_takes_recordings() {
 /// Several clips at once, the tools, the fades, and the menus of the ruler.
 #[test]
 fn the_song_is_arranged() {
-    let mut h = open(demo::project(), MockHttpClient::new());
+    let mut h = open(demo::project());
     let starts = |h: &Harness<App>, id: &str| h.state().project().module(id).unwrap().clips.iter().map(|c| c.start).collect::<Vec<_>>();
     let (bass, drums) = (starts(&h, "bass"), starts(&h, "drums"));
     // one, another one with Ctrl, and both move
@@ -1214,7 +1187,7 @@ fn notes_are_chosen_and_moved() {
     p.apply(&p.ops_to_add("synth")).unwrap();
     let ops: Vec<Op> = serde_json::from_value(json!([{"op": "clip", "id": "synth1", "clip": 1, "start": 0, "len": 16, "notes": [{"step": 0, "pitch": 48}, {"step": 4, "pitch": 52}, {"step": 8, "pitch": 55}]}])).unwrap();
     p.apply(&ops).unwrap();
-    let mut h = open(p, MockHttpClient::new());
+    let mut h = open(p);
     let notes = |h: &Harness<App>| match &clip(h, "synth1", 1).content {
         Content::Notes(n) => n.iter().map(|n| (n.step, n.pitch, n.len)).collect::<Vec<_>>(),
         _ => panic!(),
@@ -1252,7 +1225,7 @@ fn notes_are_chosen_and_moved() {
 /// A clip of sound: its fades, and its new sounds.
 #[test]
 fn sound_is_faded_and_stretched() {
-    let mut h = open(Project::default(), MockHttpClient::new());
+    let mut h = open(Project::default());
     h.state_mut().import_take(wave(440.0, 0.5, 2.0), "", None, 0.0);
     h.run_steps(3);
     let sound = |h: &Harness<App>| match &clip(h, "audio1", 1).content { Content::Audio(s) => s.clone(), _ => panic!() };
@@ -1285,7 +1258,7 @@ fn right_click(h: &mut Harness<App>, at: eframe::egui::Pos2) {
 fn channels_are_placed_in_the_room() {
     let mut p = demo::project();
     p.apply(&[Op::set("out", "format", 5.0), Op::set("pad_ch", "spread", 0.0), Op::set("pad_ch", "pan", 0.0), Op::set("pad_ch", "y", 0.5)]).unwrap();
-    let mut h = open(p, MockHttpClient::new());
+    let mut h = open(p);
     h.key_press(Key::F9);
     h.run_steps(3);
     shot(&mut h, "room");
@@ -1294,7 +1267,7 @@ fn channels_are_placed_in_the_room() {
         m.get(m.spec().param(key).unwrap())
     };
     let from = rect(&h, "pad_ch place").center();
-    drag(&mut h, from, from + vec2(-60.0, 50.0));
+    drag(&mut h, from, from + vec2(-90.0, 75.0));
     assert!(get(&h, "pan") < -0.1 && get(&h, "y") < 0.4, "{} {}", get(&h, "pan"), get(&h, "y"));
     let from = rect(&h, "pad_ch place height").center();
     drag(&mut h, from, from - vec2(0.0, 30.0));
@@ -1307,7 +1280,7 @@ fn channels_are_placed_in_the_room() {
 /// From the strip of a channel: a group, a parallel one, and its knobs in another.
 #[test]
 fn strips_have_a_menu() {
-    let mut h = open(demo::project(), MockHttpClient::new());
+    let mut h = open(demo::project());
     h.key_press(Key::F5);
     h.run_steps(2);
     let menu = |h: &mut Harness<App>, id: &str, item: &str| {
@@ -1339,7 +1312,7 @@ fn macros_folds_and_patches() {
     p.apply(&p.ops_to_add("synth")).unwrap();
     p.apply(&p.ops_to_add("knobs")).unwrap();
     p.apply(&p.ops_to_add("lanes")).unwrap();
-    let mut h = open(p, MockHttpClient::new());
+    let mut h = open(p);
     let at = rect(&h, "synth1 cutoff").center();
     right_click(&mut h, at);
     for name in ["Move it with a knob of…", "knobs1", "3"] {
@@ -1387,7 +1360,7 @@ fn blocks_are_placed() {
     for kind in ["bassline", "synth"] {
         p.apply(&p.ops_to_add(kind)).unwrap();
     }
-    let mut h = sized(p, MockHttpClient::new(), 1000.0);
+    let mut h = sized(p, 1000.0);
     let menu = |h: &mut Harness<App>, title: &str, item: &str| {
         for name in [title, item] {
             let at = rect(h, name).center();
@@ -1459,7 +1432,7 @@ fn patterns_are_drawn() {
     }
     p.apply(&p.ops_to_insert("beat", "drums1")).unwrap();
     p.apply(&p.ops_to_insert("steps", "synth1")).unwrap();
-    let mut h = sized(p, MockHttpClient::new(), 3000.0);
+    let mut h = sized(p, 3000.0);
     h.state_mut().load_samples("elastic1", vec![("tone".into(), wave(220.0, 0.5, 1.0))], 0);
     h.run_steps(3);
     let get = |h: &Harness<App>, id: &str, key: &str| {
@@ -1527,7 +1500,7 @@ fn plugins_have_a_place() {
     // there is no such file, so it has no sound: the rest is as with any other
     let found = Found { format: Format::Clap, path: "/nowhere/great.clap".into(), id: "org.great".into(), name: "Great Synth".into(), vendor: "Somebody".into(), notes: true, sends: true, player: false, inputs: vec![], outputs: vec![2, 2], knobs: (0..60).map(knob).collect(), window: true };
     register(&found);
-    let mut h = open(Project::default(), MockHttpClient::new());
+    let mut h = open(Project::default());
     for name in ["Add", "Plugins"] {
         h.get_by_label(name).click();
         h.run_steps(3);
@@ -1568,7 +1541,7 @@ fn plugins_have_a_place() {
     let text = h.state().project().to_json().replace("org.great", "org.other");
     let p = Project::from_json(&text).unwrap();
     assert_eq!(p.to_json(), text);
-    let h = open(p, MockHttpClient::new());
+    let h = open(p);
     assert!(h.query_by_label("great_synth1 window").is_none() && h.query_by_label("great_synth1 p23").is_some());
 }
 
@@ -1579,7 +1552,7 @@ fn a_click_chooses_the_version() {
     let ops = json!([{"op": "add", "kind": "audio", "id": "voice"}, {"op": "clip", "id": "voice", "clip": 1, "start": 0, "len": 32, "audio": {"take": "b", "offset": 1, "versions": [{"take": "a", "offset": 0.5}, {"take": "b", "offset": 1}]}}]);
     let mut p = Project::default();
     p.apply(&serde_json::from_value::<Vec<Op>>(ops).unwrap()).unwrap();
-    let mut h = open(p, MockHttpClient::new());
+    let mut h = open(p);
     let now = |h: &Harness<App>| {
         let Content::Audio(s) = clip(h, "voice", 1).content else { panic!() };
         (s.take.clone(), s.offset, s.versions.len())
@@ -1599,7 +1572,7 @@ fn a_click_chooses_the_version() {
 /// Records what a channel gives, chosen from its strip, and from the module.
 #[test]
 fn a_channel_is_recorded_in_a_track() {
-    let mut h = open(demo::project(), MockHttpClient::new());
+    let mut h = open(demo::project());
     h.key_press(Key::F5);
     h.run_steps(2);
     let at = rect(&h, "bass_ch strip").center();
@@ -1645,7 +1618,7 @@ fn a_channel_is_recorded_in_a_track() {
 
 #[test]
 fn the_keys_of_the_commands_are_chosen() {
-    let mut h = open(demo::project(), MockHttpClient::new());
+    let mut h = open(demo::project());
     h.get_by_label("File").click();
     h.run_steps(2);
     h.get_by_label("Keys of the commands…").click();
@@ -1686,7 +1659,7 @@ fn the_keys_of_the_commands_are_chosen() {
 
 #[test]
 fn the_song_goes_with_the_clock_of_another() {
-    let mut h = open(demo::project(), MockHttpClient::new());
+    let mut h = open(demo::project());
     h.state_mut().follow(Some("box"));
     h.run_steps(2);
     assert!(h.query_by_label_contains("waits for the clock").is_some());
@@ -1722,7 +1695,7 @@ fn the_song_goes_with_the_clock_of_another() {
 
 #[test]
 fn the_equalizer_opens_over_the_desk() {
-    let mut h = open(demo::project(), MockHttpClient::new());
+    let mut h = open(demo::project());
     h.key_press(Key::F5);
     h.run_steps(2);
     for (strip, channel, has) in [("pad_ch strip", "pad_ch", false), ("pad_ch strip", "pad_ch", true), ("out strip", "out", false)] {
@@ -1746,7 +1719,7 @@ fn the_equalizer_opens_over_the_desk() {
 fn what_was_not_saved_comes_back() {
     let root = std::env::temp_dir().join(format!("prodigee-unsaved-{}", std::process::id()));
     let songs = |root: &std::path::Path| std::fs::read_dir(root).into_iter().flatten().flatten().filter(|e| e.path().join("song.json").exists()).count();
-    let mut h = open(demo::project(), MockHttpClient::new());
+    let mut h = open(demo::project());
     h.state_mut().keep_aside(root.clone());
     h.run_steps(5);
     assert!(!root.exists(), "there is nothing to keep yet");
@@ -1769,13 +1742,13 @@ fn what_was_not_saved_comes_back() {
     let before = h.state().project().clone();
     assert_eq!(before.module("voice").unwrap().clips.len(), 1);
     // while it is open, nobody else offers it
-    let mut other = open(demo::project(), MockHttpClient::new());
+    let mut other = open(demo::project());
     other.state_mut().keep_aside(root.clone());
     other.run_steps(3);
     assert!(other.query_by_label("Bring it back").is_none());
     drop((other, h));
 
-    let mut h = open(demo::project(), MockHttpClient::new());
+    let mut h = open(demo::project());
     h.state_mut().keep_aside(root.clone());
     h.run_steps(3);
     assert!(h.query_by_label("A song without a name").is_some() && h.query_by_label("less than a minute ago").is_some());
@@ -1801,7 +1774,7 @@ fn what_was_not_saved_comes_back() {
     for (name, what) in [("lock", ""), ("song.json", "{"), ("mine.txt", "of the person")] {
         std::fs::write(bad.join(name), what).unwrap();
     }
-    let mut h = open(demo::project(), MockHttpClient::new());
+    let mut h = open(demo::project());
     h.state_mut().keep_aside(root.clone());
     h.run_steps(3);
     h.get_by_label("Bring it back").click();
@@ -1840,7 +1813,7 @@ fn a_recording_that_did_not_end_comes_back() {
         }
     };
     let clips = |h: &Harness<App>| h.state().project().module("voice").unwrap().clips.len();
-    let mut h = open(demo::project(), MockHttpClient::new());
+    let mut h = open(demo::project());
     h.state_mut().keep_aside(root.clone());
     h.get_by_label("track voice rec").click();
     h.get_by_label("Count-in").click();
@@ -1857,7 +1830,7 @@ fn a_recording_that_did_not_end_comes_back() {
     assert!(files(&root).iter().any(|f| f == "live2.json"), "{:?}", files(&root));
     drop(h);
 
-    let mut h = open(demo::project(), MockHttpClient::new());
+    let mut h = open(demo::project());
     h.state_mut().keep_aside(root.clone());
     h.run_steps(3);
     h.get_by_label("Bring it back").click();
@@ -1869,7 +1842,7 @@ fn a_recording_that_did_not_end_comes_back() {
     wait(&mut h, "it is not kept", &|_| !files(&root).iter().any(|f| f.starts_with("live")));
     // it is not put twice
     drop(h);
-    let mut h = open(demo::project(), MockHttpClient::new());
+    let mut h = open(demo::project());
     h.state_mut().keep_aside(root.clone());
     h.run_steps(3);
     h.get_by_label("Bring it back").click();
@@ -1882,7 +1855,7 @@ fn a_recording_that_did_not_end_comes_back() {
 /// The songs that come with the program open from the menu and play.
 #[test]
 fn the_demo_songs_open() {
-    let mut h = open(demo::project(), MockHttpClient::new());
+    let mut h = open(demo::project());
     h.get_by_label("File").click();
     h.run_steps(2);
     h.get_by_label_contains("Demo songs").click();
@@ -1914,7 +1887,7 @@ fn clips_change_track_and_go_together() {
         h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
         h.run_steps(2);
     };
-    let mut h = open(project(), MockHttpClient::new());
+    let mut h = open(project());
     let before = h.state().project().clone();
     let a = rect(&h, "synth1 clip 1").center();
     let below = rect(&h, "synth2 track").center().y;
@@ -1991,7 +1964,7 @@ fn notes_are_duplicated() {
         {"op": "clip", "id": "synth1", "clip": 1, "len": 16}
     ])).unwrap();
     p.apply(&ops).unwrap();
-    let mut h = open(p, MockHttpClient::new());
+    let mut h = open(p);
     let at = rect(&h, "synth1 clip 1").center();
     double_click(&mut h, at);
     h.key_press_modifiers(Modifiers::COMMAND, Key::A);
@@ -2015,7 +1988,7 @@ fn cuts_that_almost_touch_are_dragged() {
     let id = p.modules.iter().find(|m| m.kind == "slicer").unwrap().id.clone();
     p.apply(&[Op::Zones { id, zones: vec![Zone { take: "loop".into(), slices: vec![0.0, 0.5, 0.5002, 0.5004], ..Zone::default() }] }]).unwrap();
     let file = prodigee_core::file::save(&p, &[("loop".to_string(), std::sync::Arc::new(hits()))].into()).unwrap();
-    let mut h = open(Project::default(), MockHttpClient::new());
+    let mut h = open(Project::default());
     h.state_mut().bring_file(&file).unwrap();
     h.run_steps(3);
     let cuts = |h: &Harness<App>| h.state().project().modules.iter().find(|m| m.kind == "slicer").unwrap().zones[0].slices.clone();
@@ -2027,7 +2000,7 @@ fn cuts_that_almost_touch_are_dragged() {
 
 #[test]
 fn the_engine_is_reset_in_its_place() {
-    let mut h = open(demo::project(), MockHttpClient::new());
+    let mut h = open(demo::project());
     let song = h.state().project().clone();
     let play = |h: &mut Harness<App>| {
         click_label(h, "Play");
@@ -2070,7 +2043,7 @@ fn other_programs_work_in_the_window() {
     let output = BufReader::new(child.stdout.take().unwrap());
     let (sender, answers) = std::sync::mpsc::channel();
     std::thread::spawn(move || output.lines().map_while(Result::ok).for_each(|l| drop(sender.send(serde_json::from_str::<Value>(&l).unwrap()))));
-    let mut h = open(demo::project(), MockHttpClient::new());
+    let mut h = open(demo::project());
     let mut ask = |h: &mut Harness<App>, name: &str, arguments: Value| {
         writeln!(input, "{}", json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments}})).unwrap();
         let from = Instant::now();
@@ -2098,7 +2071,7 @@ fn other_programs_work_in_the_window() {
     let (said, good) = ask(&mut h, "edit_rack", json!({"summary": "Quick and dirty", "ops": [{"op": "tempo", "bpm": 171}]}));
     assert!(good && h.state().project().tempo == 171.0, "{said}");
     h.run_steps(2);
-    assert!(h.query_by_label_contains("Quick and dirty").is_some(), "it is told in the chat");
+    assert!(h.query_by_label_contains("Quick and dirty").is_some(), "it is told");
     assert!(ask(&mut h, "play", json!({"from_bar": 3})).1 && h.state().playing());
     assert!(ask(&mut h, "stop", json!({})).1 && !h.state().playing());
     assert!(ask(&mut h, "open", json!({})).0.contains("not saved"));
@@ -2106,7 +2079,7 @@ fn other_programs_work_in_the_window() {
     h.run_steps(2);
     assert!(*h.state().project() == before);
     // another window does not take its place, and it is closed with the first
-    let mut other = open(demo::project(), MockHttpClient::new());
+    let mut other = open(demo::project());
     other.state_mut().let_in_by(&ctx, &door);
     drop(other);
     assert!(ask(&mut h, "get_rack", json!({})).1);
@@ -2137,7 +2110,7 @@ fn a_voice_is_corrected_note_by_note() {
     let mut p = Project::default();
     p.apply(&p.ops_to_add("audio")).unwrap();
     p.apply(&[Op::Tempo { bpm: 120.0 }]).unwrap();
-    let mut h = sized(p, MockHttpClient::new(), 1100.0);
+    let mut h = sized(p, 1100.0);
     h.state_mut().import_take(sings(&[(0.0, 0.45, 57.0), (0.55, 0.95, 59.3), (1.0, 1.45, 60.0), (1.53, 1.95, 64.0)], 2.0), "lead", None, 0.0);
     h.run_steps(2);
     let sound = |h: &Harness<App>| {
@@ -2226,7 +2199,7 @@ fn a_voice_is_corrected_note_by_note() {
 fn the_microphones_of_an_amplifier_are_dragged() {
     let mut p = Project::default();
     p.apply(&[Op::Add { id: "a".into(), kind: "amp".into(), params: Default::default() }, Op::set("a", "second", 0.45), Op::set("a", "cab", 8.0), Op::set("a", "amp", 8.0)]).unwrap();
-    let mut h = sized(p, MockHttpClient::new(), 900.0);
+    let mut h = sized(p, 900.0);
     h.run_steps(2);
     let get = |h: &Harness<App>, key: &str| h.state().project().module("a").unwrap().get(h.state().project().module("a").unwrap().spec().param(key).unwrap());
     let at = rect(&h, "a microphone 1").center();
@@ -2259,7 +2232,7 @@ fn one_note_of_a_chord_is_moved() {
     let mut p = Project::default();
     p.apply(&p.ops_to_add("audio")).unwrap();
     p.apply(&[Op::Tempo { bpm: 120.0 }]).unwrap();
-    let mut h = sized(p, MockHttpClient::new(), 1100.0);
+    let mut h = sized(p, 1100.0);
     let notes = [(0.0, 0.95, 48.0), (0.0, 0.95, 60.0), (0.0, 0.95, 64.0), (0.0, 0.95, 67.0), (1.0, 1.95, 45.0), (1.0, 1.95, 60.0), (1.0, 1.95, 64.0), (1.0, 1.95, 69.0)];
     h.state_mut().import_take(plays(&notes, 2.1), "keys", None, 0.0);
     h.run_steps(2);
@@ -2317,7 +2290,7 @@ fn whatever_is_touched_the_panel_goes_on() {
             (state >> 16) as usize % n.max(1)
         };
         let tall = [1100.0, 3600.0][n];
-        let mut h = sized(song, MockHttpClient::new(), tall);
+        let mut h = sized(song, tall);
         if n == 1 {
             for i in [3, 4, 5, 6, 7] {
                 h.state_mut().load_samples(&format!("m{i}"), vec![("tone".into(), wave(300.0, 0.4, 1.0)), ("loop".into(), hits())], 0);
@@ -2402,7 +2375,7 @@ fn whatever_is_touched_the_panel_goes_on() {
 fn recorded_instruments_from_the_panel() {
     let mut project = Project::default();
     project.apply(&serde_json::from_value::<Vec<Op>>(json!([{"op": "add", "kind": "sampler", "id": "x"}, {"op": "clip", "id": "x", "clip": 1, "start": 0, "len": 16, "notes": [{"step": 0, "pitch": 36, "len": 1, "vel": 0.8}]}])).unwrap()).unwrap();
-    let mut h = open(project, MockHttpClient::new());
+    let mut h = open(project);
     let wait = |h: &mut Harness<App>, ready: &dyn Fn(&Project) -> bool| {
         let limit = Instant::now() + Duration::from_secs(20);
         while !ready(h.state().project()) {
@@ -2442,7 +2415,7 @@ fn words_are_written_over_the_notes() {
     let mut project = Project::default();
     let notes: Vec<_> = [62, 64, 65, 67, 65, 64].iter().enumerate().map(|(i, p)| json!({"step": i * 4, "pitch": p, "len": 4, "vel": 0.8})).collect();
     project.apply(&serde_json::from_value::<Vec<Op>>(json!([{"op": "add", "kind": "singer", "id": "s"}, {"op": "clip", "id": "s", "clip": 1, "start": 0, "len": 32, "notes": notes}])).unwrap()).unwrap();
-    let mut h = open(project, MockHttpClient::new());
+    let mut h = open(project);
     h.run_steps(3);
     let at = h.get_by_label("s clip 1").rect().center();
     double_click(&mut h, at);
@@ -2467,10 +2440,31 @@ fn words_are_written_over_the_notes() {
     shot(&mut h, "words");
 }
 
+/// Who sings is chosen by its card, and only the knobs that do something are seen.
+#[test]
+fn a_singer_is_chosen_by_its_card() {
+    let mut project = Project::default();
+    let notes: Vec<_> = (0..4).map(|i| json!({"step": i * 4, "pitch": 62 + i, "len": 4, "vel": 0.8})).collect();
+    project.apply(&serde_json::from_value::<Vec<Op>>(json!([{"op": "add", "kind": "singer", "id": "s"}, {"op": "clip", "id": "s", "clip": 1, "start": 0, "len": 32, "notes": notes}, {"op": "sing", "id": "s", "clip": 1, "text": "la noche va"}])).unwrap()).unwrap();
+    let mut h = open(project);
+    h.run_steps(3);
+    let get = |h: &Harness<App>, key: &str| h.state().project().module("s").unwrap().params.get(key).copied().unwrap_or(0.0);
+    shot(&mut h, "singer_studio");
+    assert!(h.query_by_label("s turn").is_some() && h.query_by_label("s rough").is_none());
+    h.get_by_label("s June").click();
+    h.run_steps(3);
+    assert_eq!(prodigee_core::voice::NAMES[get(&h, "voice") as usize], "June");
+    // one's own is sung as it is played
+    h.get_by_label("s Mine").click();
+    h.run_steps(3);
+    shot(&mut h, "singer_live");
+    assert!(h.query_by_label("s turn").is_none() && h.query_by_label("s rough").is_some());
+}
+
 /// All that can be added is in view in a screen of a common size.
 #[test]
 fn the_menu_to_add_fits() {
-    let mut h = open(Project::default(), MockHttpClient::new());
+    let mut h = open(Project::default());
     h.set_size(vec2(1440.0, 900.0));
     h.run_steps(3);
     h.get_by_label("Add").click();
@@ -2489,7 +2483,7 @@ fn a_voice_is_made_in_its_window() {
     let folder = std::env::temp_dir().join(format!("prodigee-studio-{}", std::process::id()));
     // SAFETY: nothing else in these tests writes the environment, and it is only read by this language
     unsafe { std::env::set_var("PRODIGEE_VOICES", &folder) };
-    let mut h = open(Project::default(), MockHttpClient::new());
+    let mut h = open(Project::default());
     h.get_by_label("Audio").click();
     h.run_steps(3);
     shot(&mut h, "audiomenu");
@@ -2501,7 +2495,7 @@ fn a_voice_is_made_in_its_window() {
         let words = lyrics::syllables(line, lyrics::Tongue::Spanish).len();
         let notes: Vec<_> = (0..words).map(|i| json!({"step": 4.0 + i as f32 * 1.6, "pitch": 48 + i * 5 % 4, "len": 1.6, "vel": 0.8})).collect();
         let mut p = Project::default();
-        p.apply(&serde_json::from_value::<Vec<Op>>(json!([{"op": "add", "kind": "singer", "id": "s"}, {"op": "set", "id": "s", "params": {"voice": "Bruno", "vibrato": 0}}, {"op": "clip", "id": "s", "clip": 1, "start": 0, "len": 64, "notes": notes}, {"op": "sing", "id": "s", "clip": 1, "text": line}])).unwrap()).unwrap();
+        p.apply(&serde_json::from_value::<Vec<Op>>(json!([{"op": "add", "kind": "singer", "id": "s"}, {"op": "set", "id": "s", "params": {"voice": "Bruno", "engine": "live", "vibrato": 0}}, {"op": "clip", "id": "s", "clip": 1, "start": 0, "len": 64, "notes": notes}, {"op": "sing", "id": "s", "clip": 1, "text": line}])).unwrap()).unwrap();
         prodigee_core::analysis::render(&p, &Default::default(), 48000.0, 0.0, words as f32 * 1.6 + 8.0, 0.0, &["s"]).tracks["s"][0].iter().map(|x| *x as f32).collect()
     };
     let lines = own::lines(lyrics::Tongue::Spanish);
@@ -2543,7 +2537,7 @@ fn a_voice_is_made_in_its_window() {
 /// Choosing a track brings its module, and a module chooses its track.
 #[test]
 fn the_rack_goes_with_the_tracks() {
-    let mut h = sized(demo::project(), MockHttpClient::new(), 700.0);
+    let mut h = sized(demo::project(), 700.0);
     let seen = |h: &Harness<App>, what: &str| h.query_by_label(what).is_some_and(|n| n.rect().top() > 40.0 && n.rect().bottom() < 390.0);
     assert!(!seen(&h, "pad cutoff"), "it is below");
     let at = rect(&h, "track pad").left_center() + vec2(30.0, 0.0);
@@ -2558,7 +2552,7 @@ fn the_rack_goes_with_the_tracks() {
 
 #[test]
 fn what_is_added_is_looked_for() {
-    let mut h = open(Project::default(), MockHttpClient::new());
+    let mut h = open(Project::default());
     h.key_press(Key::A);
     h.run_steps(4);
     h.get_by_label("Look for something to add").type_text("electric gui");
@@ -2577,25 +2571,18 @@ fn what_is_added_is_looked_for() {
 
 #[test]
 fn an_empty_song_says_how_to_start() {
-    let mut h = open(Project::default(), MockHttpClient::new());
+    let mut h = open(Project::default());
     h.get_by_label("A new sound").click();
     h.run_steps(4);
     assert!(h.state().project().modules.iter().any(|m| m.kind == "prism"));
     assert!(h.query_by_label("A new sound").is_none(), "there is a rack now");
-    // the chat goes and comes
-    h.key_press(Key::F10);
-    h.run_steps(3);
-    assert!(h.query_by_label("message").is_none() && h.query_by_label("Send").is_none());
-    h.get_by_label("Claude").click();
-    h.run_steps(3);
-    assert!(h.query_by_label("Send").is_some());
 }
 
 /// Nothing goes out of the bar in the smallest window.
 #[test]
 fn the_bar_fits() {
     for wide in [900.0, 980.0, 1100.0, 1250.0, 1390.0, 1440.0, 2200.0] {
-        let mut h = open(demo::project(), MockHttpClient::new());
+        let mut h = open(demo::project());
         h.set_size(vec2(wide, 600.0));
         h.run_steps(4);
         let mut all: Vec<(&str, Rect)> = ["File", "Add", "Audio", "View", "Rack", "Mixer", "EQs", "Room", "To start", "Play", "Record", "Loop", "Click", "Count-in", "Write", "Undo", "Redo", "Reset", "Cables", "Sequencer", "Keys"].iter().filter(|n| wide > 960.0 || !["Count-in", "Undo", "Redo"].contains(*n)).map(|n| (*n, rect(&h, n))).collect();
@@ -2616,7 +2603,7 @@ fn wheel(h: &mut Harness<App>, at: Pos2, delta: eframe::egui::Vec2) {
 /// All the strips can be reached with a wheel that only goes up and down.
 #[test]
 fn the_desk_goes_to_the_right() {
-    let mut h = sized((prodigee_core::songs::SONGS[3].make)().0, MockHttpClient::new(), 900.0);
+    let mut h = sized((prodigee_core::songs::SONGS[3].make)().0, 900.0);
     h.key_press(Key::F5);
     h.run_steps(4);
     let left = |h: &Harness<App>| rect(h, "drums_ch strip").left();
@@ -2636,7 +2623,7 @@ fn the_desk_goes_to_the_right() {
 
 #[test]
 fn the_tone_is_seen_and_changed_in_the_desk() {
-    let mut h = open(demo::project(), MockHttpClient::new());
+    let mut h = open(demo::project());
     h.key_press(Key::F5);
     h.run_steps(4);
     h.get_by_label("bass_ch tone").click();
@@ -2656,7 +2643,7 @@ fn the_tone_is_seen_and_changed_in_the_desk() {
 
 #[test]
 fn modules_are_dragged_to_their_place() {
-    let mut h = open(demo::project(), MockHttpClient::new());
+    let mut h = open(demo::project());
     let order = |h: &Harness<App>| h.state().project().modules.iter().map(|m| m.id.clone()).collect::<Vec<_>>();
     let before = order(&h);
     let name = |h: &Harness<App>, n: usize| rect(h, &format!("{} name", before[n])).center();
@@ -2682,7 +2669,7 @@ fn modules_are_dragged_to_their_place() {
 /// A track goes with all that is plugged after it, and the desk and the rack show it.
 #[test]
 fn tracks_are_dragged_with_their_chain() {
-    let mut h = sized((prodigee_core::songs::SONGS[3].make)().0, MockHttpClient::new(), 900.0);
+    let mut h = sized((prodigee_core::songs::SONGS[3].make)().0, 900.0);
     let order = |h: &Harness<App>| h.state().project().modules.iter().map(|m| m.id.clone()).collect::<Vec<_>>();
     let before = order(&h);
     let at = |ids: &[String], id: &str| ids.iter().position(|m| m == id).unwrap();
@@ -2709,7 +2696,7 @@ fn tracks_are_dragged_with_their_chain() {
 
 #[test]
 fn what_is_new_is_chosen_and_seen() {
-    let mut h = sized((prodigee_core::songs::SONGS[3].make)().0, MockHttpClient::new(), 900.0);
+    let mut h = sized((prodigee_core::songs::SONGS[3].make)().0, 900.0);
     h.key_press(Key::A);
     h.run_steps(4);
     h.get_by_label("Look for something to add").type_text("electric gui");
@@ -2739,7 +2726,7 @@ fn a_song_is_looked_at_and_known() {
         {"op": "move", "id": "tone", "index": 0}
     ]);
     p.apply(&serde_json::from_value::<Vec<Op>>(ops).unwrap()).unwrap();
-    let mut h = open(p, MockHttpClient::new());
+    let mut h = open(p);
     h.get_by_label("+ a track").click();
     h.run_steps(2);
     h.get_by_label("kit").click();
