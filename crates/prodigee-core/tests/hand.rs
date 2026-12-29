@@ -161,6 +161,24 @@ fn somebody_starts_to_play_in_the_middle() {
     assert!(l.iter().zip(&dice).all(|(a, b)| a == b), "until there it is as if there was nobody");
 }
 
+#[test]
+fn the_pedal_goes_up_an_octave() {
+    let mut p = Project::default();
+    p.apply(&ops(vec![json!({"op": "add", "kind": "real_guitar", "id": "g"}), json!({"op": "set", "id": "g", "params": {"vib": 0, "finger": 0, "ring": 0}}), json!({"op": "clip", "id": "g", "clip": 1, "start": 0, "len": 32, "notes": [{"step": 0, "pitch": 57, "len": 30, "vel": 0.9}]})])).unwrap();
+    moves(&mut p, "pedal", json!([{"step": 0, "value": 0}, {"step": 10, "value": 0}, {"step": 11, "value": 12}]));
+    let [l, _] = sound(&p, 0.0, 24.0);
+    // how much it looks like itself a turn later: A is 220 Hz, and then 440
+    let like = |from: usize, hz: f64| -> f64 {
+        let x = &l[from..from + 9600];
+        let by = (48000.0 / hz).round() as usize;
+        let dot = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(a, b)| a * b).sum::<f64>();
+        dot(&x[by..], &x[..x.len() - by]) / dot(x, x)
+    };
+    let (before, after) = (like(24000, 440.0), like(84000, 440.0));
+    println!("{before:.2} {after:.2}");
+    assert!(like(24000, 220.0) > 0.8 && before < 0.6 && after > 0.8, "{before} {after}");
+}
+
 /// How many strokes start, by the level.
 fn strokes(x: &[f64]) -> usize {
     let e: Vec<f64> = x.chunks(480).map(|c| c.iter().map(|x| x * x).sum::<f64>().sqrt()).collect();

@@ -5,7 +5,7 @@
     python -I tools/guitar/hand/blind.py after amp listen key.json 02 03 06
     python -I tools/guitar/hand/blind.py hands song listen key.json riff quiet lead
 
-The last one is for what `play.py` and the test `hand` leave: today, alone and net.
+The last one is for what the test `hand` leaves: dice and net.
 
 Before the amplifier, person, ours and moved are put equally loud and in time; after it, again.
 In `listen` are `piece_1_a.wav`...; which is which is only in the key."""
@@ -73,7 +73,7 @@ def hands(song, out, key, *names):
     os.makedirs(out, exist_ok=True)
     said = {}
     for i, n in enumerate(names, 1):
-        who = ['today', 'alone', 'net']
+        who = ['dice', 'net']
         random.SystemRandom().shuffle(who)
         x = {w: sf.read(f'{song}/{n}_{w}.wav')[0] for w in who}
         x = {w: v * 10 ** ((-20 - loud(v.mean(1))) / 20) for w, v in x.items()}

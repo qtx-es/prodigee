@@ -113,3 +113,14 @@ fn who_sings_changes_and_the_words_do_not() {
         assert!(loud(21.0, 26.0) > 0.02 && loud(18.8, 19.8) > 0.0005 && loud(4.0, 15.0) < 1e-4 && loud(33.0, 38.0) < 1e-3, "{voice}: {} {} {} {}", loud(21.0, 26.0), loud(18.8, 19.8), loud(4.0, 15.0), loud(33.0, 38.0));
     }
 }
+
+/// Who opens a song that is already open does not change what is sounding.
+#[test]
+fn opening_a_song_does_not_change_what_was_sung() {
+    let song = prodigee_core::songs::SONGS.iter().find(|s| s.name == "Teeth of gold").unwrap();
+    let (p, takes) = (song.make)();
+    let sung = || -> Vec<_> { sung::all(&p).iter().map(|q| sung::get(q.key).unwrap()).collect() };
+    let before = sung();
+    prodigee_core::file::load(&prodigee_core::file::save(&p, &takes).unwrap()).unwrap();
+    assert!(!before.is_empty() && before.iter().zip(sung()).all(|(a, b)| Arc::ptr_eq(a, &b)));
+}

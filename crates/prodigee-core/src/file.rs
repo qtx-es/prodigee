@@ -52,7 +52,10 @@ pub fn load(data: &[u8]) -> Result<(Project, Takes), String> {
         } else if let Some(key) = name.strip_prefix("sung/").and_then(|n| u64::from_str_radix(n.strip_suffix(".flac")?, 16).ok()) {
             // one that is broken is sung again
             if let Ok(take) = crate::sounds::read(&data) {
-                crate::sung::put(key, Arc::new(take));
+                // the one that is here already is the same, before it was made small: it may be sounding
+                if crate::sung::get(key).is_none() {
+                    crate::sung::put(key, Arc::new(take));
+                }
             }
         }
     }

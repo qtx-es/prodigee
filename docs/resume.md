@@ -13,6 +13,7 @@ All that was asked for is done, tested and in `main`. There is nothing half made
 
 | What | Where |
 |---|---|
+| Somebody who plays the recorded guitar: a network that learnt it from six people, 29 ways of playing that can change in the middle of a song, a pedal for the pitch, and a demo song of rap and riffs that uses them | `modules/hand.rs`, `tools/guitar/hand/`, `songs/cure.rs` |
 | An electric guitar by its strings, seven amplifiers of valves with real loudspeakers, a metal kit, and a singer that moves as real ones do | `modules/guitar.rs`, `modules/amp.rs`, `modules/heads/`, `speakers/`, `tools/library/` |
 | A singer with words, in Spanish of Spain and in English of the United States: four voices, the line of words over the notes, and the operation `sing` | `modules/singer.rs`, `voice.rs`, `lyrics.rs`, `library/voices/`, `tools/voices/` |
 | A demo song of low guitars and night synthesizers. Making it showed that Saturator, Drive and Heat gave a blow when they were born: now they start at rest, and a test sends silence through every effect and preset | `songs/velvet.rs`, `silence_goes_through_as_silence` |

@@ -193,6 +193,9 @@ An electric guitar of mahogany with two humbuckers, recorded string by string an
 - **Out of tune** is how far the fingers are from the exact pitch, as anyone's, and **Open strings** how much the ones that nobody touches ring with the others.
 - **Feedback** makes a long note end up singing, as in front of a loud amplifier.
 - **Lowest note** tunes it down: the low string to that note, and all of them if it is far.
+- **Hand** is how much it is played by a person: a small network, that learnt it from six guitarists, says when each note comes, how the strings of a chord are crossed, how strong and how in tune. With 0, all of that is thrown as dice.
+- **Playing** is the way: *tight funk*, *heavy and dragging*, *only downstrokes*, *behind the off beat*, *first day*… 29 of them. Put a line of automation on it and the same guitar changes its way in the middle of the song, as *How I Could just Cure a Man* does in each part.
+- **Pedal** moves the pitch of all of the strings, up to two octaves: with a line of automation it is a foot on a pedal.
 - For a wall, two tracks with the same notes, each with another **Take** and another amplifier, one at each side.
 - Notes 12 to 20 scrape the strings with the edge of the pick, and what is over **Harmonics over** squeals.
 
@@ -219,7 +222,7 @@ There are two engines. **Studio** is a neural network that sings each phrase who
 
 **Live** is made of measurements of voices, and sounds at once: for playing it with the keys, for robots and for whispers. In it **Breath** goes to a whisper and **Throat** makes the singer larger or smaller, and its pitch and colour are never still, as was measured in [VocalSet](https://zenodo.org/records/1442513) (CC BY 4.0). The vowel comes on the beat and its consonants before, so the rest of the song waits 0.45 s for it, unless **Timing** is live.
 
-The songs *Velvet engine*, *Slow lightning* and *Teeth of gold* have singers.
+The songs *Velvet engine*, *Slow lightning*, *Teeth of gold* and *How I Could just Cure a Man* have singers.
 
 **Your own voice**, in the menu Audio, makes a voice from what you read: 40 sentences in Spanish or in English, one by one. With 12 there is a voice, with 30 it is much better; each one is checked as it is read, and in some seconds the Singer has the voice *Mine* or *My English*. What you did not say comes from the voice that is most like yours, with your timbre. The recordings and the voice stay in `~/.local/share/prodigee/voices` of this computer, are not in the songs, and are erased from the same window. Read only with your own voice, or with that of somebody who agrees.
 
