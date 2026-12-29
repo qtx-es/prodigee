@@ -246,7 +246,7 @@ mod tests {
     #[test]
     fn each_sound_has_its_moment() {
         let say = |sounds: &[&'static str], at: f64, len: f64| Syllable { at, len, pitch: 70, held: false, vel: 0.8, sounds: sounds.to_vec() };
-        let phrase = |tongue, notes: Vec<Syllable>| Phrase { key: 0, start: 0.0, len: 1.1, voice: 0, tongue, turn: 1, way: Default::default(), from: (0..notes.len()).collect(), notes };
+        let phrase = |tongue, notes: Vec<Syllable>| Phrase { key: 0, start: 0.0, len: 1.1, voice: 0, tongue, turn: 1, way: Default::default(), from: (0..notes.len()).collect(), mouths: Vec::new(), notes };
         let heard = |s: &Score| -> Vec<u16> { s.places.iter().map(|p| s.sounds[*p as usize]).collect() };
         let s = score(&phrase(Tongue::Spanish, vec![say(&["es_b", "es_e", "es_n"], 0.3, 0.4), say(&["es_k", "es_e"], 0.7, 0.2)]));
         let all = heard(&s);

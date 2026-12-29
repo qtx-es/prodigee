@@ -663,7 +663,7 @@ fn sung(project: &Project, module: &Module, c: &crate::project::Clip, sr: f64) -
     let mut parts = Vec::new();
     for (who, turn) in crate::sung::turns(module).into_iter().enumerate() {
         for phrase in crate::sung::phrases(project, &time, module, c, &said, turn) {
-            let Some(take) = crate::sung::get(phrase.key) else { continue };
+            let Some(take) = crate::sung::get(phrase.key).or_else(|| crate::sung::sketch(phrase.key)) else { continue };
             parts.push((phrase.start, who, Take::at_rate(&take, sr as f32)));
             // the notes that it left out, of a chord, are not sung either
             let (first, last) = (notes[phrase.from[0]].step, notes[phrase.from[phrase.from.len() - 1]].step);
@@ -680,6 +680,30 @@ fn sung(project: &Project, module: &Module, c: &crate::project::Clip, sr: f64) -
         all.push(clip(Sound::Sung(parts)));
     }
     all
+}
+
+/// A phrase as it is sung live, from its start.
+pub(crate) fn sketch(p: &crate::sung::Phrase) -> Take {
+    const SR: f64 = 48000.0;
+    let mut project = Project::default();
+    let way = &p.way;
+    let force = [0.2, 0.5, 0.8][way.force.min(2) as usize];
+    // the words before the person: those who read English say Spanish badly
+    let voice = if crate::voice::tongue(p.voice as f64) == p.tongue { p.voice } else { crate::voice::low(p.voice) as usize + if p.tongue == crate::lyrics::Tongue::English { 2 } else { 0 } };
+    // its turn moves it a little, so that two that double are not one
+    let params = serde_json::json!({"engine": 1, "voice": voice, "force": force, "glide": way.glide, "scoop": way.scoop, "human": way.human, "vibrato": way.vibrato, "rate": way.rate * (1.0 + (p.turn % 7) as f64 * 0.01), "wait": way.wait, "vel": way.vel, "tune": (p.turn * 5 % 13) as f64 - 5.0});
+    let ops = serde_json::json!([{"op": "tempo", "bpm": 120}, {"op": "add", "kind": "singer", "id": "s", "params": params}, {"op": "clip", "id": "s", "clip": 1, "start": 0, "len": (p.len * 8.0).ceil(), "notes": []}]);
+    let done = serde_json::from_value::<Vec<crate::ops::Op>>(ops).map_err(|e| e.to_string()).and_then(|ops| project.apply(&ops).map(|_| ()));
+    debug_assert!(done.is_ok(), "{done:?}");
+    let mut plan = Plan::new(&project, &Takes::new(), SR, |_| Default::default());
+    // a step is an eighth of a second
+    let notes = p.mouths.iter().zip(&p.notes).map(|((at, end, _), n)| Note { step: (at * 8.0) as f32, len: ((end - at) * 8.0) as f32, pitch: n.pitch, vel: n.vel, word: Default::default() }).collect();
+    if let Some(clip) = plan.nodes.iter_mut().find(|n| n.id == "s").and_then(|n| n.clips.first_mut()) {
+        clip.sound = Sound::Notes(notes, p.mouths.iter().map(|m| m.2).collect());
+    }
+    let mut render = crate::analysis::run(Engine::new(Box::new(plan), SR), &project.time(), 0.0, (p.len * 8.0) as f32, 0.3, &["s"]);
+    let [l, r] = render.tracks.remove("s").unwrap_or_default();
+    Take::of(SR, &l, &r)
 }
 
 pub struct Plan {

@@ -660,7 +660,7 @@ impl App {
         }
         let (all, left) = self.choir.left();
         let comes = self.voices.as_ref().map(|v| f32::from_bits(v.done.load(Relaxed)));
-        screen::singer::State { here: fetch::here(), comes, all, left }.put(ctx);
+        screen::singer::State { here: fetch::here(), comes, all, left, rough: self.choir.rough() }.put(ctx);
     }
 
     /// Only when the person asks for it: it is large, and comes from another place.

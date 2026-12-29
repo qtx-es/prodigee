@@ -3,7 +3,8 @@
 use super::*;
 use crate::look;
 use prodigee_core::lyrics::Tongue;
-use prodigee_core::{sung, voice};
+use prodigee_core::voice::{self, low};
+use prodigee_core::sung;
 
 pub const TALL: f32 = 100.0;
 
@@ -17,6 +18,8 @@ pub struct State {
     /// Phrases of the song, and those that are still to be sung.
     pub all: usize,
     pub left: usize,
+    /// Those that are heard as a sketch.
+    pub rough: usize,
 }
 
 impl State {
@@ -27,11 +30,6 @@ impl State {
     fn get(ui: &Ui) -> State {
         ui.data(|d| d.get_temp(Id::unique("who sings aside"))).unwrap_or_default()
     }
-}
-
-/// The low ones are drawn in another colour.
-fn low(which: usize) -> bool {
-    matches!(voice::NAMES[which], "Bruno" | "Hugo" | "Cole" | "Reed")
 }
 
 pub(super) fn show(s: &mut Screen) {
@@ -49,8 +47,12 @@ pub(super) fn show(s: &mut Screen) {
         let here = !voice::mine(which as f64) || voice::voice(which as f64).is_some();
         let r = s.handle(card.center(), card.size(), voice::NAMES[which]);
         if r.clicked() && which != now {
-            let op = s.set("voice", which as f32);
-            s.actions.push(Action::Edit(format!("Voice of {}", s.id), vec![op]));
+            let mut ops = vec![s.set("voice", which as f32)];
+            // the same melody where the new one is at ease
+            if low(which) != low(now) && !voice::mine(which as f64) && !voice::mine(now as f64) {
+                ops.push(s.set("oct", (s.get("oct") + if low(which) { -1.0 } else { 1.0 }).clamp(-2.0, 2.0)));
+            }
+            s.actions.push(Action::Edit(format!("Voice of {}", s.id), ops));
         }
         let tint = if voice::mine(which as f64) { Color32::from_rgb(170, 150, 210) } else if low(which) { Color32::from_rgb(112, 156, 214) } else { Color32::from_rgb(226, 132, 146) };
         let chosen = which == now;
@@ -73,7 +75,7 @@ pub(super) fn show(s: &mut Screen) {
             _ => "english",
         };
         text.text(pos2(card.left() + 29.0, card.top() + 27.0), Align2::LEFT_TOP, about, FontId::proportional(10.0), shade(ink, 0.75));
-        r.on_hover_text(if voice::mine(which as f64) { "Your own voice: it is made in the menu Audio" } else if low(which) { "A man: he is at ease from E2 to E4" } else { "A woman: she is at ease from A3 to E5" });
+        r.on_hover_text(if voice::mine(which as f64) { "Your own voice: it is made in the menu Audio" } else if low(which) { "A man: he is at ease from E2 to E4. He sings in the language of the words" } else { "A woman: she is at ease from A3 to E5. She sings in the language of the words" });
     }
     let state = State::get(s.ui);
     let line = |s: &Screen, color: Color32, text: &str| {
@@ -102,7 +104,8 @@ pub(super) fn show(s: &mut Screen) {
     if state.here {
         return line(s, DIM, if state.all == 0 { "Write notes and their words: each phrase is sung aside, and sounds when it is ready" } else { "All of it is sung. Another take sings it in another way" });
     }
-    line(s, INK, if state.left == 0 && state.all > 0 { "To change what they sing, bring their voices to this computer" } else { "This is a sketch. The voices that sound as people are not in this computer yet" });
+    let sketch = format!("{} of {} phrases are a sketch, that sounds as a machine: their voices are not in this computer", state.rough, state.all);
+    line(s, if state.rough > 0 { LIT } else { INK }, if state.rough > 0 { &sketch } else { "To change what they sing or who does, bring their voices to this computer" });
     if push(s, below, "Bring them: 2.8 GB, and 1 GB stays", 236.0) {
         s.actions.push(Action::Voices(true));
     }

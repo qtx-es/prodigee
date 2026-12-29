@@ -94,6 +94,7 @@ All that was asked for is done, tested and in `main`. There is nothing half made
 - **The pitch is drawn here** (`curve.rs`) and the network only follows it: it arrives late and goes over, moves, and its vibrato waits. It has a hole at each consonant without voice; without them words are lost. Each person has three examples, soft, usual and pushed, and `sung::Way` chooses by `force` and the velocity of the notes.
 - **The plan has the phrases as clips** (`Sound::Sung`): no delay in the engine, and nothing to calculate.
 - **After changing the words or the melody of a demo song** its phrases have to be sung again: `PRODIGEE_VOICES=folder SONG=light cargo test --release -p prodigee-voice --test demos -- --ignored --nocapture`, and the old files erased. A test says if one is missing.
+- **The language is that of the words** (`lyrics::guess`) and not that of who sings. While a phrase is not sung there is a sketch of it (`sung::draw`), made aside by the live engine in some hundredths of a second; if the person is from another country, somebody from the country of the words does it.
 - Spanish was taught here. How, and what went wrong on the way, is in `tools/voices/studio/README.md`.
 - Its judge was a speech recognizer, not an ear.
 

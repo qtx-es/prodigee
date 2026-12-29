@@ -66,6 +66,9 @@ pub struct Phrase {
     pub notes: Vec<Syllable>,
     /// Its notes in the clip.
     pub from: Vec<usize>,
+    /// For who sings it at once: when the vowel of each note starts and when it ends,
+    /// in seconds of the phrase, and what the mouth does.
+    pub mouths: Vec<(f64, f64, Sung)>,
 }
 
 /// The sounds as the network knows them.
@@ -175,7 +178,8 @@ pub fn phrases(project: &Project, time: &Time, module: &Module, clip: &Clip, wor
     let Content::Notes(notes) = &clip.content else { return Vec::new() };
     let get = |key: &str| module.spec().param(key).map_or(0.0, |p| module.get(p));
     let voice = crate::voice::which(voice(module));
-    let tongue = crate::voice::tongue(voice as f64);
+    // anybody can sing in both languages: it is that of the words
+    let tongue = words.iter().find_map(|w| w.tongue).unwrap_or(crate::voice::tongue(voice as f64));
     let moved = (get("oct") * 12.0 + get("semi")).round() as i32;
     let swing = module.groove.swing.unwrap_or(project.swing) as f64 * 0.5;
     let base = time.seconds(clip.start as f64);
@@ -195,6 +199,7 @@ pub fn phrases(project: &Project, time: &Time, module: &Module, clip: &Clip, wor
         held: bool,
         vel: f32,
         sounds: Vec<&'static str>,
+        mouth: (f64, f64, Sung),
     }
     let mut all: Vec<Said> = Vec::new();
     for (k, &i) in order.iter().enumerate() {
@@ -243,7 +248,7 @@ pub fn phrases(project: &Project, time: &Time, module: &Module, clip: &Clip, wor
                 _ => vec!["en_M"],
             };
         }
-        all.push(Said { which: i, at, end: end.max(at + 0.06), pitch: (n.pitch as i32 + moved).clamp(24, 96) as u8, held, vel: n.vel, sounds });
+        all.push(Said { which: i, at, end: end.max(at + 0.06), pitch: (n.pitch as i32 + moved).clamp(24, 96) as u8, held, vel: n.vel, sounds, mouth: (at, end.max(at + 0.06), sung) });
     }
     // what is said before the vowel takes its time from the note before
     for k in 0..all.len() {
@@ -291,7 +296,7 @@ pub fn phrases(project: &Project, time: &Time, module: &Module, clip: &Clip, wor
             [(n.at * 500.0).round() as u64, (n.len * 500.0).round() as u64, n.pitch as u64, n.held as u64].into_iter().for_each(&mut eat);
             n.sounds.iter().flat_map(|s| s.bytes()).for_each(|b| eat(b as u64));
         }
-        Phrase { key, start, len, voice, tongue, turn, way, notes, from: part.iter().map(|s| s.which).collect() }
+        Phrase { key, start, len, voice, tongue, turn, way, notes, from: part.iter().map(|s| s.which).collect(), mouths: part.iter().map(|s| (s.mouth.0 - start, s.mouth.1 - start, s.mouth.2)).collect() }
     }).collect()
 }
 
@@ -337,6 +342,31 @@ pub fn get(key: u64) -> Option<Arc<Take>> {
 
 pub fn put(key: u64, take: Arc<Take>) {
     kept().write().unwrap_or_else(|e| e.into_inner()).insert(key, take);
+}
+
+fn drawn() -> &'static RwLock<HashMap<u64, Arc<Take>>> {
+    static DRAWN: std::sync::OnceLock<RwLock<HashMap<u64, Arc<Take>>>> = std::sync::OnceLock::new();
+    DRAWN.get_or_init(Default::default)
+}
+
+/// A phrase by the live engine, for while nobody sang it. As it knows what comes, its
+/// consonants have the time that they need.
+pub fn sketch(key: u64) -> Option<Arc<Take>> {
+    drawn().read().unwrap_or_else(|e| e.into_inner()).get(&key).cloned()
+}
+
+/// Makes the sketch of a phrase, if there is none. It takes some tenths of a second.
+pub fn draw(p: &Phrase) {
+    if sketch(p.key).is_some() {
+        return;
+    }
+    let take = Arc::new(crate::engine::sketch(p));
+    let mut all = drawn().write().unwrap_or_else(|e| e.into_inner());
+    // they are large, and are made again in no time
+    if all.len() >= 300 {
+        all.clear();
+    }
+    all.insert(p.key, take);
 }
 
 /// How many phrases there are, and how many are sung.

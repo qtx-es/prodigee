@@ -6,6 +6,7 @@ use crate::sing::Singers;
 use prodigee_core::project::Project;
 use prodigee_core::sung::{self, Phrase};
 use prodigee_core::{flac, sounds};
+use rayon::prelude::*;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex};
@@ -19,6 +20,8 @@ const ROOM: u64 = 1 << 30;
 #[derive(Default)]
 struct Shared {
     wanted: Mutex<Vec<Phrase>>,
+    /// Those that have no sketch to be heard meanwhile.
+    drawing: Mutex<Vec<Phrase>>,
     call: Condvar,
     /// The one that is being sung.
     now: Mutex<Option<u64>>,
@@ -40,6 +43,8 @@ pub struct Choir {
     /// How the song was when it was last looked at.
     project: Option<Project>,
     all: usize,
+    keys: Vec<u64>,
+    rough: usize,
 }
 
 impl Default for Choir {
@@ -107,9 +112,17 @@ fn work(shared: &Shared, told: &dyn Fn()) {
     let mut singers: Option<Singers> = None;
     let mut fresh = 0;
     while !shared.over.load(Relaxed) {
+        // first something that can be heard, and at once
+        let drawing = std::mem::take(&mut *shared.drawing.lock().unwrap_or_else(|e| e.into_inner()));
+        if !drawing.is_empty() {
+            pool.install(|| sketch(&drawing));
+            shared.sung.fetch_add(1, Relaxed);
+            told();
+            continue;
+        }
         let next = {
             let mut wanted = shared.wanted.lock().unwrap_or_else(|e| e.into_inner());
-            if wanted.is_empty() {
+            if wanted.is_empty() && shared.drawing.lock().unwrap_or_else(|e| e.into_inner()).is_empty() {
                 let (again, late) = shared.call.wait_timeout(wanted, IDLE).unwrap_or_else(|e| e.into_inner());
                 wanted = again;
                 if late.timed_out() {
@@ -148,6 +161,10 @@ fn work(shared: &Shared, told: &dyn Fn()) {
     }
 }
 
+fn sketch(all: &[Phrase]) {
+    all.par_iter().for_each(sung::draw);
+}
+
 impl Choir {
     /// `told` is called each time that there is a new phrase.
     pub fn new(told: impl Fn() + Send + 'static) -> Choir {
@@ -155,21 +172,28 @@ impl Choir {
         let mine = shared.clone();
         // without it everything is sung as it is played
         let _ = std::thread::Builder::new().name("choir".into()).spawn(move || work(&mine, &told));
-        Choir { shared, seen: 0, project: None, all: 0 }
+        Choir { shared, seen: 0, project: None, all: 0, keys: Vec::new(), rough: 0 }
     }
 
     /// To be called often: asks for what the song needs now. Says whether there is
     /// something new to be heard.
     pub fn follow(&mut self, project: &Project) -> bool {
+        let mut asked = false;
         if self.project.as_ref() != Some(project) {
             let changed = self.project.as_ref().is_none_or(|old| old.modules.iter().chain(&project.modules).any(|m| m.kind == "singer"));
             self.project = Some(project.clone());
             if changed {
                 self.want(sung::all(project));
+                asked = true;
             }
         }
         let sung = self.shared.sung.load(Relaxed);
-        std::mem::replace(&mut self.seen, sung) != sung
+        let fresh = std::mem::replace(&mut self.seen, sung) != sung;
+        // it looks in the disk: not each time
+        if fresh || asked {
+            self.rough = self.keys.iter().filter(|k| sung::get(**k).is_none()).count();
+        }
+        fresh
     }
 
     /// Looks at the song again, when the network has just come.
@@ -179,9 +203,12 @@ impl Choir {
 
     fn want(&mut self, all: Vec<Phrase>) {
         self.all = all.len();
+        self.keys = all.iter().map(|p| p.key).collect();
+        let drawing = all.iter().filter(|p| sung::get(p.key).is_none() && !file(p.key).is_some_and(|f| f.exists()) && sung::sketch(p.key).is_none()).cloned().collect();
         let here = fetch::here();
         let known = |p: &Phrase| file(p.key).is_some_and(|f| f.exists());
         let left: Vec<Phrase> = all.into_iter().filter(|p| sung::get(p.key).is_none() && (here || known(p))).collect();
+        *self.shared.drawing.lock().unwrap_or_else(|e| e.into_inner()) = drawing;
         *self.shared.wanted.lock().unwrap_or_else(|e| e.into_inner()) = left;
         self.shared.call.notify_all();
     }
@@ -189,6 +216,11 @@ impl Choir {
     /// Phrases that the song has, and those that are still to be sung.
     pub fn left(&self) -> (usize, usize) {
         (self.all, self.shared.wanted.lock().unwrap_or_else(|e| e.into_inner()).len())
+    }
+
+    /// Phrases that are heard as a sketch.
+    pub fn rough(&self) -> usize {
+        self.rough
     }
 
     /// What went wrong, once.
@@ -205,10 +237,11 @@ impl Drop for Choir {
 }
 
 /// Sings all that a song needs, and waits for it: before writing it to a file.
-/// Nothing is done if the network is not here.
+/// If the network is not here they are sketches.
 pub fn all(project: &Project, go_on: &dyn Fn(f32) -> bool) -> Result<(), String> {
     let left: Vec<Phrase> = sung::all(project).into_iter().filter(|p| !remember(p)).collect();
     if left.is_empty() || !fetch::here() {
+        sketch(&left);
         return Ok(());
     }
     let singers = Singers::open(&fetch::place().ok_or("there is no folder for the voices")?)?;

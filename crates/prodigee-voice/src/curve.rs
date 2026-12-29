@@ -142,7 +142,7 @@ mod tests {
 
     fn phrase(way: Way) -> Phrase {
         let say = |sounds: &[&'static str], at: f64, len: f64, pitch: u8| Syllable { at, len, pitch, held: false, vel: 0.8, sounds: sounds.to_vec() };
-        Phrase { key: 7, start: 0.0, len: 3.6, voice: 4, tongue: Tongue::English, turn: 1, way, from: vec![0, 1], notes: vec![say(&["en_S", "en_T", "en_EY1"], 0.3, 1.0, 60), say(&["en_L", "en_OW1"], 1.3, 1.8, 64)] }
+        Phrase { key: 7, start: 0.0, len: 3.6, voice: 4, tongue: Tongue::English, turn: 1, way, from: vec![0, 1], mouths: Vec::new(), notes: vec![say(&["en_S", "en_T", "en_EY1"], 0.3, 1.0, 60), say(&["en_L", "en_OW1"], 1.3, 1.8, 64)] }
     }
 
     #[test]

@@ -89,3 +89,27 @@ fn the_demo_songs_bring_what_they_sing() {
     let left: Vec<_> = std::fs::read_dir(folder).unwrap().map(|f| f.unwrap().file_name().into_string().unwrap()).filter(|f| !used.contains(f)).collect();
     assert!(left.is_empty(), "nobody sings these: {left:?}");
 }
+
+/// Another person in a song says the same words, also if they come from another
+/// country, and meanwhile there is a sketch in its place.
+#[test]
+fn who_sings_changes_and_the_words_do_not() {
+    let notes = [(0.0, 60, 4.0), (4.0, 62, 4.0), (8.0, 64, 4.0), (12.0, 62, 4.0), (16.0, 60, 4.0)];
+    let said = |voice: &str, text: &str| -> String { sung::all(&project(json!({"voice": voice}), &notes, text, json!({})))[0].notes.iter().map(|n| n.sounds.concat()).collect::<Vec<_>>().join(" ") };
+    for (text, others) in [("mi corazón y tú", ["Bruno", "Skye", "Cole", "June"]), ("stay with me tonight", ["Alba", "Hugo", "Cole", "Vera"])] {
+        let first = said(if text.starts_with("mi") { "Alba" } else { "Skye" }, text);
+        for voice in others {
+            assert_eq!(said(voice, text), first, "{voice}");
+        }
+    }
+    for voice in ["Vera", "Reed"] {
+        let p = project(json!({"voice": voice, "level": 0, "vibrato": 0}), &[(4.0, 57, 8.0)], "sol", json!({}));
+        let phrase = sung::all(&p).remove(0);
+        sung::draw(&phrase);
+        assert_eq!(sung::done(&p), (1, 0), "a sketch is not the song");
+        let y = render(&p, &Default::default(), SR, 0.0, 40.0, 0.0, &["s"]).tracks.remove("s").unwrap();
+        let loud = |a: f64, b: f64| (y[0][(a * STEP * SR) as usize..(b * STEP * SR) as usize].iter().map(|x| x * x).sum::<f64>() / ((b - a) * STEP * SR)).sqrt();
+        // the s comes before the beat, and there is nothing before it nor after the note
+        assert!(loud(21.0, 26.0) > 0.02 && loud(18.8, 19.8) > 0.0005 && loud(4.0, 15.0) < 1e-4 && loud(33.0, 38.0) < 1e-3, "{voice}: {} {} {} {}", loud(21.0, 26.0), loud(18.8, 19.8), loud(4.0, 15.0), loud(33.0, 38.0));
+    }
+}

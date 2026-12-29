@@ -225,6 +225,11 @@ pub(crate) fn look(name: &mut Option<String>, color: &mut Option<u8>, new: &Opti
     }
 }
 
+/// How a text is cut: by its own language, and if it could be any, by that of who sings.
+fn tongue(sings: bool, voice: f32, text: &str) -> Tongue {
+    crate::lyrics::guess(text.split_whitespace()).unwrap_or(if sings { crate::voice::tongue(voice as f64) } else { Tongue::Spanish })
+}
+
 impl Project {
     /// All of them or none: if one fails the project stays as it was.
     pub fn apply(&mut self, ops: &[Op]) -> Result<(), String> {
@@ -338,7 +343,7 @@ impl Project {
                 let at = self.position(id)?;
                 let module = &mut self.modules[at];
                 let voice = module.params.get("voice").copied().unwrap_or(0.0);
-                let tongue = if module.kind == "singer" { crate::voice::tongue(voice as f64) } else { Tongue::Spanish };
+                let tongue = tongue(module.kind == "singer", voice, text);
                 let have: Vec<_> = module.clips.iter().map(|c| c.clip.to_string()).collect();
                 let Some(Content::Notes(notes)) = module.clips.iter_mut().find(|c| c.clip == *clip).map(|c| &mut c.content) else {
                     return Err(format!("`{id}` has no clip {clip} with notes (it has: {})", have.join(", ")));
@@ -585,7 +590,7 @@ impl Project {
     pub fn spare_syllables(&self, id: &str, clip: u32, text: &str) -> Option<i32> {
         let module = self.module(id)?;
         let Content::Notes(notes) = &module.clips.iter().find(|c| c.clip == clip)?.content else { return None };
-        let tongue = if module.kind == "singer" { crate::voice::tongue(module.params.get("voice").copied().unwrap_or(0.0) as f64) } else { Tongue::Spanish };
+        let tongue = tongue(module.kind == "singer", module.params.get("voice").copied().unwrap_or(0.0), text);
         let mut steps: Vec<f32> = notes.iter().map(|n| n.step).collect();
         steps.sort_by(f32::total_cmp);
         // those of a chord say the same

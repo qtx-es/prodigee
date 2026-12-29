@@ -2454,6 +2454,12 @@ fn a_singer_is_chosen_by_its_card() {
     h.get_by_label("s June").click();
     h.run_steps(3);
     assert_eq!(prodigee_core::voice::NAMES[get(&h, "voice") as usize], "June");
+    // a man sings it an octave lower, and a woman where it was
+    for (name, oct) in [("s Reed", -1.0), ("s Hugo", -1.0), ("s Skye", 0.0)] {
+        h.get_by_label(name).click();
+        h.run_steps(3);
+        assert_eq!(get(&h, "oct"), oct, "{name}");
+    }
     // one's own is sung as it is played
     h.get_by_label("s Mine").click();
     h.run_steps(3);

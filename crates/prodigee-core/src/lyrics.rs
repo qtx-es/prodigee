@@ -215,6 +215,39 @@ pub enum Tongue {
 pub struct Sung {
     pub spanish: Mouth,
     pub english: Mouth,
+    /// The language of what is written, if it can be told: the other one is then
+    /// the same sounds in the mouth of somebody from there.
+    pub tongue: Option<Tongue>,
+}
+
+/// The language of a text, by its small words and by how it is spelled. `None` if
+/// it could be any of them, as `la la la`.
+pub fn guess<'a>(text: impl Iterator<Item = &'a str>) -> Option<Tongue> {
+    const SPANISH: &str = " el los las un una unos unas de del al que y o en con por para sin sobre se te le les lo su sus tu tus mi mis yo ti si ya nada nadie todo toda soy eres es son está estoy muy más pero como cuando donde quien porque hay ven voy vas va van luz voz noche amor vez dos tres ser hoy ayer ella ellos nos ni aire miel sol mar fue era quiero ";
+    const ENGLISH: &str = " the a an and or of to in on at by for from with my your his her its our their you we they he she it i is are was were be been am do does did have has had will would can could not no this that these those there here when where what who how why all up down out if but so as me us them let get got go goes come stay hold one two three never ever over under still just like love night light time day ";
+    let (mut spanish, mut english) = (0.0, 0.0);
+    let mut whole = String::new();
+    for part in text {
+        whole.push_str(&part.to_lowercase());
+        if whole.len() > 1 && whole.ends_with('-') {
+            whole.pop();
+            continue;
+        }
+        for word in whole.split('~') {
+            let word: String = word.chars().map(|c| if c == '’' { '\'' } else { c }).filter(|c| c.is_alphabetic() || *c == '\'').collect();
+            if word.is_empty() {
+                continue;
+            }
+            let any = |all: &[&str]| all.iter().any(|x| word.contains(x));
+            let ends = |all: &[&str]| all.iter().any(|x| word.len() > x.len() + 1 && word.ends_with(x));
+            let small = format!(" {word} ");
+            spanish += if SPANISH.contains(&small) { 2.0 } else { 0.0 } + if any(&["á", "é", "í", "ó", "ú", "ñ", "ü"]) { 4.0 } else { 0.0 } + if ends(&["a", "o", "as", "os", "ar", "ir"]) { 1.0 } else { 0.0 };
+            english += if ENGLISH.contains(&small) { 2.0 } else { 0.0 } + if any(&["th", "sh", "wh", "gh", "ck", "w", "k", "oo", "ee", "ou", "'"]) { 2.0 } else { 0.0 } + if ends(&["y", "ing", "ed", "t", "ll", "ss", "m", "p", "g", "f", "c", "ve", "me"]) { 1.0 } else { 0.0 };
+        }
+        whole.clear();
+    }
+    // when in doubt it is that of who sings
+    if spanish > english * 1.3 + 0.5 { Some(Tongue::Spanish) } else if english > spanish * 1.3 + 0.5 { Some(Tongue::English) } else { None }
 }
 
 impl Mouth {
@@ -236,6 +269,53 @@ impl Mouth {
         let mut mouth = Mouth::default();
         sounds.iter().for_each(|s| mouth.push(*s));
         mouth.heart = sounds.iter().position(|s| is_vowel(*s)).unwrap_or(0);
+        mouth
+    }
+
+    /// The same, with the sounds of another language that are nearest.
+    fn abroad(&self, to: Tongue) -> Mouth {
+        let mut mouth = Mouth { held: self.held, ..Mouth::default() };
+        for (i, s) in self.sounds().iter().enumerate() {
+            let next = self.sounds().get(i + 1).copied().unwrap_or(b'_');
+            let last = if i > 0 { self.sounds[i - 1] } else { b'_' };
+            if i == self.heart {
+                mouth.heart = mouth.len.min(mouth.sounds.len() - 1);
+            }
+            let same = [*s];
+            let sounds: &[u8] = match (to, *s) {
+                (Tongue::English, b'a') if next == b'j' => b"A",
+                (Tongue::English, b'a') if next == b'w' => b"Q",
+                (Tongue::English, b'e') if next != b'j' => b"E",
+                (Tongue::English, b'o') => b"O",
+                (Tongue::English, b'j') if is_vowel(last) => b";",
+                (Tongue::English, b'w') if last == b'a' => b":",
+                (Tongue::English, b'B') => b"b",
+                (Tongue::English, b'G') => b"g",
+                (Tongue::English, b'x') => b"h",
+                (Tongue::English, b'J') => b"nj",
+                (Tongue::English, b'Y') => b"j",
+                (Tongue::English, b'r') => b"*",
+                (Tongue::English, b'R') => b"r",
+                (Tongue::Spanish, b'@' | b'^' | b'A' | b'Q') => b"a",
+                (Tongue::Spanish, b'x' | b'E') => b"e",
+                (Tongue::Spanish, b'I') => b"i",
+                (Tongue::Spanish, b'O') => b"o",
+                (Tongue::Spanish, b'U') => b"u",
+                (Tongue::Spanish, b'3') => b"er",
+                (Tongue::Spanish, b';') => b"j",
+                (Tongue::Spanish, b':') => b"w",
+                (Tongue::Spanish, b'*') => b"r",
+                (Tongue::Spanish, b'j') => if last == b'_' { b"Y" } else { b"j" },
+                (Tongue::Spanish, b'J' | b'Z') => b"Y",
+                (Tongue::Spanish, b'S' | b'z') => b"s",
+                (Tongue::Spanish, b'N') => b"n",
+                (Tongue::Spanish, b'h') => b"x",
+                (Tongue::Spanish, b'v') => b"B",
+                _ => &same,
+            };
+            sounds.iter().for_each(|s| mouth.push(*s));
+        }
+        mouth.heart = mouth.heart.min(mouth.len.saturating_sub(1));
         mouth
     }
 
@@ -540,6 +620,15 @@ pub fn read(words: &[(Word, bool)]) -> Vec<Sung> {
             }
         }
     }
+    let tongue = guess(words.iter().map(|w| w.0.as_str()));
+    for sung in &mut all {
+        sung.tongue = tongue;
+        match tongue {
+            Some(Tongue::Spanish) => sung.english = sung.spanish.abroad(Tongue::English),
+            Some(Tongue::English) => sung.spanish = sung.english.abroad(Tongue::Spanish),
+            None => {}
+        }
+    }
     all
 }
 
@@ -553,6 +642,21 @@ mod tests {
             assert_eq!(cut(word).join(" "), parts);
         }
         assert_eq!(text(syllables("¿Qué~es el amor? - ven-go", Tongue::Spanish).into_iter()), "Qué~es el a- mor - ven- go");
+    }
+
+    #[test]
+    fn the_language_is_that_of_the_words() {
+        for (text, tongue) in [
+            ("Hay~un motor en mi pecho que no me deja dormir", Some(Tongue::Spanish)), ("co- ra- zón", Some(Tongue::Spanish)), ("La calle dormida respira despacio", Some(Tongue::Spanish)), ("Ven, ven", Some(Tongue::Spanish)),
+            ("Slow lightning, stay with me tonight", Some(Tongue::English)), ("Still hungry, still hungry.", Some(Tongue::English)), ("Gold in the mouth of the night", Some(Tongue::English)), ("to- night", Some(Tongue::English)), ("la la la", None), ("oh - -", None), ("", None),
+        ] {
+            assert_eq!(guess(text.split_whitespace()), tongue, "{text}");
+        }
+        // each one says what is written, with the sounds that they have
+        let say = |text: &str, tongue| read(&syllables(text, tongue).into_iter().map(|w| (w, false)).collect::<Vec<_>>());
+        let sounds = |m: Mouth| String::from_utf8(m.sounds().to_vec()).unwrap();
+        assert_eq!(say("mi corazón", Tongue::Spanish).iter().map(|s| sounds(s.english)).collect::<Vec<_>>(), ["mi", "kO", "*a", "TOn"]);
+        assert_eq!(say("the night away", Tongue::English).iter().map(|s| sounds(s.spanish)).collect::<Vec<_>>(), ["De", "najt", "e", "wej"]);
     }
 
     #[test]

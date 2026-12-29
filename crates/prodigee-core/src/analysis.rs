@@ -19,13 +19,17 @@ pub struct Render {
 /// `from` and `steps` say which part of the song, and `tail` how many seconds
 /// more after it. `only`: keep the sound of these modules; empty, of all.
 pub fn render(project: &Project, takes: &Takes, sr: f64, from: f32, steps: f32, tail: f32, only: &[&str]) -> Render {
-    let mut engine = Engine::new(Box::new(Plan::new(project, takes, sr, |_| Default::default())), sr);
+    let engine = Engine::new(Box::new(Plan::new(project, takes, sr, |_| Default::default())), sr);
+    run(engine, &project.time(), from, steps, tail, only)
+}
+
+pub(crate) fn run(mut engine: Engine, time: &crate::time::Time, from: f32, steps: f32, tail: f32, only: &[&str]) -> Render {
+    let sr = engine.sr();
     // a moment is ready before others could help
     engine.crew = (steps >= 256.0).then(|| Crew::of_this_computer(|| {}));
     engine.handle(Message::Loop(Loop::default()));
     engine.handle(Message::Seek(from as f64));
     engine.handle(Message::Play);
-    let time = project.time();
     let song = (time.seconds((from + steps) as f64) - time.seconds(from as f64)) * sr;
     let blocks = |samples: f64| (samples / BLOCK as f64).ceil() as usize;
     let mut tracks = BTreeMap::<String, [Vec<f64>; 2]>::new();

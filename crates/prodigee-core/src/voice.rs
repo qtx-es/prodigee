@@ -196,6 +196,11 @@ pub fn tongue(voice: f64) -> Tongue {
     if matches!(which(voice), 2 | 3 | 5 | 8 | 9) { Tongue::English } else { Tongue::Spanish }
 }
 
+/// It is a man, who is at ease an octave lower.
+pub fn low(which: usize) -> bool {
+    matches!(NAMES[which.min(NAMES.len() - 1)], "Bruno" | "Hugo" | "Cole" | "Reed")
+}
+
 /// Somebody sings with it aside, and not only as it is played.
 pub fn person(voice: f64) -> bool {
     !mine(voice)
