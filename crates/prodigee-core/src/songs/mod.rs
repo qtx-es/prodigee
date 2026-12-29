@@ -9,10 +9,15 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Arc;
 
+mod glass;
 mod lanterns;
+mod lightning;
 mod neon;
+mod snow;
 mod table;
+mod teeth;
 mod velvet;
+mod wire;
 
 pub struct DemoSong {
     pub name: &'static str,
@@ -26,6 +31,11 @@ pub const SONGS: &[DemoSong] = &[
     DemoSong { name: "Seven lanterns", about: "Acoustic and orchestral, in seven: felt piano, flute, strings of a network, choirs, an organ and big drums, in 7.1.4", make: lanterns::song },
     DemoSong { name: "A place at the table", about: "One tune from hand to hand with the recorded instruments: a piano, a café, a square, an orchestra, a band, and all of them at once", make: table::song },
     DemoSong { name: "Velvet engine", about: "Low guitars that weigh and float, and the synthesizers of a night drive: from a whisper under water to a wall of everything, with somebody who sings it in Spanish", make: velvet::song },
+    DemoSong { name: "Slow lightning", about: "Late and slow, 82 bpm: a kit in a small room, an old bass, an electric piano through two microphones, strings, and somebody who sings it in English", make: lightning::song },
+    DemoSong { name: "Ten feet of wire", about: "Rock, 94 bpm: two guitars with their valves and two microphones each, a bass with a pick, an organ that turns, and a kit without a door", make: wire::song },
+    DemoSong { name: "Glasshouse", about: "Night music, 122 bpm: generators that think at their own pace, a bass that writes itself, and stairs of echoes that climb", make: glass::song },
+    DemoSong { name: "Teeth of gold", about: "Fast and broken, 174 bpm: basses that talk and bite, a kit in pieces, a robot, and three distortions at once", make: teeth::song },
+    DemoSong { name: "The weight of snow", about: "Without drums and in 7.1.4: 256 sines, a cello alone, a horizon without walls, and one wave that rises and goes", make: snow::song },
 ];
 
 /// Step, key, length and velocity.
@@ -109,6 +119,36 @@ impl Song {
         self.takes.insert(name.into(), Arc::new(shape(Take::of(48000.0, &left, &right).normalized(-3.0))));
     }
 
+    /// What goes to each of the sends of the desk, and comes back by the same number.
+    fn places(&mut self, all: &[(&str, &str, &str, Value)]) {
+        for (n, (kind, id, preset, params)) in all.iter().enumerate() {
+            self.add(kind, id, preset, params.clone());
+            self.wire(&format!("out.send{0}>{id}.in {id}.out>out.return{0}", n + 1));
+        }
+    }
+
+    /// The end of the desk: glue, and the module that finishes a mix. Its numbers are
+    /// those that it gave itself by listening to the song.
+    fn finish(&mut self, params: Value) {
+        self.add("finisher", "last", "", params);
+        self.wire("out.insert_send>last.in last.out>out.insert_return");
+        self.set("out", json!({"comp_on": "on", "comp_threshold": -10, "comp_ratio": "2:1", "comp_attack": "30 ms", "comp_release": "0.3 s"}));
+    }
+
+    /// Channels that go together to another one.
+    fn group(&mut self, id: &str, name: &str, params: Value, ids: &str) {
+        self.add("channel", id, "", params);
+        self.ops.push(json!({"op": "track", "id": id, "name": name}));
+        for one in ids.split_whitespace() {
+            self.ops.push(json!({"op": "route", "id": format!("{one}_ch"), "to": id}));
+        }
+    }
+
+    fn parts(&mut self, bpm: f32, names: &[(f32, &str)]) {
+        self.ops.push(json!({"op": "tempo", "bpm": bpm}));
+        self.ops.push(json!({"op": "markers", "markers": names.iter().map(|(step, name)| json!({"step": step, "name": name})).collect::<Vec<_>>()}));
+    }
+
     fn done(mut self) -> (Project, Takes) {
         let ops: Vec<Op> = self.ops.into_iter().map(|op| serde_json::from_value(op).expect("tested")).collect();
         let mut project = Project::default();
@@ -136,4 +176,24 @@ fn hits(pitch: u8, vel: f32, steps: &[f32]) -> Vec<N> {
 /// Each chord lasts `each` steps.
 fn chords(each: f32, vel: f32, chords: &[&[u8]]) -> Vec<N> {
     chords.iter().enumerate().flat_map(|(i, c)| c.iter().map(move |p| (i as f32 * each, *p, each - 0.25, vel))).collect()
+}
+
+/// A row of a drum machine: `X` is strong, `x` less, `o` soft and `-` hardly.
+fn row(pitch: u8, steps: &str) -> Vec<N> {
+    let force = |c| match c { 'X' => 1.0, 'x' => 0.82, 'o' => 0.55, '-' => 0.28, _ => 0.0 };
+    steps.chars().filter(|c| *c != ' ').enumerate().filter(|(_, c)| force(*c) > 0.0).map(|(i, c)| (i as f32, pitch, 1.0, force(c))).collect()
+}
+
+/// The sixteenths between the eighths come late, by a part of a step.
+fn lazy(notes: &[N], by: f32) -> Vec<N> {
+    notes.iter().map(|&(s, p, l, v)| (if s.fract() == 0.0 && s as i32 % 2 == 1 { s + by } else { s }, p, l, v)).collect()
+}
+
+fn softer(notes: &[N], by: f32) -> Vec<N> {
+    notes.iter().map(|&(s, p, l, v)| (s, p, l, (v * by).clamp(0.05, 1.0))).collect()
+}
+
+/// The same thing `n` times, every `each` steps.
+fn times(n: usize, each: f32, notes: &[N]) -> Vec<N> {
+    (0..n).flat_map(|i| moved(notes, i as f32 * each, 0)).collect()
 }
