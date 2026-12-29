@@ -186,6 +186,7 @@ An electric guitar of mahogany with two humbuckers, recorded string by string an
 - No stroke comes twice in a row, fast ones go down and up, and long notes get a vibrato that takes its time.
 - **Scratch under** is for funk: under that strength there is no note, only the blow of the pick on strings that the fingers touch. Put them in the sixteenths between the chords. **Pick edge** is how much the pick is heard.
 - For riffs, the amplifiers **Tight riff, left** and **right**. The **Input** of an amplifier is how strong the guitar comes in: with a lot, the palm loses its blow.
+- **Out of tune** is how far the fingers are from the exact pitch, as anyone's, and **Open strings** how much the ones that nobody touches ring with the others.
 - **Feedback** makes a long note end up singing, as in front of a loud amplifier.
 - **Lowest note** tunes it down: the low string to that note, and all of them if it is far.
 - For a wall, two tracks with the same notes, each with another **Take** and another amplifier, one at each side.
@@ -210,9 +211,9 @@ It sings words. Draw the melody, one note at a time, and write its text in the l
 
 Alba, Vera, Bruno and Hugo sing in Spanish of Spain, and Skye, June, Cole and Reed in English of the United States. Women are at ease from A3 to E5 and men an octave lower.
 
-There are two engines. **Studio** is a neural network that sings each phrase whole, as somebody who has read it: it takes some seconds for each one, in the background, and until it is ready a sketch is heard. What it sings stays with the song, and goes with it to other computers. The network is not in the repository: the panel offers to bring it the first time (2.8 GB, of which 1 GB stays, in `~/.local/share/prodigee/voices`), and it works in this computer, without sending anything anywhere. **Another take** is the same phrase sung in another way, and **Singers** makes doubles that are really sung again.
+There are two engines. **Studio** is a neural network that sings each phrase whole, as somebody who has read it: it takes some seconds for each one, in the background, and until it is ready a sketch is heard. What it sings stays with the song, and goes with it to other computers. The network is not in the repository: the panel offers to bring it the first time (2.8 GB, of which 1 GB stays, in `~/.local/share/prodigee/voices`), and it works in this computer, without sending anything anywhere. How strong the notes are is how it is sung: soft ones near the microphone, strong ones pushed, as if from a stage. **Force** moves all of it, **Velocity** is how much the notes count, and **Glide**, **From below**, **Human** and the three of the **Vibrato** draw the line of the pitch. **Another take** is the same phrase sung in another way, and **Singers** makes doubles that are really sung again.
 
-**Live** is made of measurements of voices, and sounds at once: for playing it with the keys, for robots and for whispers. In it **Force** goes from a murmur to the stage, **Breath** to a whisper and **Throat** makes the singer larger or smaller, and its pitch and colour are never still, as was measured in [VocalSet](https://zenodo.org/records/1442513) (CC BY 4.0). The vowel comes on the beat and its consonants before, so the rest of the song waits 0.45 s for it, unless **Timing** is live.
+**Live** is made of measurements of voices, and sounds at once: for playing it with the keys, for robots and for whispers. In it **Breath** goes to a whisper and **Throat** makes the singer larger or smaller, and its pitch and colour are never still, as was measured in [VocalSet](https://zenodo.org/records/1442513) (CC BY 4.0). The vowel comes on the beat and its consonants before, so the rest of the song waits 0.45 s for it, unless **Timing** is live.
 
 The songs *Velvet engine*, *Slow lightning* and *Teeth of gold* have singers.
 

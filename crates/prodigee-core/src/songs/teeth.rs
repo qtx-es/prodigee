@@ -158,18 +158,32 @@ fn high(s: &mut Song) {
     s.clip("strings", "Under the tongue", CALM + 128.0, 16.0 * BAR, 0.0, &[moved(&slow(0.6), 0.0, 0).into_iter().filter(|n| n.0 >= 128.0).map(|(x, p, l, v)| (x - 128.0, p, l, v)).collect::<Vec<_>>(), moved(&chords(64.0, 0.85, &CHORDS[2..]), 128.0, 12)].concat());
     s.moves("strings_ch", "level", &[(CALM + 128.0, -14.0), (CLIMB, -10.0), (THIRD - 4.0, -5.0)]);
 
-    // a machine that says what it is, with the voice of somebody
-    s.add("singer", "robot", "Cole, on stage", json!({}));
-    s.add("ladders", "robot_low", "Somebody bigger", json!({"mix": 0.45}));
-    s.add("weather", "robot_wire", "A wire that sings", json!({"mix": 0.2}));
+    // somebody who smiles: a machine when it shouts, and a person when all of it is quiet
+    s.add("singer", "robot", "Cole, on stage", json!({"force": 0.7, "vel": 1}));
+    s.add("ladders", "robot_low", "Somebody bigger", json!({"mix": 0.3}));
+    s.add("weather", "robot_wire", "A wire that sings", json!({"mix": 0.12}));
     s.add("density", "robot_full", "Voice that does not go away", json!({}));
-    s.add("channel", "robot_ch", "", json!({"level": 1, "send1": -18, "send3": -20, "hpf_on": "on", "hpf": 160}));
+    s.add("channel", "robot_ch", "", json!({"level": 1, "send1": -18, "send2": -30, "send3": -20, "hpf_on": "on", "hpf": 130}));
     s.chain("robot robot_low robot_wire robot_full robot_ch");
-    let says: Vec<N> = vec![(0.0, 53, 3.6, 0.9), (4.0, 53, 1.8, 0.7), (6.0, 56, 5.5, 0.95), (16.0, 53, 1.8, 0.7), (18.0, 53, 1.8, 0.7), (20.0, 51, 1.8, 0.8), (22.0, 51, 1.8, 0.75), (24.0, 53, 7.0, 0.95)];
-    for (at, name) in [(FIRST - 32.0, "Teeth of gold"), (SECOND - 32.0, "Teeth of gold"), (THIRD - 32.0, "Teeth of gold"), (LAST - 32.0, "Teeth of gold"), (OUT + 64.0, "Still")] {
-        s.clip("robot", name, at, 2.0 * BAR, 0.0, &says);
-        s.says("robot", "Teeth of gold, never let you go.");
+    s.moves("robot_low", "mix", &[(0.0, 0.3), (CALM - 1.0, 0.3), (CALM, 0.0), (CLIMB, 0.0), (CLIMB + 1.0, 0.3)]);
+    s.moves("robot_wire", "mix", &[(0.0, 0.12), (CALM - 1.0, 0.12), (CALM, 0.0), (CLIMB, 0.0), (CLIMB + 1.0, 0.12)]);
+    s.moves("robot_ch", "send2", &[(0.0, -30.0), (CALM - 1.0, -30.0), (CALM, -13.0), (CLIMB, -13.0), (CLIMB + 1.0, -30.0)]);
+    let shows: Vec<N> = vec![(0.0, 53, 3.2, 0.95), (4.0, 53, 1.5, 0.75), (6.0, 53, 1.7, 0.8), (8.0, 56, 6.0, 1.0), (16.0, 53, 3.2, 0.95), (20.0, 51, 1.5, 0.75), (22.0, 53, 1.7, 0.85), (24.0, 58, 7.0, 1.0)];
+    for (at, name) in [(FIRST - 32.0, "It shows them"), (SECOND - 32.0, "It shows them"), (THIRD - 32.0, "It shows them"), (LAST - 32.0, "It shows them"), (LAST + 224.0, "It shows them")] {
+        s.clip("robot", name, at, 2.0 * BAR, 0.0, &shows);
+        s.says("robot", "Show me your teeth, show me your gold.");
     }
+    // half awake, and near
+    let calm: Vec<N> = vec![
+        (4.0, 60, 11.0, 0.62), (16.0, 56, 3.7, 0.45), (20.0, 56, 3.7, 0.45), (24.0, 60, 7.5, 0.6), (32.0, 58, 3.7, 0.5), (36.0, 56, 3.7, 0.48), (40.0, 55, 18.0, 0.55),
+        (68.0, 53, 3.7, 0.45), (72.0, 60, 7.5, 0.64), (80.0, 58, 3.7, 0.5), (84.0, 56, 3.7, 0.5), (88.0, 61, 7.5, 0.68), (96.0, 60, 3.7, 0.55), (100.0, 56, 20.0, 0.55),
+        (132.0, 61, 11.0, 0.68), (144.0, 58, 3.7, 0.5), (148.0, 58, 3.7, 0.5), (152.0, 61, 7.5, 0.66), (160.0, 60, 3.7, 0.55), (164.0, 58, 3.7, 0.55), (168.0, 61, 16.0, 0.72),
+        (194.0, 60, 3.7, 0.55), (198.0, 64, 7.5, 0.8), (206.0, 60, 3.7, 0.6), (210.0, 64, 7.5, 0.8), (218.0, 60, 3.7, 0.65), (222.0, 58, 3.7, 0.6), (226.0, 55, 22.0, 0.65),
+    ];
+    s.clip("robot", "Under the tongue", CALM, 16.0 * BAR, 0.0, &calm);
+    s.says("robot", "Gold in the mouth of the night, it smiles when I say your name. Gold, and it waits for a bite of all the things I became.");
+    s.clip("robot", "Still hungry", OUT + 60.0, 5.0 * BAR, 0.0, &[(4.0, 60, 11.0, 0.5), (16.0, 58, 3.7, 0.42), (20.0, 56, 14.0, 0.45), (40.0, 58, 11.0, 0.45), (52.0, 56, 3.7, 0.4), (56.0, 53, 20.0, 0.42)]);
+    s.says("robot", "Still hungry, still hungry.");
 
     s.add("donna", "lead", "Tantrum", json!({}));
     s.add("curves", "lead_cut", "Slow opening", json!({"mix": 0.5}));

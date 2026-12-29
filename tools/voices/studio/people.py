@@ -3,14 +3,25 @@ import sys,struct; sys.path.insert(0,__import__('os').path.dirname(__import__('o
 import net; from net import *; from prompt import prompt; import soundfile as sf
 torch.set_grad_enabled(False); torch.set_num_threads(8)
 import os; L=os.path.join(os.path.dirname(os.path.abspath(__file__)),'../../../library/voices/')
+if len(sys.argv)>2 and sys.argv[2]=="0": pass
 WHO=[('Alba','f7'),('Vera','f3'),('Bruno','m7'),('Hugo','m11'),('Skye','f5'),('June','f9'),('Cole','m3'),('Reed','m6')]
 if 'people' in sys.argv:
-    sd=load('model-mf.pt'); head=[];body=b''
+    from styles import example; from curve import curve; from full import song
+    sd=load('model-mf.pt'); head=[];body=b''; zero=lambda t:[t[0],torch.zeros_like(t[1]),t[2],t[3]]
     for name,s in WHO:
-        x,it,f,n=prompt(s); t=tokens(it,n); m=mel(sd,torch.tensor(x)); y,_=sf.read(P+f'out/try_{s}.wav'); g=10**(-20/20)/y.std()
-        head.append(f'{name} {g:.4f} {len(t[0])} {n}')
-        body+=b''.join(np.asarray(q,dtype='<i2').tobytes() for q in t)+np.clip(np.round(m.numpy()*4096),-32767,32767).astype('<i2').tobytes()
-    open(L+'people','wb').write('\n'.join(head).encode()+b'\0'+body); print(head,len(body))
+        q=song(12 if s[0]=='m' else 0); T=sum(v[1] for v in q); N=int(T*50); g=tokens(q,N); t=0; notes=[]
+        for w,d,k,_ in q:
+            if k: notes.append((t,t+d,k))
+            t+=d
+        F0=np.pad(curve(notes,T,3),(0,2))[:N]
+        # soft, as usual and pushed: how loud each one comes out, and how loud it has to be
+        for force,how,loud in [(0,'breathy',-24),(1,'vibrato' if name in ('Alba','Vera','Bruno','Hugo') else None,-20),(2,'belt',-17.5)]:
+            x,it,f,n=prompt(s) if how is None else example(s,how); f=np.pad(f,(0,4))[:n]
+            if how: x=x/x.std()*.1
+            t=zero(tokens(it,n)); m=mel(sd,torch.tensor(x)); y=vocode(sd,flow(sd,feats(sd,t,zero(g),f,F0),m)).numpy(); on=np.abs(y)>np.abs(y).max()*.02; gain=10**(loud/20)/np.sqrt((y[on]**2).mean())
+            head.append(f'{name} {gain:.4f} {force} {len(t[0])} {n}')
+            body+=b''.join(np.asarray(q_,dtype='<i2').tobytes() for q_ in t)+np.round(f*10).astype('<i2').tobytes()+np.clip(np.round(m.numpy()*4096),-32767,32767).astype('<i2').tobytes()
+    open(L+'people','wb').write('\n'.join(head).encode()+b'\0'+body); print('\n'.join(head),len(body))
 if 'spanish' in sys.argv:
     fr=torch.load(P+f'ck/{sys.argv[-1]}.pt'); lines='';blob=b''
     for k,v in fr.items():

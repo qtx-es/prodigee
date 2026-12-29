@@ -1,6 +1,6 @@
 //! 82 bpm, G minor. Late, slow and close: everything is in the same small room.
 
-use super::{N, Song, chords, lazy, moved, row, softer, times};
+use super::{N, Song, by_hand, chords, lazy, moved, row, softer, times};
 use crate::project::Project;
 use crate::take::Takes;
 use serde_json::json;
@@ -31,26 +31,32 @@ const OPEN_ROOTS: [u8; 8] = [39, 41, 31, 34, 39, 41, 38, 31];
 const FAR: [&[u8]; 4] = [&[58, 62, 63, 67], &[58, 62, 65, 69], &[56, 60, 63, 67], &[54, 57, 60, 67]];
 const FAR_ROOTS: [u8; 4] = [36, 31, 32, 38];
 
-/// Four lines, of seven, seven, seven and six syllables.
-const LINES: [N; 27] = [
-    (2.0, 62, 1.9, 0.6), (4.0, 67, 3.8, 0.8), (8.0, 65, 1.9, 0.6), (10.0, 62, 1.9, 0.55), (12.0, 65, 1.9, 0.6), (14.0, 67, 3.8, 0.75), (18.0, 62, 9.0, 0.6),
-    (34.0, 63, 1.9, 0.6), (36.0, 63, 2.8, 0.7), (39.0, 62, 0.9, 0.5), (40.0, 67, 2.8, 0.8), (43.0, 65, 0.9, 0.6), (44.0, 65, 3.8, 0.65), (48.0, 62, 10.0, 0.65),
-    (66.0, 60, 1.9, 0.55), (68.0, 63, 3.8, 0.75), (72.0, 62, 1.9, 0.6), (74.0, 60, 1.9, 0.55), (76.0, 63, 1.9, 0.6), (78.0, 65, 3.8, 0.8), (82.0, 63, 9.0, 0.65),
-    (98.0, 62, 1.9, 0.6), (100.0, 62, 1.9, 0.6), (102.0, 63, 1.9, 0.65), (104.0, 66, 3.8, 0.85), (108.0, 65, 3.8, 0.75), (112.0, 62, 11.0, 0.65),
+/// Four lines, of seven, six, seven and six syllables, said more than sung.
+const LINES: [N; 26] = [
+    (2.0, 62, 1.8, 0.5), (4.0, 67, 2.8, 0.7), (7.0, 65, 0.9, 0.5), (8.0, 67, 1.9, 0.65), (10.0, 65, 1.9, 0.55), (12.0, 70, 3.8, 0.78), (16.0, 67, 6.5, 0.6),
+    (34.0, 63, 1.8, 0.5), (36.0, 67, 2.8, 0.7), (39.0, 65, 0.9, 0.5), (40.0, 63, 2.9, 0.65), (43.0, 62, 0.9, 0.5), (44.0, 62, 11.0, 0.6),
+    (66.0, 60, 1.8, 0.5), (68.0, 63, 3.8, 0.7), (72.0, 62, 1.8, 0.5), (74.0, 67, 3.8, 0.78), (78.0, 65, 1.8, 0.55), (80.0, 63, 3.8, 0.65), (84.0, 60, 7.5, 0.55),
+    (98.0, 62, 1.8, 0.5), (100.0, 66, 3.8, 0.75), (104.0, 63, 1.8, 0.55), (106.0, 66, 3.8, 0.75), (110.0, 69, 3.8, 0.8), (114.0, 62, 11.0, 0.6),
 ];
-/// Seven, six, eight and six.
+/// The second time somebody leans on other words.
+const OTHERS: [N; 26] = [
+    (2.0, 62, 1.8, 0.5), (4.0, 70, 3.8, 0.75), (8.0, 69, 1.8, 0.55), (10.0, 67, 1.8, 0.55), (12.0, 65, 1.8, 0.55), (14.0, 67, 3.8, 0.7), (18.0, 62, 6.5, 0.55),
+    (34.0, 63, 1.8, 0.5), (36.0, 63, 1.8, 0.55), (38.0, 65, 1.8, 0.55), (40.0, 70, 3.8, 0.75), (44.0, 67, 1.9, 0.6), (46.0, 67, 10.0, 0.6),
+    (66.0, 60, 1.8, 0.5), (68.0, 67, 3.8, 0.75), (72.0, 65, 1.8, 0.55), (74.0, 63, 1.8, 0.55), (76.0, 62, 1.8, 0.5), (78.0, 63, 3.8, 0.7), (82.0, 60, 8.0, 0.55),
+    (98.0, 62, 1.8, 0.5), (100.0, 66, 3.8, 0.75), (104.0, 66, 1.8, 0.6), (106.0, 72, 3.8, 0.85), (110.0, 69, 2.8, 0.7), (114.0, 67, 11.0, 0.6),
+];
+/// It asks twice, and answers itself.
 const STAY: [N; 27] = [
-    (0.0, 70, 5.6, 0.9), (6.0, 74, 5.6, 0.95), (12.0, 72, 1.9, 0.7), (14.0, 70, 1.9, 0.7), (16.0, 72, 3.8, 0.9), (20.0, 69, 3.8, 0.75), (24.0, 65, 7.0, 0.7),
-    (32.0, 70, 3.8, 0.85), (36.0, 69, 3.8, 0.75), (40.0, 67, 7.0, 0.7), (48.0, 70, 3.8, 0.8), (52.0, 69, 3.8, 0.7), (56.0, 65, 6.5, 0.7),
-    (64.0, 70, 5.6, 0.95), (70.0, 74, 5.6, 1.0), (76.0, 72, 1.9, 0.75), (78.0, 70, 1.9, 0.7), (80.0, 72, 1.9, 0.85), (82.0, 72, 1.9, 0.75), (84.0, 69, 3.8, 0.75), (88.0, 74, 7.0, 0.95),
-    (96.0, 72, 3.8, 0.95), (100.0, 70, 3.8, 0.8), (104.0, 69, 7.0, 0.8), (112.0, 70, 3.8, 0.8), (116.0, 69, 3.8, 0.7), (120.0, 67, 7.0, 0.75),
+    (0.0, 70, 3.8, 0.88), (4.0, 74, 7.6, 0.98), (12.0, 72, 3.5, 0.75), (18.0, 72, 3.8, 0.88), (22.0, 70, 1.8, 0.7), (24.0, 69, 3.8, 0.8), (28.0, 67, 1.8, 0.7), (30.0, 70, 11.0, 0.9),
+    (48.0, 70, 3.8, 0.88), (52.0, 74, 7.6, 0.98), (60.0, 72, 3.4, 0.75), (64.0, 70, 3.8, 0.88), (68.0, 69, 1.8, 0.7), (70.0, 67, 7.5, 0.8),
+    (80.0, 69, 1.8, 0.78), (82.0, 72, 1.8, 0.82), (84.0, 74, 5.8, 1.0), (90.0, 72, 3.0, 0.8), (96.0, 72, 2.8, 0.92), (99.0, 70, 0.9, 0.7), (100.0, 69, 1.8, 0.78), (102.0, 67, 1.8, 0.72), (104.0, 69, 6.0, 0.88),
+    (112.0, 70, 3.8, 0.9), (116.0, 69, 1.8, 0.72), (118.0, 67, 1.8, 0.7), (120.0, 67, 7.0, 0.76),
 ];
-/// Eight, seven, eight and seven, which climb.
-const COUNT: [N; 30] = [
-    (0.0, 67, 1.9, 0.6), (2.0, 67, 1.9, 0.55), (4.0, 70, 3.8, 0.75), (8.0, 67, 6.0, 0.6), (16.0, 67, 1.9, 0.6), (18.0, 67, 1.9, 0.55), (20.0, 72, 3.8, 0.8), (24.0, 70, 6.5, 0.65),
-    (34.0, 62, 1.9, 0.55), (36.0, 65, 1.9, 0.6), (38.0, 65, 1.9, 0.6), (40.0, 67, 5.8, 0.75), (46.0, 65, 1.9, 0.6), (48.0, 69, 3.8, 0.8), (52.0, 67, 9.0, 0.7),
-    (64.0, 67, 1.9, 0.7), (66.0, 67, 1.9, 0.65), (68.0, 72, 3.8, 0.85), (72.0, 67, 6.0, 0.7), (80.0, 70, 1.9, 0.75), (82.0, 70, 1.9, 0.7), (84.0, 75, 3.8, 0.95), (88.0, 72, 6.5, 0.8),
-    (96.0, 74, 3.8, 0.95), (100.0, 72, 3.8, 0.85), (104.0, 72, 1.9, 0.75), (106.0, 70, 1.9, 0.75), (108.0, 69, 1.9, 0.7), (110.0, 67, 1.9, 0.65), (112.0, 66, 11.0, 0.75),
+const COUNT: [N; 24] = [
+    (2.0, 67, 3.8, 0.62), (6.0, 67, 1.8, 0.5), (8.0, 70, 6.0, 0.66), (18.0, 67, 2.8, 0.6), (22.0, 67, 2.8, 0.6), (26.0, 72, 4.5, 0.74),
+    (34.0, 62, 1.8, 0.5), (36.0, 65, 3.8, 0.68), (40.0, 65, 1.8, 0.55), (42.0, 70, 3.8, 0.78), (46.0, 69, 1.8, 0.65), (48.0, 67, 11.0, 0.68),
+    (66.0, 67, 3.8, 0.75), (70.0, 67, 1.8, 0.65), (72.0, 72, 6.5, 0.85), (82.0, 70, 1.8, 0.72), (84.0, 70, 1.8, 0.72), (86.0, 75, 7.0, 0.95),
+    (96.0, 74, 1.8, 0.82), (98.0, 74, 3.8, 0.98), (102.0, 72, 1.8, 0.8), (104.0, 72, 3.8, 0.9), (108.0, 69, 1.8, 0.74), (110.0, 66, 13.0, 0.78),
 ];
 
 pub fn song() -> (Project, Takes) {
@@ -161,7 +167,7 @@ fn keys(s: &mut Song) {
     s.clip("organ", "Count", BRIDGE + 64.0, 4.0 * BAR, 0.0, &chords(32.0, 0.7, &FAR[2..]));
 
     // a guitar that answers, in a far amplifier, through springs and buckets
-    s.add("real_guitar", "guitar", "Late at night", json!({"take": 4}));
+    s.add("real_guitar", "guitar", "Late at night", json!({"take": 4, "scratch": 0.28, "ties": "by strength", "ring": 0.45}));
     s.add("amp", "guitar_amp", "Hollow and far", json!({"room": 0.1}));
     s.add("skies", "guitar_springs", "Springs", json!({"mix": 0.22}));
     s.add("echo", "guitar_echo", "Buckets", json!({"time": "1/8.", "mix": 0.28}));
@@ -169,14 +175,22 @@ fn keys(s: &mut Song) {
     s.chain("guitar guitar_amp guitar_springs guitar_echo guitar_ch");
     // it speaks where the voice breathes
     let answers = lazy(&[
-        (26.0, 74, 1.8, 0.6), (28.0, 77, 1.8, 0.65), (30.0, 74, 3.5, 0.55), (58.0, 70, 1.8, 0.6), (60.0, 74, 1.0, 0.6), (61.0, 72, 1.0, 0.5), (62.0, 70, 3.5, 0.55),
-        (90.0, 67, 1.8, 0.6), (92.0, 70, 1.8, 0.6), (94.0, 72, 3.5, 0.6), (122.0, 78, 1.8, 0.65), (124.0, 77, 1.8, 0.6), (126.0, 72, 1.8, 0.55),
+        (25.0, 70, 1.2, 0.5), (26.0, 74, 2.1, 0.66), (28.0, 77, 1.5, 0.7), (30.0, 74, 1.1, 0.5), (31.0, 72, 1.1, 0.4), (32.0, 74, 6.0, 0.6),
+        (57.0, 67, 1.2, 0.45), (58.0, 70, 2.6, 0.66), (61.0, 72, 1.2, 0.55), (62.0, 70, 1.1, 0.45), (63.0, 67, 4.0, 0.55),
+        (90.0, 65, 1.1, 0.5), (91.0, 67, 2.6, 0.62), (94.0, 72, 1.1, 0.6), (95.0, 70, 1.1, 0.45), (96.0, 69, 5.0, 0.55),
+        (118.0, 66, 1.6, 0.5), (120.0, 72, 1.6, 0.6), (122.0, 75, 3.0, 0.7), (125.0, 74, 1.1, 0.5), (126.0, 72, 1.9, 0.5),
     ], LATE);
-    s.clip("guitar", "It answers", SECOND, 8.0 * BAR, 0.0, &answers);
-    s.clip("guitar", "It answers", THIRD, 8.0 * BAR, 0.0, &answers);
-    let scratch = |v: f32| -> Vec<N> { OPEN.iter().enumerate().flat_map(|(i, c)| [(4.0, 0.7, 0.62), (7.0, 0.5, 0.4), (12.0, 0.7, 0.66), (15.0, 0.5, 0.42)].into_iter().flat_map(move |(x, l, w)| c[1..].iter().map(move |p| (i as f32 * BAR + x, p + 12, l, w * v)))).collect() };
-    for (at, v) in [(CHORUS, 0.9), (AGAIN, 0.95), (LAST, 1.0)] {
-        s.clip("guitar", "On the two and the four", at, 8.0 * BAR, 0.0, &lazy(&scratch(v), LATE));
+    s.clip("guitar", "It answers", SECOND, 8.0 * BAR, 0.0, &by_hand(&answers, 3, 0.1));
+    s.clip("guitar", "It answers", THIRD, 8.0 * BAR, 0.0, &by_hand(&answers, 8, 0.14));
+    // the hand never stops: between the two chords of a bar it only brushes the strings
+    let scratch = |v: f32| -> Vec<N> {
+        OPEN.iter().enumerate().flat_map(|(i, c)| {
+            let last = if i % 4 == 3 { (14.0, 1.4, 0.6) } else { (15.0, 0.5, 0.2) };
+            [(2.0, 0.4, 0.16), (3.0, 0.4, 0.2), (4.0, 0.9, 0.66), (7.0, 0.5, 0.42), (10.0, 0.4, 0.17), (11.0, 0.4, 0.21), (12.0, 1.1, 0.72), last].into_iter().flat_map(move |(x, l, w)| c[1..].iter().map(move |p| (i as f32 * BAR + x, p + 12, l, if w < 0.3 { w } else { w * v })))
+        }).collect()
+    };
+    for (at, v, seed) in [(CHORUS, 0.9, 1), (AGAIN, 0.95, 5), (LAST, 1.0, 9)] {
+        s.clip("guitar", "On the two and the four", at, 8.0 * BAR, 0.0, &by_hand(&lazy(&scratch(v), LATE), seed, 0.09));
     }
     s.clip("guitar", "It goes by", OUT, 6.0 * BAR, 0.0, &[moved(&answers, 0.0, 0).into_iter().filter(|n| n.0 < 64.0).collect(), vec![(72.0, 79, 1.8, 0.5), (74.0, 77, 1.8, 0.45), (76.0, 74, 18.0, 0.5)]].concat());
 }
@@ -191,7 +205,7 @@ fn strings(s: &mut Song) {
     s.clip("strings", "Stay again", AGAIN, 8.0 * BAR, 0.0, &above);
     s.clip("strings", "Everybody stays", LAST, 8.0 * BAR, 0.0, &above);
     s.clip("strings", "Count", BRIDGE, 8.0 * BAR, 0.0, &[chords(32.0, 0.5, &FAR), vec![(64.0, 72, 31.0, 0.6), (96.0, 74, 15.0, 0.75), (112.0, 78, 15.0, 0.9)]].concat());
-    s.moves("strings_ch", "level", &[(0.0, -4.0), (BRIDGE, -9.0), (LAST - 2.0, -1.0), (LAST, -4.0)]);
+    s.moves("strings_ch", "level", &[(0.0, -4.0), (BRIDGE, -13.0), (LAST - 2.0, -4.0), (LAST, -4.0)]);
     s.add("rosin", "cello", "Cello alone", json!({"hall": 0}));
     s.add("channel", "cello_ch", "", json!({"level": 0, "pan": -0.2, "send1": -16, "send2": -12, "hpf_on": "on", "hpf": 60}));
     s.chain("cello cello_ch");
@@ -212,29 +226,30 @@ fn strings(s: &mut Song) {
 }
 
 fn voices(s: &mut Song) {
-    s.add("singer", "voice", "Skye, close", json!({}));
+    s.add("singer", "voice", "Skye, close", json!({"force": 0.5, "vel": 0.8}));
     s.add("preamp", "voice_iron", "Voice in front", json!({}));
     s.add("comp", "voice_light", "Voice, by light", json!({}));
     s.add("exciter", "voice_air", "Voice, nearer", json!({"air": 0.25}));
     s.add("channel", "voice_ch", "", json!({"level": 0, "send1": -22, "send2": -17, "send3": -20, "hpf_on": "on", "hpf": 130}));
     s.chain("voice voice_iron voice_light voice_air voice_ch");
     let verses = [
-        (VERSE, "Slow lightning", "Slow lightning on the water, you left the radio on. I count the miles in whispers until the night is gone."),
-        (SECOND, "The doorway", "Your shadow in the doorway, the coffee is going cold. I keep your name in pockets, the ones with holes in them."),
-        (THIRD, "The kettle", "The kettle sings to no one, the window is counting rain. I fold the days like letters and send them back again."),
+        (VERSE, "Slow lightning", &LINES, "I left the kitchen light on, in case you lose the road. The rain is slow and patient, it knows the long way home."),
+        (SECOND, "The doorway", &OTHERS, "Your coat is on the old chair, it still remembers you. I talk to it at midnight, and sometimes it talks too."),
+        (THIRD, "The kettle", &LINES, "The kettle sings to no one, the window counts the rain. I told the dark a secret, it gave it back again."),
     ];
-    for (at, name, words) in verses {
-        s.clip("voice", name, at, 8.0 * BAR, 0.0, &lazy(&LINES, LATE));
+    for (at, name, notes, words) in verses {
+        s.clip("voice", name, at, 8.0 * BAR, 0.0, &lazy(notes, LATE));
         s.says("voice", words);
     }
-    for at in [CHORUS, AGAIN, LAST] {
-        s.clip("voice", "Stay", at, 8.0 * BAR, 0.0, &STAY);
-        s.says("voice", "Stay, stay, till the storm goes by. Hold me low, hold me slow. Stay, stay, like the rain in the sky. All my roads lead me home.");
+    const STAYS: &str = "Slow lightning, stay with me tonight, slow lightning, take your time. All that thunder, none of it is mine. Stay till the light.";
+    for (at, by) in [(CHORUS, 0.92), (AGAIN, 1.0), (LAST, 1.0)] {
+        s.clip("voice", "Stay", at, 8.0 * BAR, 0.0, &lazy(&softer(&STAY, by), LATE));
+        s.says("voice", STAYS);
     }
-    s.clip("voice", "Count", BRIDGE, 8.0 * BAR, 0.0, &COUNT);
-    s.says("voice", "Count the seconds, count the thunder, there is no one here but us. Count the heartbeats, count the windows, leave the light on in the dust.");
-    s.clip("voice", "It goes by", OUT, 4.0 * BAR, 0.0, &softer(&LINES[..7], 0.8));
-    s.says("voice", "Slow lightning on the water.");
+    s.clip("voice", "Count", BRIDGE, 8.0 * BAR, 0.0, &lazy(&COUNT, LATE));
+    s.says("voice", "Count with me, one, two, three, before the sky comes down. Count with me, let it be, there's no one else in town.");
+    s.clip("voice", "It goes by", OUT, 4.0 * BAR, 0.0, &softer(&STAY[..8], 0.62));
+    s.says("voice", "Slow lightning, stay with me tonight.");
 
     // the others only come when they are asked to stay
     s.add("singer", "others", "Doubled", json!({"voice": "Skye"}));
@@ -242,8 +257,8 @@ fn voices(s: &mut Song) {
     s.chain("others others_ch");
     let low: Vec<N> = STAY.iter().map(|&(x, p, l, v)| (x, match p { 74 => 70, 72 => 69, 70 => 67, 69 => 65, 67 => 62, _ => 62 }, l, v * 0.8)).collect();
     for at in [AGAIN, LAST] {
-        s.clip("others", "Stay", at, 8.0 * BAR, 0.0, &low);
-        s.says("others", "Stay, stay, till the storm goes by. Hold me low, hold me slow. Stay, stay, like the rain in the sky. All my roads lead me home.");
+        s.clip("others", "Stay", at, 8.0 * BAR, 0.0, &lazy(&low, LATE));
+        s.says("others", STAYS);
     }
     s.add("choir", "choir", "Women oo", json!({"width": 1}));
     s.add("channel", "choir_ch", "", json!({"level": -14, "send2": -9, "hpf_on": "on", "hpf": 200}));

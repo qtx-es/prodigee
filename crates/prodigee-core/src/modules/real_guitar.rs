@@ -78,6 +78,29 @@ struct Str {
     line: Vec<f64>,
     fed: f64,
     pen: usize,
+    /// Semitones that the finger is out of tune: where the fret is, and how it pushes now.
+    press: f64,
+    /// The pick that touches it, over the string.
+    tick: Option<Head>,
+    /// Another recording comes: what sounded last, and what is left of the step between
+    /// both, that would be a click.
+    fresh: bool,
+    seen: f64,
+    slope: f64,
+    step: f64,
+    /// What is under its fifth partial.
+    round: f64,
+    /// The levels that it had: they go to the new ones without stairs.
+    was: [f64; 5],
+}
+
+/// An open string that nobody plays, and that the others move through the wood.
+struct Ring {
+    line: Vec<f64>,
+    pen: usize,
+    dark: f64,
+    /// How much of it stays in each turn: a finger does not arrive at once.
+    keeps: f64,
 }
 
 #[derive(Clone, Copy)]
@@ -113,6 +136,10 @@ struct Hands {
     sustain: f64,
     feedback: f64,
     bend: f64,
+    finger: f64,
+    ring: f64,
+    /// dB that the highs lose.
+    old: f64,
 }
 
 struct Player {
@@ -129,17 +156,21 @@ struct Player {
     /// Fingers that squeak and picks that scrape.
     noise: Option<Head>,
     wheel: f64,
+    rings: Vec<Ring>,
+    /// How much they move, not to work for nothing.
+    moves: f64,
     all: Option<&'static Recorded>,
 }
 
 impl Str {
     fn new() -> Self {
-        Str { now: None, old: [None; 3], next: Next::End, key: 0, fret: 0, held: false, age: 9.0, asked: 0.0, force: 0.0, tilt: [0.0; 2], dead: false, dark: [0.0; 2], bent: 0, howl: (0.0, 0.0, 0.0), loses: 0.0, lost: 0.0, vib: [0.0; 4], glide: (0.0, 0.0, 0.0), smooth: false, last: [u16::MAX; 4], line: vec![0.0; 2048], fed: 0.0, pen: 0 }
+        Str { now: None, old: [None; 3], next: Next::End, key: 0, fret: 0, held: false, age: 9.0, asked: 0.0, force: 0.0, tilt: [0.0; 2], dead: false, dark: [0.0; 2], bent: 0, howl: (0.0, 0.0, 0.0), loses: 0.0, lost: 0.0, vib: [0.0; 4], glide: (0.0, 0.0, 0.0), smooth: false, last: [u16::MAX; 4], line: vec![0.0; 2048], fed: 0.0, pen: 0, press: 0.0, tick: None, fresh: false, seen: 0.0, slope: 0.0, step: 0.0, round: 0.0, was: [0.0; 5] }
     }
 
     /// Another recording takes its place. `seconds` that both sound; with `tie`,
     /// it looks around for where the waves agree, and with `even` they are as strong.
     fn go(&mut self, all: &Recorded, mut to: Head, seconds: f64, sr: f64, tie: bool, even: bool) {
+        self.fresh = true;
         if let Some(now) = self.now {
             if tie {
                 let (a, b) = (&all.clips[now.clip], &all.clips[to.clip]);
@@ -189,13 +220,13 @@ impl Str {
     }
 
     fn quiet(&self) -> bool {
-        self.now.is_none() && self.old.iter().all(|h| h.is_none()) && self.howl.0 < 1e-6
+        self.now.is_none() && self.old.iter().all(|h| h.is_none()) && self.tick.is_none() && self.howl.0 < 1e-6 && self.seen.abs() < 1e-6
     }
 }
 
 impl Player {
     fn new(sr: f64, which: usize) -> Self {
-        Player { sr, which, s: (0..6).map(|_| Str::new()).collect(), open: STANDARD, hand: 2.0, rng: Rng(Noise::new(1)), take: 0, gap: 9.0, up: false, soon: Vec::with_capacity(64), noise: None, wheel: 0.0, all: recorded() }
+        Player { sr, which, s: (0..6).map(|_| Str::new()).collect(), open: STANDARD, hand: 2.0, rng: Rng(Noise::new(1)), take: 0, gap: 9.0, up: false, soon: Vec::with_capacity(64), noise: None, wheel: 0.0, rings: (0..6).map(|_| Ring { line: vec![0.0; 4096], pen: 0, dark: 0.0, keeps: 0.986 }).collect(), moves: 0.0, all: recorded() }
     }
 
     /// One of a kind for a string and a fret, and how many frets away it was found:
@@ -245,8 +276,18 @@ impl Player {
     /// Samples of the recording for each one of here.
     fn rate(&self, clip: usize, string: usize, off: i32) -> f64 {
         let all = self.all.unwrap();
-        let tune = self.open[string] - STANDARD[string] - off as f64 - all.clips[clip].cents / 100.0;
+        let tune = self.open[string] - STANDARD[string] - off as f64 - all.clips[clip].cents / 100.0 + self.s[string].press;
         all.rate / self.sr * (tune / 12.0).exp2()
+    }
+
+    /// No fret is in its place, and no finger pushes twice the same.
+    fn finger(&mut self, string: usize, fret: i32, much: f64) {
+        let mut place = Rng(Noise::new((((self.which as i64 + 3) * 97 + string as i64 * 31 + fret as i64) as u32).wrapping_mul(2654435769)));
+        (0..4).for_each(|_| {
+            place.uni();
+        });
+        let (own, now) = if fret == 0 { (2.5, 0.8) } else { (5.0, 3.0) };
+        self.s[string].press = (place.gauss() * own + self.rng.gauss() * now).clamp(-16.0, 16.0) * much / 100.0;
     }
 
     fn head(&self, clip: usize, string: usize, off: i32, at: f64, gain: f64) -> Head {
@@ -353,7 +394,7 @@ impl Player {
         }
         // the hand squeaks on the wound strings when it goes far
         let shift = (fret - before).abs();
-        if i < 3 && shift >= 2 && shift < 13 && before > 0 && fret > 0 && self.s[i].age < 2.0 && h.slides > 0.0 && self.noise.is_none() && self.rng.uni() < 0.55 {
+        if i < 4 && shift >= 1 && shift < 13 && before > 0 && fret > 0 && self.s[i].age < 2.0 && h.slides > 0.0 && self.noise.is_none() && self.rng.uni() < 0.35 + 0.1 * shift.min(5) as f64 {
             self.rub(shift, h.slides);
         }
         let again = sounds && fret == before && self.gap_of(i) < 0.24;
@@ -364,10 +405,16 @@ impl Player {
         // what is written against a stroke like most of them, in dB
         let v = 1.0 - h.vel * (0.8 - force) / 0.8;
         let asked = ((v - 1.0) * 25.0 + self.rng.gauss() * 0.5).clamp(-26.0, 7.0);
+        self.finger(i, fret, h.finger);
         let found = self.pick(kind, i, fret, None, spread, Some(asked)).or_else(|| self.pick(STROKE, i, fret, None, 1, Some(asked)));
         let Some((clip, off)) = found else { return };
         let to = self.head(clip, i, off, 0.0, 1.0);
+        let tick = self.touch(i, &all.clips[clip], vel, h);
         let s = &mut self.s[i];
+        s.tick = tick.or(s.tick);
+        // what goes away goes on as weak as it was
+        let left = db(-s.lost);
+        s.now.iter_mut().chain(s.old.iter_mut().flatten()).for_each(|n| n.gain *= left);
         s.key = note.key;
         s.fret = fret;
         s.held = true;
@@ -387,11 +434,24 @@ impl Player {
         s.go(all, to, 0.0025, sr, false, false);
         if let Some(now) = &mut s.now {
             // the stroke is already in the recording: it comes at once
-            now.turn = 1.0 / (0.0006 * sr);
+            (now.part, now.turn) = (0.0, 1.0 / (0.0008 * sr));
         }
         if note.gone {
             self.stop(i);
         }
+    }
+
+    /// The pick on the string: a real one, and another each time.
+    fn touch(&mut self, i: usize, clip: &Clip, vel: f64, h: &Hands) -> Option<Head> {
+        let all = self.all?;
+        let of = all.of(PICK, 5, 0);
+        if of.is_empty() || h.edge <= 0.0 {
+            return None;
+        }
+        let c = of[(self.rng.uni() * (of.len() as f64 - 0.01)) as usize] as usize;
+        // the wound strings scrape more
+        let much = 0.003 * (all.clips[c].mark as f64 / 30.0).sqrt() * clip.peak * clip.even.sqrt() * (0.35 + 0.8 * vel) * h.edge * 2.6 * if i < 3 { 1.25 } else { 0.9 };
+        Some(Head { clip: c, at: 0.0, rate: all.rate / self.sr * self.rng.range(0.92, 1.09), gain: much / all.clips[c].peak.max(1e-3), part: 1.0, turn: 0.0 })
     }
 
     fn gap_of(&self, i: usize) -> f64 {
@@ -402,6 +462,7 @@ impl Player {
     fn tie(&mut self, i: usize, before: i32, fret: i32, key: u8, vel: f64, h: &Hands) {
         let (all, sr) = (self.all.unwrap(), self.sr);
         let far = fret - before;
+        self.finger(i, fret, h.finger);
         let now = self.s[i].now.unwrap();
         // which finger: the one that was asked for, or what the strength says
         let how = if h.ties == 4 { if vel < 0.65 { 1 } else if vel < 0.88 { 2 } else { 3 } } else { h.ties };
@@ -460,7 +521,7 @@ impl Player {
         let k = (0..6).map(|j| (string + j) % 6).find(|s| !all.of(SQUEAK, *s, 0).is_empty());
         if let Some(of) = k.map(|k| all.of(SQUEAK, k, 0)) {
             let c = of[(self.rng.uni() * (of.len() as f64 - 0.01)) as usize] as usize;
-            let gain = db(-39.0 + shift.min(7) as f64) * much * self.rng.range(0.4, 1.3) / all.clips[c].peak.max(1e-3);
+            let gain = db(-31.0 + shift.min(7) as f64) * much * self.rng.range(0.4, 1.3) / all.clips[c].peak.max(1e-3);
             self.noise = Some(Head { clip: c, at: 0.0, rate: all.rate / self.sr * self.rng.range(0.85, 1.2), gain, part: 1.0, turn: 0.0 });
         }
     }
@@ -500,6 +561,7 @@ impl Player {
             }
         }
         out.fill(0.0);
+        let still = (-1.0 / (0.0012 * sr)).exp();
         self.wheel = (self.wheel + 5.4 * dt).fract();
         let wide = wheel * 45.0 * (0.5 - 0.5 * (self.wheel * TAU).cos());
         let top = (0..6).filter(|i| self.s[*i].held).max_by_key(|i| self.s[*i].key).unwrap_or(9);
@@ -572,11 +634,23 @@ impl Player {
             } else {
                 s.howl.0 *= 1.0 - (dt * 28.0).min(1.0);
             }
+            // the high partials of a string of some days are gone in half a second
+            let round = 1.0 - (-TAU * (base * 4.0).clamp(420.0, 3200.0) / sr).exp();
+            let rings = db(-h.old * (1.0 - (-s.age / 0.45).exp()));
             let howl = (s.howl.0, base * s.howl.2 * turn / sr);
             let open = 440.0 * ((self.open[i] - 69.0) / 12.0).exp2();
             let far = |d: f64| (d / (SCALE * open) * sr).min(2000.0);
             let (near, other) = (far(BRIDGE), far(NECK));
+            let goal = [g, parts[0], parts[1], parts[2], rings];
+            if s.fresh {
+                s.was = goal;
+            }
+            let mut now = s.was;
+            let grows: [f64; 5] = std::array::from_fn(|k| (goal[k] - now[k]) / out.len() as f64);
+            s.was = goal;
             for o in out.iter_mut() {
+                now.iter_mut().zip(grows).for_each(|(n, by)| *n += by);
+                let [g, low, middle, high, rings] = now;
                 let mut x = 0.0;
                 if let Some(n) = &mut s.now {
                     x += all.at(&all.clips[n.clip], n.at) * n.gain * (n.part * std::f64::consts::FRAC_PI_2).sin();
@@ -596,7 +670,22 @@ impl Player {
                 x *= g;
                 s.dark[0] += k[0] * (x - s.dark[0]);
                 s.dark[1] += k[1] * (x - s.dark[1]);
-                let mut y = s.dark[0] * parts[0] + (s.dark[1] - s.dark[0]) * parts[1] + (x - s.dark[1]) * parts[2];
+                let mut y = s.dark[0] * low + (s.dark[1] - s.dark[0]) * middle + (x - s.dark[1]) * high;
+                s.round += round * (y - s.round);
+                y = s.round + (y - s.round) * rings;
+                if s.fresh {
+                    (s.fresh, s.step) = (false, s.seen + s.slope - y);
+                }
+                y += s.step;
+                s.step = if s.step.abs() < 1e-9 { 0.0 } else { s.step * still };
+                (s.slope, s.seen) = (y - s.seen, y);
+                if let Some(n) = &mut s.tick {
+                    y += all.at(&all.clips[n.clip], n.at) * n.gain;
+                    n.at += n.rate;
+                    if n.at + 9.0 >= all.clips[n.clip].len as f64 {
+                        s.tick = None;
+                    }
+                }
                 if howl.0 > 1e-6 {
                     s.howl.1 = (s.howl.1 + howl.1).fract();
                     y += howl.0 * (s.howl.1 * TAU).sin();
@@ -630,6 +719,7 @@ impl Player {
                 self.arrive(i);
             }
         }
+        self.ring(out, h);
         if let Some(n) = &mut self.noise {
             for o in out.iter_mut() {
                 *o += all.at(&all.clips[n.clip], n.at) * n.gain;
@@ -639,6 +729,33 @@ impl Player {
                 self.noise = None;
             }
         }
+    }
+
+    /// What moves the bridge moves the strings that nobody touches.
+    fn ring(&mut self, out: &mut [f64], h: &Hands) {
+        let loud = out.iter().fold(0f64, |m, x| m.max(x.abs()));
+        if h.ring <= 0.0 || loud < 1e-6 && self.moves < 1e-6 {
+            return;
+        }
+        let much = 0.0014 * h.ring;
+        let mut more = [0.0; STEP];
+        for (i, r) in self.rings.iter_mut().enumerate() {
+            let long = self.sr / (440.0 * ((self.open[i] - 69.0) / 12.0).exp2()) - 1.0;
+            let (a, t) = (long as usize, long.fract());
+            // one that is played is not one of them, and the palm is on all
+            let keeps = if self.s[i].held || h.palm >= 0.5 { 0.6 } else { 0.986 };
+            let size = r.line.len();
+            for (x, more) in out.iter().zip(&mut more) {
+                let y = r.line[(r.pen + size - a) % size] * (1.0 - t) + r.line[(r.pen + size - a - 1) % size] * t;
+                r.dark += 0.62 * (y - r.dark);
+                r.keeps += 0.004 * (keeps - r.keeps);
+                r.pen = (r.pen + 1) % size;
+                r.line[r.pen] = x * much + r.dark * r.keeps;
+                *more += y;
+            }
+        }
+        self.moves = more.iter().fold(self.moves * 0.999, |m, x| m.max(x.abs()));
+        out.iter_mut().zip(&more).for_each(|(o, x)| *o += x);
     }
 
     /// The end of a long slide: the body of the new fret.
@@ -709,9 +826,11 @@ crate::params! {
     hand: whole("Position", "Left hand", 0.0, 15.0, 2.0, "fret"),
     vib: lin("Vibrato", "Left hand", 0.0, 90.0, 22.0, "ct"),
     slides: lin("Finger noise", "Left hand", 0.0, 2.0, 1.0, "x"),
+    finger: lin("Out of tune", "Left hand", 0.0, 2.0, 1.0, "x"),
     range: whole("Bend", "Left hand", 0.0, 24.0, 2.0, "st"),
     two: choice("Two guitars", "Output", &["off", "on"], 0),
     loose: lin("Loose", "Output", 0.0, 0.03, 0.004, "s"),
+    ring: lin("Open strings", "Output", 0.0, 1.0, 0.3, ""),
     sustain: lin("Sustain", "Output", 0.0, 1.0, 0.0, ""),
     feedback: lin("Feedback", "Output", 0.0, 1.0, 0.0, ""),
     level: lin("Level", "Output", -60.0, 6.0, 0.0, "dB"),
@@ -738,7 +857,7 @@ const PRESETS: &[Preset] = &[
 pub static SPEC: Spec = Spec {
     kind: "real_guitar",
     title: "Real Guitar",
-    about: "An electric guitar of mahogany with two humbuckers, recorded string by string and fret by fret from its jack, and somebody who plays it: put `amp` after it. For riffs, the presets `Tight riff` of `amp`: with more `input` in it the palm loses its blow. The best one for anything that has to seem played by a person; `guitar` is the one by calculation. Each string goes from stroke to body, slur and stop through real recordings, and no stroke repeats. A hand chooses strings and frets, six notes at most, and up and down strokes. `fresh` goes from old strings to new ones, which clean sounds like. `low` is the lowest string (40 is E). `under` is the strength below which notes are muted with the palm: with 0.6, velocity 0.5 is muted and 0.9 open; `palm` mutes them all and `tight` makes them shorter. Under `scratch` there is no note at all, only the blow of the pick on strings that the fingers touch: funk is made of those between the chords, with the same notes as the chord, in all of the sixteenths. `edge` is how much the pick is heard. In a song the hand goes down in the eighths and up between them, as a real one. Velocity over `pinch` gives artificial harmonics. A note that starts before the previous one ends is tied to it without the pick: `ties` says how: hammers, slides, bends (one to three semitones up are bent, and back down is let go; the rest, hammers), or by strength (velocity under 0.65 hammers, up to 0.88 slides, and over it bends). `feedback` makes the highest note, if it lasts, end up singing an octave or more above, as in front of a loud amplifier. Vibrato (`vib`) comes only in notes that last and are alone. `two` plays it with two guitars, one at each side, never the same; two modules with the same notes want another `take` each, or they would be the same one. Notes 12 to 20 scrape the string with the edge of the pick. Write as a guitarist plays: fifths on low strings, muted notes between the open ones, rests, chords of notes that a hand reaches.",
+    about: "An electric guitar of mahogany with two humbuckers, recorded string by string and fret by fret from its jack, and somebody who plays it: put `amp` after it. For riffs, the presets `Tight riff` of `amp`: with more `input` in it the palm loses its blow. The best one for anything that has to seem played by a person; `guitar` is the one by calculation. Each string goes from stroke to body, slur and stop through real recordings, and no stroke repeats. A hand chooses strings and frets, six notes at most, and up and down strokes. `fresh` goes from old strings to new ones, which clean sounds like. `low` is the lowest string (40 is E). `under` is the strength below which notes are muted with the palm: with 0.6, velocity 0.5 is muted and 0.9 open; `palm` mutes them all and `tight` makes them shorter. Under `scratch` there is no note at all, only the blow of the pick on strings that the fingers touch: funk is made of those between the chords, with the same notes as the chord, in all of the sixteenths. `edge` is how much the pick is heard. `finger` is how far from the exact pitch the fingers are, and `ring` how much the open strings that nobody touches ring with the others. What sounds as a machine is what is written as one: no two notes with the same velocity, and not all of them on the grid. In a song the hand goes down in the eighths and up between them, as a real one. Velocity over `pinch` gives artificial harmonics. A note that starts before the previous one ends is tied to it without the pick: `ties` says how: hammers, slides, bends (one to three semitones up are bent, and back down is let go; the rest, hammers), or by strength (velocity under 0.65 hammers, up to 0.88 slides, and over it bends). `feedback` makes the highest note, if it lasts, end up singing an octave or more above, as in front of a loud amplifier. Vibrato (`vib`) comes only in notes that last and are alone. `two` plays it with two guitars, one at each side, never the same; two modules with the same notes want another `take` each, or they would be the same one. Notes 12 to 20 scrape the string with the edge of the pick. Write as a guitarist plays: fifths on low strings, muted notes between the open ones, rests, chords of notes that a hand reaches.",
     color: [112, 38, 34],
     params: PARAMS,
     inputs: &[cv("pitch_cv"), notes("notes")],
@@ -751,13 +870,15 @@ pub static SPEC: Spec = Spec {
     zones: 0,
     latency: |_| 0,
     plugin: None,
-    build: |sr| Box::new(Real { players: [Player::new(sr, 0), Player::new(sr, 1)], circuit: Default::default(), steel: Default::default(), level: Ramp::default() }),
+    build: |sr| Box::new(Real { players: [Player::new(sr, 0), Player::new(sr, 1)], circuit: Default::default(), steel: Default::default(), wood: Default::default(), tone: [Biquad::peak(1300.0, 0.7, -4.0, sr), Biquad::shelf(-1.0, 3000.0, 3.0, sr)], level: Ramp::default() }),
 };
 
 struct Real {
     players: [Player; 2],
     circuit: [BiquadState; 2],
     steel: [BiquadState; 2],
+    wood: [[BiquadState; 2]; 2],
+    tone: [Biquad; 2],
     level: Ramp,
 }
 
@@ -766,7 +887,7 @@ impl Processor for Real {
         let g = |i: P| p[i as usize];
         let h = Hands {
             pickup: g(P::pickup) as usize, low: g(P::low), palm: g(P::palm), under: g(P::under), tight: g(P::tight), pinch: g(P::pinch), scratch: g(P::scratch), edge: g(P::edge), vel: g(P::vel), ties: g(P::ties) as usize, home: g(P::hand), vib: g(P::vib),
-            slides: g(P::slides), strum: g(P::strum), loose: g(P::loose), sustain: g(P::sustain), feedback: g(P::feedback), bend: inputs.cv(0) + cx.bend * g(P::range) / 2.0,
+            slides: g(P::slides), strum: g(P::strum), loose: g(P::loose), sustain: g(P::sustain), feedback: g(P::feedback), bend: inputs.cv(0) + cx.bend * g(P::range) / 2.0, finger: g(P::finger), ring: g(P::ring), old: 10.0 - 8.0 * g(P::fresh),
         };
         let two = g(P::two) > 0.5;
         let open = tuning(h.low);
@@ -815,6 +936,12 @@ impl Processor for Real {
         }
         if !two {
             out[0].r = out[0].l;
+        }
+        // the one that was recorded has more around 1.3 kHz than others, and less over it
+        let wood = &self.tone;
+        for (state, side) in self.wood.iter_mut().zip([&mut out[0].l, &mut out[0].r]) {
+            let [a, b] = state;
+            side.iter_mut().for_each(|x| *x = wood[1].tick(b, wood[0].tick(a, *x)));
         }
         let fresh = g(P::fresh);
         if fresh.abs() > 0.01 {

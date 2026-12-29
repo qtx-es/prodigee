@@ -182,7 +182,7 @@ fn wide(s: &mut Song) {
     }
 
     s.add("crossroads", "choir", "Choir of machines", json!({}));
-    s.add("channel", "choir_ch", "", json!({"level": -8, "send1": -12, "hpf_on": "on", "hpf": 220}));
+    s.add("channel", "choir_ch", "", json!({"level": -3, "send1": -12, "hpf_on": "on", "hpf": 220}));
     s.chain("choir choir_ch");
     s.clip("choir", "Night inside", NIGHT + 128.0, 8.0 * BAR, 0.0, &chords(32.0, 0.7, &CHORDS));
     s.clip("choir", "Glass breaks", BREAKS + 128.0, 16.0 * BAR, 128.0, &chords(32.0, 0.6, &CHORDS));
@@ -193,7 +193,7 @@ fn wide(s: &mut Song) {
     s.add("donna", "lead", "High C", json!({"glide": 0.05}));
     s.add("heater", "lead_hot", "Lukewarm", json!({}));
     s.add("echo", "lead_echo", "The first digital one", json!({"time": "1/8.", "mix": 0.25}));
-    s.add("channel", "lead_ch", "", json!({"level": -8, "pan": 0.1, "send1": -16, "send2": -14, "hpf_on": "on", "hpf": 200}));
+    s.add("channel", "lead_ch", "", json!({"level": -3, "pan": 0.1, "send1": -16, "send2": -14, "hpf_on": "on", "hpf": 200}));
     s.chain("lead lead_hot lead_echo lead_ch");
     let lead: Vec<N> = vec![
         (0.0, 76, 5.8, 0.8), (6.0, 74, 1.8, 0.65), (8.0, 72, 7.5, 0.75), (16.0, 71, 11.5, 0.8), (28.0, 72, 1.8, 0.6), (30.0, 74, 1.8, 0.65),
@@ -204,5 +204,5 @@ fn wide(s: &mut Song) {
     s.clip("lead", "A hand", NIGHT + 128.0, 8.0 * BAR, 0.0, &super::softer(&lead, 0.7));
     s.clip("lead", "A hand", BREAKS + 128.0, 8.0 * BAR, 0.0, &lead);
     s.clip("lead", "A hand", BREAKS + 256.0, 8.0 * BAR, 0.0, &[lead.clone(), moved(&lead, 0.0, -12)].concat());
-    s.moves("lead_ch", "level", &[(NIGHT, -12.0), (BREAKS + 127.0, -12.0), (BREAKS + 128.0, -8.0)]);
+    s.moves("lead_ch", "level", &[(NIGHT, -7.0), (BREAKS + 127.0, -7.0), (BREAKS + 128.0, -3.0)]);
 }

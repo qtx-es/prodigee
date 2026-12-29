@@ -1,11 +1,13 @@
 """Makes the recorded guitar from the EG-IPT collection (CC BY 4.0).
 
     pip install numpy scipy soundfile soxr
-    python3 tools/guitar/build.py folder library/guitars/mahogany.guitar
+    python3 tools/guitar/build.py folder library/guitars/mahogany.guitar strokes.wav...
 
 `folder` has the direct signal of the collection, `DI/<technique>/*.wav`, of one pickup.
 Of each file it finds the string, the frets and the moment when something happens (a
 finger that falls, leaves, slides or stops the string), and keeps only what is needed.
+`strokes.wav` are single notes of the Guitar-TECHS collection (CC BY 4.0), direct signal too:
+only the noise of the pick is taken from them, that the other one hardly has.
 Out comes a file: `PRODGTR1`, the length of the index, the index (JSON) and pieces of Vorbis."""
 import collections, glob, io, json, multiprocessing as mp, os, re, sys
 os.environ.setdefault('OPENBLAS_NUM_THREADS', '1')
@@ -203,7 +205,51 @@ def one(f):
     return out
 
 
-def main(folder, to):
+def noise(y, dice):
+    """The same blow without the note that it started: how strong it is in each moment and
+    in each part of the spectrum stays, and what sings is lost."""
+    n, hop = 128, 32
+    w = np.sin(np.pi * (np.arange(n) + .5) / n)
+    x = np.pad(y, n)
+    out = np.zeros(len(x))
+    for i in range(0, len(x) - n, hop):
+        much = np.abs(np.fft.rfft(x[i:i + n] * w))
+        much = np.sqrt(np.convolve(np.pad(much ** 2, 3, mode='edge'), np.ones(7) / 7, 'valid'))
+        out[i:i + n] += np.fft.irfft(much * np.exp(2j * np.pi * dice.random(len(much)))) * w / 2
+    return out[n:-n]
+
+
+def picks(f):
+    """The noise of the pick in each stroke: what is over 2.5 kHz in its first moments."""
+    x, sr = sf.read(f)
+    x = x if x.ndim == 1 else x[:, 0]
+    x = soxr.resample(x, sr, SR)
+    X = np.fft.rfft(x, 1 << int(np.ceil(np.log2(len(x)))))
+    hz = np.fft.rfftfreq(2 * (len(X) - 1), 1 / SR)
+    high = np.fft.irfft(X * np.clip((hz - 1900) / 900, 0, 1) ** 2)[:len(x)]
+    e = np.convolve(high ** 2, np.ones(64) / 64, 'same')
+    out, at, dice = [], 0, np.random.default_rng(3)
+    while at + SR < len(x):
+        # there is one every four seconds, and the hand moves before
+        part = e[at:at + 3 * SR]
+        i = at + int(np.argmax(part))
+        a = i - sec_(.006) + int(np.argmax(e[max(0, i - sec_(.006)):i + 1] > e[i] * .02))
+        y = high[max(0, a - 32):a + sec_(.045)].copy()
+        body = np.abs(x[i:i + sec_(.2)]).max()
+        if len(y) == sec_(.045) + 32 and body > .02 and e[i] > 30 * np.median(part):
+            y[:24] *= np.linspace(0, 1, 24)
+            y[-sec_(.03):] *= np.linspace(1, 0, sec_(.03)) ** 2
+            y = noise(y, dice)
+            out.append(dict(string=1, name=os.path.basename(f), kind='pick', fret=0, to=0, mark=32, top=0, cents=0, data=(y / body).astype(np.float32)))
+        at = i + sec_(2.6)
+    return out
+
+
+def sec_(t):
+    return int(t * SR)
+
+
+def main(folder, to, *strokes):
     files = sorted(glob.glob(os.path.join(folder, 'DI', '*', '*.wav')))
     with ProcessPoolExecutor(24, mp_context=mp.get_context('fork')) as e:
         clips = [c for r in e.map(one, files, chunksize=8) for c in r]
@@ -218,8 +264,20 @@ def main(folder, to):
             mid = np.median([c['top'] for c in all_]) if all_ else 0
             all_ = sorted(all_, key=lambda c: abs(c['top'] - mid))[:7 if kind == 'stroke' else 3]
             for c in all_:
-                c['data'] = c['data'][:int(SR * .3)]
+                c['data'] = c['data'][:int(SR * .3)].copy()
+                # one that is stopped here ends here
+                c['data'][-256:] *= 0.5 + 0.5 * np.cos(np.linspace(0, np.pi, 256))
         keep += all_
+    more = [c for f in strokes for c in picks(f)]
+    if more:
+        # they are weak: as strong as the rest can be, and it is told how much they were
+        for c in more:
+            c['mark'] = min(1400, int(np.abs(c['data']).max() * 1e4))
+        loud = max(np.abs(c['data']).max() for c in keep)
+        for c in more:
+            c['data'] = c['data'] / np.abs(c['data']).max() * loud * .5
+            c['data'] = np.pad(c['data'], (0, max(0, 64 - len(c['data']))))
+        keep += more
     # pieces that are read at once
     pieces, index = [], []
     group = collections.defaultdict(list)
@@ -237,7 +295,7 @@ def main(folder, to):
         sf.write(f, np.concatenate(parts), SR, format='OGG', subtype='VORBIS', compression_level=QUALITY)
         pieces.append([len(data), len(f.getvalue()), at])
         data += f.getvalue()
-    head = json.dumps(dict(rate=SR, credit='EG-IPT by M. Fiorini, N. Brochec, J. Borg and R. Pasini (CC BY 4.0)', pieces=pieces, clips=index), separators=(',', ':')).encode()
+    head = json.dumps(dict(rate=SR, credit='EG-IPT by M. Fiorini, N. Brochec, J. Borg and R. Pasini (CC BY 4.0); picks from Guitar-TECHS by H. Pedroza, T. Taheri, W. Abreu, R. Corey and I. Roman (CC BY 4.0)', pieces=pieces, clips=index), separators=(',', ':')).encode()
     with open(to, 'wb') as f:
         f.write(b'PRODGTR1' + len(head).to_bytes(4, 'little') + head + data)
     count = collections.Counter(c['kind'] for c in keep)
@@ -250,4 +308,4 @@ def main(folder, to):
 
 
 if __name__ == '__main__':
-    main(*sys.argv[1:3])
+    main(*sys.argv[1:])

@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 pub const FILE: &str = "guitars/mahogany.guitar";
 /// What each piece is, in the order of the table.
-pub const KINDS: [&str; 14] = ["body", "stroke", "down", "up", "mute", "hammer", "pull", "slide", "stop", "pinch", "squeak", "scrape", "bend", "unbend"];
+pub const KINDS: [&str; 15] = ["body", "stroke", "down", "up", "mute", "hammer", "pull", "slide", "stop", "pinch", "squeak", "scrape", "bend", "unbend", "pick"];
 pub const BODY: usize = 0;
 pub const STROKE: usize = 1;
 pub const DOWN: usize = 2;
@@ -23,6 +23,9 @@ pub const SQUEAK: usize = 10;
 pub const SCRAPE: usize = 11;
 pub const BEND: usize = 12;
 pub const UNBEND: usize = 13;
+/// The noise of a pick, and nothing of the string. Its mark says how strong it was: in
+/// parts of ten thousand of the note that it started.
+pub const PICK: usize = 14;
 pub const FRETS: usize = 24;
 /// Samples of each step of the envelopes.
 pub const STEP: usize = 320;

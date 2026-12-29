@@ -197,3 +197,42 @@ fn the_hand_goes_down_in_the_eighths_and_up_between_them() {
     };
     assert!(first(2.0) > first(1.0) + 6.0, "{} {}", first(2.0), first(1.0));
 }
+
+/// Where a recording goes to another there was a step of one sample: that is a click, and
+/// it is what makes a guitar digital.
+#[test]
+fn nothing_is_cut() {
+    let notes: Vec<_> = (0..60).map(|i| (i as f64 * 1.5, [40, 47, 52, 55, 50, 43][i % 6], [1.2, 0.7, 2.6][i % 3], [0.9, 0.5, 0.7, 0.4][i % 4])).collect();
+    let x = dry(json!({"under": 0.6, "edge": 0}), &notes, 94.0);
+    let d: Vec<f64> = x.windows(2).map(|w| w[1] - w[0]).collect();
+    let much = rms(&x);
+    let steps: Vec<f64> = d.windows(4).enumerate().filter(|(_, w)| {
+        let around = (w[0] + w[2]) / 2.0;
+        // the wave goes on as it was after one jump
+        (w[1] - around).abs() > 0.06 * much && (w[2] - w[0]).abs() < 0.015 * much && (w[3] - w[2]).abs() < 0.015 * much
+    }).map(|(i, _)| i as f64 / SR * 8.0).collect();
+    assert!(steps.len() <= 1, "{} cuts, in the steps {steps:.2?}", steps.len());
+}
+
+#[test]
+fn fingers_are_not_exact_and_can_be() {
+    let spread = |finger: f64| {
+        let all: Vec<f64> = (0..10).map(|i| {
+            let x = dry(json!({"finger": finger, "edge": 0, "ring": 0, "take": i + 1}), &[(0.0, 57, 9.0, 0.8)], 10.0);
+            cents(at(&x, 3.0, 8.0), 57.0, SR)
+        }).collect();
+        all.iter().fold(f64::MIN, |m, x| m.max(*x)) - all.iter().fold(f64::MAX, |m, x| m.min(*x))
+    };
+    let (exact, person) = (spread(0.0), spread(1.0));
+    assert!(exact <= 5.0 && person >= exact + 4.0 && person < 40.0, "{exact} and {person} cents");
+}
+
+#[test]
+fn open_strings_ring_with_the_others() {
+    let after = |ring: f64| {
+        let x = dry(json!({"ring": ring}), &[(0.0, 52, 4.0, 0.9), (4.0, 57, 4.0, 0.9)], 16.0);
+        rms(at(&x, 9.5, 11.0)) / rms(at(&x, 1.0, 7.0))
+    };
+    let (none, some) = (after(0.0), after(1.0));
+    assert!(some > none * 2.0 && some < 0.1, "{none} and {some}");
+}

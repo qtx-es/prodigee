@@ -34,7 +34,7 @@ pub const SONGS: &[DemoSong] = &[
     DemoSong { name: "Slow lightning", about: "Late and slow, 82 bpm: a kit in a small room, an old bass, an electric piano through two microphones, strings, and somebody who sings it in English", make: lightning::song },
     DemoSong { name: "Ten feet of wire", about: "Rock, 94 bpm: two guitars with their valves and two microphones each, a bass with a pick, an organ that turns, and a kit without a door", make: wire::song },
     DemoSong { name: "Glasshouse", about: "Night music, 122 bpm: generators that think at their own pace, a bass that writes itself, and stairs of echoes that climb", make: glass::song },
-    DemoSong { name: "Teeth of gold", about: "Fast and broken, 174 bpm: basses that talk and bite, a kit in pieces, a robot, and three distortions at once", make: teeth::song },
+    DemoSong { name: "Teeth of gold", about: "Fast and broken, 174 bpm: basses that talk and bite, a kit in pieces, somebody who shows their gold, and three distortions at once", make: teeth::song },
     DemoSong { name: "The weight of snow", about: "Without drums and in 7.1.4: 256 sines, a cello alone, a horizon without walls, and one wave that rises and goes", make: snow::song },
 ];
 
@@ -187,6 +187,23 @@ fn row(pitch: u8, steps: &str) -> Vec<N> {
 /// The sixteenths between the eighths come late, by a part of a step.
 fn lazy(notes: &[N], by: f32) -> Vec<N> {
     notes.iter().map(|&(s, p, l, v)| (if s.fract() == 0.0 && s as i32 % 2 == 1 { s + by } else { s }, p, l, v)).collect()
+}
+
+/// The same notes, played: no two blows are as strong nor as exact as each other, and the
+/// arm goes a little up and down with the bars. What is under the palm stays there.
+fn by_hand(notes: &[N], seed: u32, loose: f32) -> Vec<N> {
+    let dice = |x: f32, salt: u32| -> f32 {
+        let n = ((x * 24.0).round() as u32).wrapping_mul(0x9e37_79b1) ^ seed.wrapping_mul(0x85eb_ca6b) ^ salt.wrapping_mul(0xc2b2_ae35);
+        let n = (n ^ (n >> 15)).wrapping_mul(0x2c1b_3c6d);
+        let n = (n ^ (n >> 12)).wrapping_mul(0x297a_2d39);
+        ((n ^ (n >> 15)) % 2001) as f32 / 1000.0 - 1.0
+    };
+    notes.iter().map(|&(x, p, l, v)| {
+        let arm = 0.03 * (x / 23.0 + seed as f32).sin();
+        let force = v * (1.0 + arm + 0.09 * dice(x, 1) + 0.04 * dice(x, 2 + p as u32));
+        let force = if v < 0.3 { force } else if v < 0.6 { force.clamp(0.32, 0.585) } else { force.clamp(0.63, 1.0) };
+        ((x + loose * 0.5 * (dice(x, 90) + dice(x, 91))).max(0.0), p, l * (0.965 + 0.035 * dice(x, 200 + p as u32)), force)
+    }).collect()
 }
 
 fn softer(notes: &[N], by: f32) -> Vec<N> {

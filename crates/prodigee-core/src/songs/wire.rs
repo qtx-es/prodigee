@@ -1,6 +1,6 @@
 //! 94 bpm, E minor. A riff with holes in it, two guitars, and a band in a room that is too small.
 
-use super::{N, Song, chords, hits, moved, row, softer, times};
+use super::{N, Song, by_hand, chords, hits, moved, row, softer, times};
 use crate::project::Project;
 use crate::take::Takes;
 use serde_json::json;
@@ -138,7 +138,7 @@ fn low(s: &mut Song) {
 
 fn guitars(s: &mut Song) {
     // two takes, each one with its amplifier, its valves and its two microphones
-    s.add("real_guitar", "left", "Riff", json!({"take": 1, "loose": 0.007}));
+    s.add("real_guitar", "left", "Riff", json!({"take": 1, "loose": 0.007, "scratch": 0.28}));
     s.add("amp", "left_amp", "Tight riff, left", json!({"mic2": "ribbon", "second": 0.3, "place2": 0.5, "far2": 0.1, "aligned": "on"}));
     s.add("channel", "left_ch", "", json!({"level": -0.5, "pan": -0.85, "send1": -26, "send2": -34, "hpf_on": "on", "hpf": 85, "lmf": -1.5, "lmf_freq": 350}));
     s.chain("left left_amp left_ch");
@@ -147,22 +147,23 @@ fn guitars(s: &mut Song) {
     s.add("channel", "right_ch", "", json!({"level": -3, "pan": 0.85, "send1": -26, "send2": -34, "hpf_on": "on", "hpf": 85, "lmf": -1.5, "lmf_freq": 300}));
     s.chain("right right_amp right_ch");
     for (at, bars, name) in [(RIFF, 8.0, "Ten feet of wire"), (RIFF2, 4.0, "Again"), (LEAD, 8.0, "Somebody stands up"), (LAST, 10.0, "The door comes off")] {
-        s.clip("left", name, at, bars * BAR, 32.0, &riff(true));
-        s.clip("right", name, at, bars * BAR, 32.0, &riff(false));
+        let turns = bars as usize / 2;
+        s.clip("left", name, at, bars * BAR, 0.0, &by_hand(&times(turns, 32.0, &riff(true)), at as u32, 0.08));
+        s.clip("right", name, at, bars * BAR, 0.0, &by_hand(&times(turns, 32.0, &riff(false)), at as u32 + 1, 0.08));
     }
     for (id, high) in [("left", true), ("right", false)] {
         let end: Vec<N> = if high { vec![(0.0, 40, 31.0, 1.0), (0.0, 47, 31.0, 1.0), (0.0, 52, 31.0, 1.0)] } else { vec![(0.0, 40, 31.0, 1.0), (0.0, 47, 31.0, 1.0)] };
         s.clip(id, "The last one", LAST + 160.0, 2.0 * BAR, 0.0, &end);
-        s.clip(id, "It opens wider", CHORUS2, 8.0 * BAR, 0.0, &push(high));
+        s.clip(id, "It opens wider", CHORUS2, 8.0 * BAR, 0.0, &by_hand(&push(high), if high { 11 } else { 12 }, 0.08));
         // it comes back from the dark in one note that grows
         s.clip(id, "It comes back", QUIET + 112.0, BAR, 0.0, &(0..8).flat_map(|k| [47, 54].map(|p| (2.0 * k as f32, p, 1.6, 0.35 + 0.08 * k as f32))).collect::<Vec<_>>());
     }
-    s.clip("right", "It opens", CHORUS, 8.0 * BAR, 0.0, &push(false));
+    s.clip("right", "It opens", CHORUS, 8.0 * BAR, 0.0, &by_hand(&push(false), 13, 0.08));
     // short blows in the verse, on one side only
     let blows: Vec<N> = [(6.0, 43u8), (14.0, 43), (22.0, 43), (28.0, 40)].into_iter().flat_map(|(x, r)| [0, 7, 12].map(|t| (x, r + t, 1.4, 0.9))).collect();
-    s.clip("right", "Blows", VERSE + 64.0, 4.0 * BAR, 32.0, &blows);
-    s.clip("right", "Blows", VERSE2, 8.0 * BAR, 32.0, &blows);
-    s.clip("left", "Dead strings", VERSE2, 8.0 * BAR, 32.0, &(0..32).filter(|k| k % 4 != 2).map(|k| (k as f32, 40, 0.5, if k % 8 == 0 { 0.5 } else { 0.32 })).collect::<Vec<_>>());
+    s.clip("right", "Blows", VERSE + 64.0, 4.0 * BAR, 0.0, &by_hand(&times(2, 32.0, &blows), 14, 0.08));
+    s.clip("right", "Blows", VERSE2, 8.0 * BAR, 0.0, &by_hand(&times(4, 32.0, &blows), 15, 0.08));
+    s.clip("left", "Dead strings", VERSE2, 8.0 * BAR, 0.0, &by_hand(&(0..128).filter(|k| k % 4 != 2 && k % 32 != 31).map(|k| (k as f32, if k % 32 == 27 { 43 } else { 40 }, 0.5, if k % 8 == 0 { 0.52 } else if k % 4 == 3 { 0.4 } else { 0.24 })).collect::<Vec<_>>(), 16, 0.06));
 
     // the clean one: open strings, light over them, and an amplifier that hardly bends
     s.add("real_guitar", "clean", "Clean arpeggio", json!({"take": 9}));
@@ -175,11 +176,11 @@ fn guitars(s: &mut Song) {
     let broken: Vec<N> = BROKEN.iter().enumerate().flat_map(|(i, c)| {
         [0usize, 1, 2, 3, 2, 1, 3, 2, 0, 1, 3, 2, 3, 1, 2, 3].into_iter().enumerate().map(move |(k, which)| (i as f32 * 32.0 + k as f32 * 2.0, c[which], if which == 0 { 14.0 } else { 8.0 }, if k % 8 == 0 { 0.8 } else { 0.5 + 0.12 * ((k * 5) % 3) as f32 }))
     }).collect();
-    s.clip("clean", "Something hums", 0.0, 4.0 * BAR, 0.0, &broken.iter().copied().filter(|n| n.0 < 60.0).collect::<Vec<_>>());
-    s.clip("clean", "With the lights off", QUIET, 8.0 * BAR, 0.0, &broken);
-    let strum: Vec<N> = OPEN.iter().enumerate().flat_map(|(i, c)| [(0.0, 7.6, 0.85), (8.0, 3.6, 0.6), (12.0, 3.8, 0.7)].into_iter().flat_map(move |(x, l, v)| c.iter().map(move |p| (i as f32 * BAR + x, *p, l, v)))).collect();
-    s.clip("clean", "It opens", CHORUS, 8.0 * BAR, 0.0, &strum);
-    s.clip("clean", "It opens wider", CHORUS2, 8.0 * BAR, 0.0, &strum);
+    s.clip("clean", "Something hums", 0.0, 4.0 * BAR, 0.0, &by_hand(&broken.iter().copied().filter(|n| n.0 < 60.0).collect::<Vec<_>>(), 17, 0.12));
+    s.clip("clean", "With the lights off", QUIET, 8.0 * BAR, 0.0, &by_hand(&broken, 18, 0.12));
+    let strum: Vec<N> = OPEN.iter().enumerate().flat_map(|(i, c)| [(0.0, 5.6, 0.85), (6.0, 1.8, 0.62), (8.0, 2.8, 0.7), (11.0, 0.9, 0.5), (12.0, 2.8, 0.78), (15.0, 0.9, 0.5)].into_iter().flat_map(move |(x, l, v)| c.iter().map(move |p| (i as f32 * BAR + x, *p, l, v)))).collect();
+    s.clip("clean", "It opens", CHORUS, 8.0 * BAR, 0.0, &by_hand(&strum, 19, 0.1));
+    s.clip("clean", "It opens wider", CHORUS2, 8.0 * BAR, 0.0, &by_hand(&strum, 21, 0.1));
 
     // the one that stands up: valves that are about to die
     s.add("real_guitar", "lead", "Bends", json!({"take": 3, "sustain": 0.25}));
@@ -195,7 +196,7 @@ fn guitars(s: &mut Song) {
         (60.0, 71, 1.2, 0.8), (61.0, 74, 1.2, 0.8), (62.0, 76, 10.2, 1.0), (72.0, 74, 1.2, 0.75), (73.0, 71, 1.2, 0.7), (74.0, 69, 2.2, 0.75), (76.0, 71, 8.0, 0.9),
         (88.0, 74, 1.2, 0.8), (89.0, 76, 1.2, 0.8), (90.0, 79, 2.2, 0.9), (92.0, 76, 1.2, 0.8), (93.0, 74, 1.2, 0.8), (94.0, 76, 2.2, 0.85), (96.0, 79, 4.2, 0.95), (100.0, 81, 9.0, 1.0), (109.0, 79, 1.2, 0.8), (110.0, 76, 1.2, 0.8), (111.0, 74, 1.2, 0.75), (112.0, 76, 14.5, 1.0),
     ];
-    s.clip("lead", "Somebody stands up", LEAD, 8.0 * BAR, 0.0, &lead);
+    s.clip("lead", "Somebody stands up", LEAD, 8.0 * BAR, 0.0, &by_hand(&lead, 22, 0.14));
     s.clip("lead", "It opens wider", CHORUS2 + 64.0, 4.0 * BAR, 0.0, &[(0.0, 67, 7.5, 0.85), (8.0, 64, 7.5, 0.8), (16.0, 62, 7.5, 0.8), (24.0, 59, 7.5, 0.75), (32.0, 60, 7.5, 0.85), (40.0, 64, 7.5, 0.85), (48.0, 68, 14.0, 0.95)]);
     s.clip("lead", "The door comes off", LAST + 64.0, 7.0 * BAR, 0.0, &[(0.0, 76, 15.0, 0.95), (16.0, 74, 7.5, 0.85), (24.0, 71, 7.5, 0.85), (32.0, 74, 15.0, 0.95), (48.0, 71, 7.5, 0.85), (56.0, 67, 7.5, 0.8), (64.0, 69, 15.0, 0.9), (80.0, 71, 14.0, 0.9), (96.0, 76, 14.0, 1.0)]);
 }

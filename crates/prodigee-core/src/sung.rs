@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 
 /// Another number, and all is sung again.
-const EDITION: u64 = 1;
+const EDITION: u64 = 2;
 /// Seconds of silence that a phrase has before its first sound, and after the last.
 pub const BEFORE: f64 = 0.3;
 pub const AFTER: f64 = 0.4;
@@ -27,7 +27,29 @@ pub struct Syllable {
     pub len: f64,
     pub pitch: u8,
     pub held: bool,
+    pub vel: f32,
     pub sounds: Vec<&'static str>,
+}
+
+/// How it is sung, by the knobs of the module.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Way {
+    /// 0 soft and with air, 1 as usual, 2 pushed.
+    pub force: u8,
+    pub glide: f64,
+    pub scoop: f64,
+    pub human: f64,
+    pub vibrato: f64,
+    pub rate: f64,
+    pub wait: f64,
+    /// How much the strength of each note counts.
+    pub vel: f64,
+}
+
+impl Default for Way {
+    fn default() -> Way {
+        Way { force: 1, glide: 0.06, scoop: 0.25, human: 0.4, vibrato: 0.45, rate: 5.4, wait: 0.35, vel: 0.5 }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -40,6 +62,7 @@ pub struct Phrase {
     pub tongue: Tongue,
     /// Each time it is sung in another way.
     pub turn: usize,
+    pub way: Way,
     pub notes: Vec<Syllable>,
     /// Its notes in the clip.
     pub from: Vec<usize>,
@@ -170,6 +193,7 @@ pub fn phrases(project: &Project, time: &Time, module: &Module, clip: &Clip, wor
         end: f64,
         pitch: u8,
         held: bool,
+        vel: f32,
         sounds: Vec<&'static str>,
     }
     let mut all: Vec<Said> = Vec::new();
@@ -219,7 +243,7 @@ pub fn phrases(project: &Project, time: &Time, module: &Module, clip: &Clip, wor
                 _ => vec!["en_M"],
             };
         }
-        all.push(Said { which: i, at, end: end.max(at + 0.06), pitch: (n.pitch as i32 + moved).clamp(24, 96) as u8, held, sounds });
+        all.push(Said { which: i, at, end: end.max(at + 0.06), pitch: (n.pitch as i32 + moved).clamp(24, 96) as u8, held, vel: n.vel, sounds });
     }
     // what is said before the vowel takes its time from the note before
     for k in 0..all.len() {
@@ -249,17 +273,25 @@ pub fn phrases(project: &Project, time: &Time, module: &Module, clip: &Clip, wor
     cuts.windows(2).filter(|w| w[1] > w[0]).map(|w| {
         let part = &all[w[0]..w[1]];
         let start = part[0].at - BEFORE;
-        let notes: Vec<Syllable> = part.iter().map(|s| Syllable { at: s.at - start, len: s.end - s.at, pitch: s.pitch, held: s.held, sounds: s.sounds.clone() }).collect();
+        let notes: Vec<Syllable> = part.iter().map(|s| Syllable { at: s.at - start, len: s.end - s.at, pitch: s.pitch, held: s.held, vel: s.vel, sounds: s.sounds.clone() }).collect();
         let len = part[part.len() - 1].end - start + AFTER;
+        // what is written softer is sung softer, and not only with less level
+        let all: f64 = notes.iter().map(|n| n.len).sum();
+        let strong = notes.iter().map(|n| n.vel as f64 * n.len).sum::<f64>() / all.max(1e-9);
+        let force = get("force") as f64 + (strong - 0.8) * get("vel") as f64;
+        let fine = |key: &str| (get(key) as f64 * 1000.0).round() / 1000.0;
+        let way = Way { force: if force < 0.4 { 0 } else if force < 0.65 { 1 } else { 2 }, glide: fine("glide"), scoop: fine("scoop"), human: fine("human"), vibrato: fine("vibrato"), rate: fine("rate"), wait: fine("wait"), vel: fine("vel") };
         let mut key = 0xcbf2_9ce4_8422_2325u64;
         let mut eat = |x: u64| x.to_le_bytes().iter().for_each(|b| key = (key ^ *b as u64).wrapping_mul(0x100_0000_01b3));
         [EDITION, voice as u64, turn as u64].into_iter().for_each(&mut eat);
+        [way.force as f64, way.glide, way.scoop, way.human, way.vibrato, way.rate, way.wait, way.vel].into_iter().for_each(|x| eat((x * 1000.0).round() as u64));
         for n in &notes {
+            eat((n.vel * 100.0).round() as u64);
             // a millisecond more or less is the same
             [(n.at * 500.0).round() as u64, (n.len * 500.0).round() as u64, n.pitch as u64, n.held as u64].into_iter().for_each(&mut eat);
             n.sounds.iter().flat_map(|s| s.bytes()).for_each(|b| eat(b as u64));
         }
-        Phrase { key, start, len, voice, tongue, turn, notes, from: part.iter().map(|s| s.which).collect() }
+        Phrase { key, start, len, voice, tongue, turn, way, notes, from: part.iter().map(|s| s.which).collect() }
     }).collect()
 }
 
@@ -283,7 +315,7 @@ pub fn all(project: &Project) -> Vec<Phrase> {
 
 /// Something changed that makes a singer sing another thing, or in another time.
 pub fn moved(a: &Project, b: &Project) -> bool {
-    let other = |a: &Module, b: &Module| ["engine", "voice", "vowel", "oct", "semi", "turn", "singers"].iter().any(|k| a.params.get(*k) != b.params.get(*k));
+    let other = |a: &Module, b: &Module| ["engine", "voice", "vowel", "oct", "semi", "turn", "singers", "force", "glide", "scoop", "human", "vibrato", "rate", "wait", "vel"].iter().any(|k| a.params.get(*k) != b.params.get(*k));
     a.modules.iter().zip(&b.modules).any(|(x, y)| x.kind == "singer" && (other(x, y) || (studio(x) && (a.tempo, a.swing, &a.tempos) != (b.tempo, b.swing, &b.tempos))))
 }
 

@@ -1,7 +1,8 @@
 //! One tune that goes from hand to hand, all of it with the recorded instruments
 //! of the library: D major, B minor in the hall, and E major when everyone is there.
 
-use super::{N, Song, chords, hits, moved};
+use super::velvet::strung;
+use super::{N, Song, by_hand, chords, hits, moved};
 use crate::project::Project;
 use crate::take::Takes;
 use serde_json::{Value, json};
@@ -396,21 +397,25 @@ fn stage(s: &mut Song) {
     s.clip("bass", "Everyone", EVERYONE, 132.0, 0.0, &moved(&[bass(&low, &eights), vec![(128.0, 38, 4.0, 1.0)]].concat(), 0.0, 2));
 
     // three guitars from two sounds: one scratches and two make a wall
-    s.lone("scratch", "electric_mute", json!({}), [0.0, -0.6, -18.0, -40.0]);
+    strung(s, "scratch", "Scratching", json!({"take": 5}), [0.0, -0.6, -18.0, -40.0]);
     s.add("amp", "scratch_amp", "Glass clean", json!({}));
     s.chain("scratch scratch_amp scratch_ch");
-    let funk = |c: &[&[u8]]| -> Vec<N> { c.iter().enumerate().flat_map(|(b, c)| [(0.0, 0.5), (3.0, 0.7), (4.0, 0.45), (6.0, 0.75), (7.0, 0.4), (10.0, 0.7), (12.0, 0.45), (13.0, 0.6), (15.0, 0.45)].into_iter().flat_map(move |(x, v)| c.iter().map(move |p| (b as f32 * BAR + x, *p, 0.6, v)))).collect() };
-    s.clip("scratch", "It scratches", STAGE, 128.0, 0.0, &funk(&CHORDS));
+    // the arm goes on in all of the sixteenths, and the fingers only let some of them sound
+    let funk: Vec<N> = CHORDS.iter().enumerate().flat_map(|(b, c)| (0..16).filter(move |x| (x * 7 + b) % 11 != 5).flat_map(move |x| {
+        let v = match x { 0 => 0.8, 3 | 10 => 0.9, 6 | 13 => 0.75, _ => [0.25, 0.4, 0.32][(x + b) % 3] };
+        c.iter().map(move |p| (b as f32 * BAR + x as f32, *p, if v > 0.6 { 0.85 } else { 0.5 }, v))
+    })).collect();
+    s.clip("scratch", "It scratches", STAGE, 128.0, 0.0, &by_hand(&funk, 4, 0.06));
     for (id, pan, late) in [("wall", -0.85, 0.0), ("other_wall", 0.85, 0.09)] {
-        s.lone(id, "electric", json!({"tune": if late > 0.0 { 5 } else { -3 }, "start": if late > 0.0 { 0.002 } else { 0.0 }}), [-3.5, pan, -22.0, -40.0]);
+        strung(s, id, "Riff", json!({"take": if late > 0.0 { 7 } else { 2 }, "pickup": if late > 0.0 { "both" } else { "bridge" }}), [-3.5, pan, -22.0, -40.0]);
         s.add("amp", &format!("{id}_amp"), "Rhythm wall", json!({"gain": if late > 0.0 { 0.6 } else { 0.66 }, "cab": if late > 0.0 { "2x12" } else { "4x12 closed" }}));
         s.chain(&format!("{id} {id}_amp {id}_ch"));
         // fifths, which are what an amplifier likes
         let fifth = |up: u8| -> Vec<N> { ROOTS.iter().enumerate().flat_map(|(b, r)| { let r = if *r < 38 { r + 12 } else { *r } + up; [0.0, 3.0, 6.0, 8.0, 11.0, 14.0].into_iter().flat_map(move |x| [r, r + 7, r + 12].map(|p| (b as f32 * BAR + x + late, p, if x == 0.0 || x == 8.0 { 2.8 } else { 1.9 }, 0.8))) }).collect() };
-        s.clip(id, "The wall", CHORUS, 128.0, 0.0, &fifth(0));
-        s.clip(id, "Everyone", EVERYONE, 136.0, 0.0, &[fifth(2), vec![(128.0, 40, 8.0, 0.9), (128.0, 47, 8.0, 0.9), (128.0, 52, 8.0, 0.9)]].concat());
+        s.clip(id, "The wall", CHORUS, 128.0, 0.0, &by_hand(&fifth(0), pan.to_bits(), 0.07));
+        s.clip(id, "Everyone", EVERYONE, 136.0, 0.0, &by_hand(&[fifth(2), vec![(128.0, 40, 8.0, 0.9), (128.0, 47, 8.0, 0.9), (128.0, 52, 8.0, 0.9)]].concat(), pan.to_bits() + 1, 0.07));
     }
-    s.lone("solo", "electric", json!({"keys": "legato", "glide": 0.03, "p_lfo": 0.12, "lfo1_rate": 5.6}), [-6.0, 0.12, -16.0, -18.0]);
+    strung(s, "solo", "By strength", json!({"take": 3}), [-4.4, 0.12, -16.0, -18.0]);
     s.add("amp", "solo_amp", "Singing lead", json!({}));
     s.chain("solo solo_amp solo_ch");
     s.clip("solo", "The tune", CHORUS, 128.0, 0.0, &moved(&THEME, 0.0, 0));
