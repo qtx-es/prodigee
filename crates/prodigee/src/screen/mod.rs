@@ -11,6 +11,7 @@ mod plugin;
 pub mod samples;
 mod shape;
 mod space;
+mod synths;
 
 pub use equalizer::keys;
 
@@ -35,6 +36,8 @@ pub fn height(spec: &Spec) -> f32 {
         "multiband" | "heat" => 176.0,
         "filter" | "reverb" => 146.0,
         "organ" => 150.0,
+        "basil" => 96.0,
+        "plush" => 92.0,
         "weather" => 150.0,
         "skies" | "ladders" => 120.0,
         "merry" => 150.0,
@@ -58,6 +61,9 @@ pub fn page(ui: &Ui, id: &str) -> usize {
 pub fn drawn(spec: &Spec, group: &str, page: usize) -> bool {
     if spec.kind == "pads" {
         return group.strip_prefix("Pad ").is_some_and(|n| n != (page + 1).to_string());
+    }
+    if spec.kind == "plush" {
+        return group.rsplit_once(' ').and_then(|(_, n)| n.parse::<usize>().ok()).is_some_and(|n| n != page + 1);
     }
     if spec.kind == "operators" {
         // only the chosen one, and the matrix is the screen
@@ -95,6 +101,8 @@ pub fn show(ui: &mut Ui, rect: Rect, module: &Module, project: &Project, takes: 
         "filter" => shape::filter(&mut s),
         "organ" => shape::bars(&mut s),
         "weather" => space::weather(&mut s),
+        "basil" => synths::basil(&mut s),
+        "plush" => synths::plush(&mut s),
         "skies" => space::skies(&mut s),
         "ladders" => space::ladders(&mut s),
         "merry" => space::merry(&mut s),

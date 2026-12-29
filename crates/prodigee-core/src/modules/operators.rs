@@ -1,3 +1,4 @@
+use super::circuits::{Sieve, SieveCoef};
 use super::voices::*;
 use crate::catalog::{Param, Place, Preset, Spec, Track, audio, choice, cv, lin, log, notes, whole};
 use crate::dsp::*;
@@ -6,11 +7,13 @@ use crate::engine::{BLOCK, Context, Inputs, Processor, Signal};
 const VOICES: usize = 16;
 pub const OPS: usize = 6;
 /// Parameters of each operator, and where each thing is among them.
-pub const EACH: usize = 17;
+pub const EACH: usize = 20;
 /// The first of the matrix: `m21`, `m31`, `m32`, `m41`…
 pub const MATRIX: usize = OPS * EACH;
 const SWITCH: &[&str] = &["off", "on"];
-const WAVES: &[&str] = &["sine", "half", "hump", "double", "sharp", "triangle", "square"];
+const WAVES: &[&str] = &["sine", "half", "hump", "double", "sharp", "triangle", "square", "saw"];
+/// What an operator does with what the others send to it.
+const WAYS: &[&str] = &["its phase", "its fold", "its bend", "its level"];
 
 macro_rules! op {
     ($n:literal, $level:literal, $out:literal) => {
@@ -32,6 +35,9 @@ macro_rules! op {
             lin("Tremolo", concat!("How much ", $n), 0.0, 1.0, 0.0, "").key(concat!("o", $n, "_lfo")),
             lin("Out", concat!("How much ", $n), 0.0, 1.0, $out, "").key(concat!("o", $n, "_out")),
             lin("Pan", concat!("How much ", $n), -1.0, 1.0, 0.0, "").key(concat!("o", $n, "_pan")),
+            choice("They move", concat!("Twist ", $n), WAYS, 0).key(concat!("o", $n, "_way")),
+            lin("Bend", concat!("Twist ", $n), -1.0, 1.0, 0.0, "").key(concat!("o", $n, "_bend")),
+            lin("Fold", concat!("Twist ", $n), 0.0, 1.0, 0.0, "").key(concat!("o", $n, "_fold")),
         ]
     };
 }
@@ -59,7 +65,7 @@ const REST: [Param; 38] = [
     path!("6", "4", 0.0),
     path!("6", "5", 0.0),
     lin("Index", "All", 0.0, 2.0, 1.0, "x").key("index"),
-    choice("Type", "Filter", &["off", "lowpass 12", "lowpass 24", "bandpass", "highpass"], 0).key("filter"),
+    choice("Type", "Filter", &["off", "lowpass 12", "lowpass 24", "bandpass", "highpass", "ladder 24", "cascade low 24", "bite low", "comb", "vowel"], 0).key("filter"),
     log("Freq", "Filter", 20.0, 18000.0, 6000.0, "Hz").key("cutoff"),
     lin("Reso", "Filter", 0.0, 1.0, 0.1, "").key("reso"),
     lin("Envelope", "Filter", -6.0, 6.0, 0.0, "oct").key("env"),
@@ -118,6 +124,10 @@ const PRESETS: &[Preset] = &[
     Preset { name: "Glass choir", group: "Pads", params: "o1_attack=0.8 o1_sustain=1 o1_release=1.8 o2_ratio=2 o2_attack=1.5 o2_sustain=0.6 o2_release=1.5 m21=0.28 o3_level=0.8 o3_out=0.7 o3_ratio=1.003 o3_attack=1 o3_sustain=1 o3_release=2 o4_level=0.6 o4_ratio=7 o4_attack=0.3 o4_decay=3 o4_sustain=0.15 o4_release=1 m43=0.25 o5_level=0.4 o5_out=0.25 o5_ratio=4 o5_attack=2 o5_sustain=1 o5_release=2 o5_lfo=0.6 o1_pan=-0.5 o3_pan=0.5 rate=0.4 lfo_index=0.3 chorus=0.5 hall=0.45 level=-12" },
     Preset { name: "Slow metal", group: "Pads", params: "o1_attack=1.2 o1_sustain=1 o1_release=3 o2_ratio=1.414 o2_attack=3 o2_sustain=0.8 o2_release=3 m21=0.45 o3_level=0.8 o3_out=0.6 o3_ratio=0.5 o3_attack=1 o3_sustain=1 o3_release=3 o4_level=0.7 o4_ratio=2.76 o4_attack=2 o4_sustain=0.7 m43=0.35 o4_release=3 o1_pan=-0.6 o3_pan=0.6 rate=0.13 lfo_index=0.7 hall=0.6 level=-12" },
     Preset { name: "Whistle lead", group: "Leads", params: "o1_attack=0.03 o1_sustain=1 o1_release=0.12 o2_ratio=2 o2_sustain=0.4 o2_decay=0.4 m21=0.3 o2_fb=0.2 vibrato=0.12 keys=legato glide=0.06 hall=0.25" },
+    Preset { name: "Folded paper", group: "Leads", params: "o1_wave=saw o1_way=its_fold o1_sustain=0.8 o2_ratio=0.5 o2_decay=0.9 o2_sustain=0.3 m21=0.5 filter=ladder_24 cutoff=1800 env=2 keys=legato glide=0.05 hall=0.2" },
+    Preset { name: "Bent brass", group: "Pads", params: "o1_bend=0.7 o1_attack=0.06 o2_way=its_bend o2_level=0.9 o2_out=0.7 o2_fine=6 o2_attack=0.05 o3_level=0.7 o3_ratio=0.5 o3_attack=0.2 m32=0.4 m21=0 filter=cascade_low_24 cutoff=900 env=2.5 f_attack=0.1 f_sustain=0.6 chorus=0.3" },
+    Preset { name: "Two that multiply", group: "Keys", params: "o1_way=its_level o1_decay=3 o1_sustain=0 o1_release=0.8 o2_ratio=2.76 o2_decay=2 o2_sustain=0 m21=0.8 o3_level=0.5 o3_out=0.6 o3_decay=4 o3_sustain=0 o3_release=0.8 hall=0.35 level=-8" },
+    Preset { name: "Wood that talks", group: "Basses", params: "o1_ratio=0.5 o1_wave=saw o1_fold=0.35 o1_decay=1 o1_sustain=0.4 o2_ratio=1 o2_decay=0.2 o2_sustain=0 m21=0.4 filter=vowel cutoff=400 reso=0.4 env=2 f_decay=0.3 f_sustain=0.2 level=0" },
     Preset { name: "Broken robot", group: "Effects", params: "o1_sustain=1 o2_fixed=on o2_freq=90 o2_sustain=1 m21=0.7 o3_level=1 o3_fixed=on o3_freq=3.5 o3_sustain=1 o3_wave=square m32=0.8 o4_level=0.6 o4_ratio=7.77 o4_sustain=0.6 m41=0.3 lfo=random rate=9 lfo_index=1 keys=mono level=-9" },
 ];
 
@@ -137,7 +147,7 @@ pub static SPEC: Spec = Spec {
     zones: 0,
     latency: |_| Twice::LATE,
     plugin: None,
-    build: |sr| Box::new(Operators { keys: Keys::new(VOICES), voices: (0..VOICES).map(|i| Voice::new(i as u32)).collect(), lfo: Slow::new(9), twice: Twice::default(), tail: Tail::new(sr), hall: Hall::new(sr), level: Ramp::default() }),
+    build: |sr| Box::new(Operators { still: Default::default(), keys: Keys::new(VOICES), voices: (0..VOICES).map(|i| Voice::new(i as u32, sr)).collect(), lfo: Slow::new(9), twice: Twice::default(), tail: Tail::new(sr), hall: Hall::new(sr), level: Ramp::default() }),
 };
 
 #[derive(Clone, Copy, Default)]
@@ -153,15 +163,16 @@ struct Voice {
     ops: [Operator; OPS],
     filter: Adsr,
     filters: [[Svf; 2]; 2],
+    sieves: [Sieve; 2],
     time: f64,
     /// How out of tune this voice is, as a machine that is not new.
     off: [f64; OPS],
 }
 
 impl Voice {
-    fn new(i: u32) -> Self {
+    fn new(i: u32, sr: f64) -> Self {
         let mut noise = Noise::new(i * 977 + 31);
-        Voice { ops: Default::default(), filter: Adsr::default(), filters: Default::default(), time: 0.0, off: std::array::from_fn(|_| (0..5).map(|_| noise.tick()).last().unwrap()) }
+        Voice { ops: Default::default(), filter: Adsr::default(), filters: Default::default(), sieves: std::array::from_fn(|_| Sieve::new(sr * 2.0)), time: 0.0, off: std::array::from_fn(|_| (0..5).map(|_| noise.tick()).last().unwrap()) }
     }
 
     /// How loud what is heard of it can still be.
@@ -171,6 +182,7 @@ impl Voice {
 }
 
 struct Operators {
+    still: [Still; 2],
     keys: Keys,
     voices: Vec<Voice>,
     lfo: Slow,
@@ -192,12 +204,22 @@ fn shape(wave: usize, turns: f64) -> f64 {
         3 => x * sine(turns * 2.0 + 0.25).abs() * 1.3,
         4 => x * x * x,
         5 => x - sine(turns * 3.0) / 9.0 + sine(turns * 5.0) / 25.0,
-        _ => (x + sine(turns * 3.0) / 3.0 + sine(turns * 5.0) / 5.0) * 0.9,
+        6 => (x + sine(turns * 3.0) / 3.0 + sine(turns * 5.0) / 5.0) * 0.9,
+        _ => (x + sine(turns * 2.0) / 2.0 + sine(turns * 3.0) / 3.0 + sine(turns * 4.0) / 4.0 + sine(turns * 5.0) / 5.0) * 0.62,
     }
 }
 
+/// The first half of the turn takes more or less than the second one.
+#[inline]
+fn bent(turns: f64, at: f64) -> f64 {
+    let t = turns - turns.floor();
+    if t < at { 0.5 * t / at } else { 0.5 + 0.5 * (t - at) / (1.0 - at) }
+}
+
 /// How many times its own frequency each wave reaches.
-const REACH: [f64; 7] = [1.0, 4.0, 6.0, 5.0, 3.0, 5.0, 5.0];
+const REACH: [f64; 8] = [1.0, 4.0, 6.0, 5.0, 3.0, 5.0, 5.0, 5.0];
+/// The filters that came later, in `circuits`.
+const OTHERS: [usize; 5] = [1, 3, 5, 12, 13];
 
 impl Processor for Operators {
     fn process(&mut self, cx: &Context, p: &[f64], inputs: &Inputs, out: &mut [Signal]) {
@@ -233,6 +255,7 @@ impl Processor for Operators {
                     if v.level(&outs) < 1e-4 {
                         v.ops = Default::default();
                         v.filters = Default::default();
+                        v.sieves.iter_mut().for_each(Sieve::clear);
                     }
                     v.time = 0.0;
                     v.ops.iter_mut().for_each(|o| o.env.trigger());
@@ -277,6 +300,7 @@ impl Processor for Operators {
                 let env = v.filter.tick(key.gate, &filter);
                 let octaves = env * g(P::env) + (key.pitch - 60.0) / 24.0 + inputs.cv(2) * 4.0;
                 let coef = SvfCoef::new((g(P::cutoff) * octaves.exp2()).clamp(20.0, 19000.0), 0.6 * 25f64.powf(g(P::reso)), fast);
+                let sieve = (kind > 4).then(|| SieveCoef::new(OTHERS[kind - 5], g(P::cutoff) * octaves.exp2(), g(P::reso), 1.0, fast));
                 let flat = SvfCoef::new((g(P::cutoff) * octaves.exp2()).clamp(20.0, 19000.0), 0.6, fast);
                 let step: [f64; OPS] = std::array::from_fn(|n| (to[n] - v.ops[n].loud) / (PART * 2) as f64);
                 for i in from * 2..(from + PART) * 2 {
@@ -292,7 +316,16 @@ impl Processor for Operators {
                             push += y[a] * moves[a][n];
                         }
                         o.loud += step[n];
-                        let x = shape(waves[n], o.phase + push) * o.loud;
+                        let way = of(n, 17) as usize;
+                        let (bend, fold) = (of(n, 18), of(n, 19));
+                        let x = if way == 0 && bend == 0.0 && fold == 0.0 { shape(waves[n], o.phase + push) } else {
+                            let at = (0.5 - 0.5 * (bend + if way == 2 { push } else { 0.0 })).clamp(dt[n] * 6.0, 1.0 - dt[n] * 6.0).clamp(0.02, 0.98);
+                            let x = shape(waves[n], bent(o.phase + if way == 0 { push } else { 0.0 }, at));
+                            // it goes round a sine as many times as it is pushed
+                            let fold = (fold + if way == 1 { push.abs() } else { 0.0 }).min((0.05 / dt[n]).min(1.5));
+                            let x = if fold > 0.0 { x + (sine(x * (0.25 + 1.6 * fold)) - x) * (fold * 6.0).min(1.0) } else { x };
+                            if way == 3 { x * push * 3.0 } else { x }
+                        } * o.loud;
                         o.last = [x, o.last[0]];
                         o.phase += dt[n];
                         o.phase -= o.phase as i64 as f64;
@@ -308,13 +341,20 @@ impl Processor for Operators {
                             1 => a.tick(x, &coef).0,
                             2 => b.tick(a.tick(x, &flat).0, &coef).0,
                             3 => a.tick(x, &coef).1,
-                            _ => a.tick(x, &coef).2,
+                            4 => a.tick(x, &coef).2,
+                            _ => sieve.as_ref().map_or(x, |c| v.sieves[s].tick(x, c)),
                         };
                     }
                 }
             }
         }
         let mut both = self.twice.down(&fine);
+        // half of a wave longer than the other does not stand in the middle
+        if (0..OPS).any(|n| used[n] && (of(n, 17) > 0.5 || of(n, 18) != 0.0)) {
+            for (side, still) in both.iter_mut().zip(&mut self.still) {
+                side.iter_mut().for_each(|x| *x = still.tick(*x, 0.9993));
+            }
+        }
         if g(P::chorus) > 0.0 {
             self.tail.chorus(&mut both, 0.7, g(P::chorus), cx.sr);
         }

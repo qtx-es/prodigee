@@ -2,7 +2,7 @@
 //! 64 bits, and what is drawn with 32.
 
 use prodigee_core::dsp;
-use prodigee_core::modules::{comp, equalizer, filter, reverb, skies, weather};
+use prodigee_core::modules::{basil, comp, equalizer, filter, reverb, skies, weather};
 use prodigee_core::ops::Op;
 use prodigee_core::tone;
 
@@ -45,6 +45,11 @@ pub fn fade(values: &[f32], freq: f32) -> f32 {
 /// How loud a sky is so many seconds after a hit, in dB.
 pub fn sky(values: &[f32], t: f32) -> f32 {
     skies::seen(&up(values), t as f64) as f32
+}
+/// An oscillator of the synth with cables, along its turn.
+pub fn turn(values: &[f32], osc: usize, turns: &[f32]) -> Vec<f32> {
+    let values = up(values);
+    turns.iter().map(|t| basil::seen(&values, osc, *t as f64) as f32).collect()
 }
 /// What a stage of the distortion makes of each level.
 pub fn bent(values: &[f32], stage: usize, levels: &[f32]) -> Vec<f32> {

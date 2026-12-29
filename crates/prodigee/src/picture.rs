@@ -50,7 +50,7 @@ enum Pass {
 /// How it passes, and how many times twelve decibels.
 fn pass(name: &str) -> (Pass, f32) {
     let has = |words: &[&str]| words.iter().any(|w| name.contains(w));
-    let steep = if has(&["24", "ladder"]) || name == "lp24" { 2.0 } else if name.ends_with(" 6") { 0.5 } else { 1.0 };
+    let steep = if has(&["24"]) || has(&["ladder"]) && !has(&["12"]) { 2.0 } else if name.ends_with(" 6") { 0.5 } else { 1.0 };
     let how = if name == "off" {
         Pass::Off
     } else if has(&["comb"]) {

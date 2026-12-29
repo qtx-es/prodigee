@@ -1091,7 +1091,9 @@ fn samples_are_put_in_their_keys() {
 /// All that there is in the catalog can be drawn, front and back.
 #[test]
 fn every_module_has_a_face() {
-    let all: Vec<_> = prodigee_core::catalog::CATALOG.iter().filter(|s| s.kind != "output").collect();
+    // or only some of them, while they are being made
+    let only = std::env::var("PRODIGEE_ONLY").unwrap_or_default();
+    let all: Vec<_> = prodigee_core::catalog::CATALOG.iter().filter(|s| s.kind != "output" && (only.is_empty() || only.split(' ').any(|o| o == s.kind))).collect();
     for (n, some) in all.chunks(7).enumerate() {
         let mut p = Project::default();
         for s in some {
