@@ -3,7 +3,7 @@
 A rack of synthesizers, drums and effects in the spirit of Reason, with one sequencer for the whole song, a classic mixing desk, audio recording, surround up to 7.1.4 and the plugins of Linux. Claude sits at it: you ask for a sound, an arrangement or a better mix, and it moves the same knobs and plugs the same cables as you. Native, in Rust: its sounds are computed, and Prism can also play your samples.
 
     cargo run --release                          # opens the demo: press space
-    cargo run --release -- --demo neon           # or lanterns, table or velvet: whole songs, also in File > Demo songs
+    cargo run --release -- --demo neon           # or lanterns, table, velvet, lightning, wire, glass, teeth or snow: whole songs, also in File > Demo songs
     cargo run --release -- song.prodigee
     cargo run --release -- --render song.prodigee out.flac  # or .wav: the whole song, without a window or a sound card
 
