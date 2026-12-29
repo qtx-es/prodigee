@@ -1,6 +1,6 @@
 use prodigee::app::{App, load};
 use prodigee_core::take::Takes;
-use prodigee_core::{demo, project::Project, songs::SONGS};
+use prodigee_core::{demo, project::Project, songs::{DemoSong, SONGS}};
 use std::path::PathBuf;
 
 const HELP: &str = "prodigee                             opens the demo
@@ -22,9 +22,13 @@ fn render(project: &Project, takes: &Takes, out: &str, bars: Option<&String>) ->
 
 /// By any part of its name.
 fn demo_song(name: &str) -> Result<(Project, Takes), String> {
+    demo_called(name).map(|s| (s.make)())
+}
+
+fn demo_called(name: &str) -> Result<&'static DemoSong, String> {
     let song = SONGS.iter().find(|s| s.name.to_lowercase().contains(&name.to_lowercase()));
     let names = || SONGS.iter().map(|s| s.name).collect::<Vec<_>>().join(", ");
-    song.map(|s| (s.make)()).ok_or_else(|| format!("There is no `{name}` among the demo songs: {}", names()))
+    song.ok_or_else(|| format!("There is no `{name}` among the demo songs: {}", names()))
 }
 
 fn main() -> Result<(), String> {
@@ -45,6 +49,7 @@ fn main() -> Result<(), String> {
         prodigee_plugins::start(program, false);
     }
     let mut bring: Vec<PathBuf> = Vec::new();
+    let mut called = None;
     let ((project, takes), path) = match list[..] {
         ["--help" | "-h"] => {
             println!("{HELP}");
@@ -66,8 +71,15 @@ fn main() -> Result<(), String> {
             let (project, takes) = demo_song(name)?;
             return render(&project, &takes, out, args.get(2));
         }
-        ["--demo", name] => (demo_song(name)?, None),
-        [] => ((demo::project(), Takes::new()), None),
+        ["--demo", name] => {
+            let song = demo_called(name)?;
+            called = Some(song.name.into());
+            ((song.make)(), None)
+        }
+        [] => {
+            called = Some("First steps".into());
+            ((demo::project(), Takes::new()), None)
+        }
         [song] if song.ends_with(".json") || song.ends_with(".prodigee") => (load(song.as_ref())?, Some(PathBuf::from(song))),
         // sounds, MIDI and patches start a new song
         [..] if list.iter().all(|f| !f.starts_with('-')) => {
@@ -90,6 +102,7 @@ fn main() -> Result<(), String> {
     };
     eframe::run_native("prodigee", options, Box::new(|cx| {
         let mut app = App::new(&cx.egui_ctx, project, takes, path);
+        app.called = called;
         app.bring_in(bring, None, Some(0.0));
         Ok(Box::new(app))
     })).map_err(|e| e.to_string())

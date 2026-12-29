@@ -91,7 +91,7 @@ fn watch(part: usize, parts: usize) {
     };
     play(40);
     let all = p.modules.clone();
-    for (n, (module, preset)) in all.iter().flat_map(|m| m.spec().presets.iter().map(move |preset| (m, preset))).enumerate() {
+    for (n, (module, preset)) in all.iter().flat_map(|m| m.spec().presets().iter().map(move |preset| (m, preset))).enumerate() {
         if n % parts == part {
             p.apply(&[Op::Preset { id: module.id.clone(), name: preset.name.into() }]).unwrap();
             control.sync(&p, &takes);

@@ -225,7 +225,7 @@ The voices are in `library/voices`: `CREDITS.md` there says whose they are, and 
 
 The big synthesizer. Its two oscillators choose between ten engines: wavetables, 48 separate partials, a cloud of grains, a struck or rubbed body, a string, noise, a sample, grains of that sample, a wavetable of your own, and a neural network. Each has a second warp after the first, and there are an arpeggio and effects. Then come warps, two filters in series, in parallel or split, three envelopes, two LFOs per voice and a matrix of eight slots. The group Body (stretch, bright, decay, bow, spot) belongs to the engines that vibrate: for those, put the sustain of the first envelope at 1.
 
-**Preset**, in its head, has sounds to start from. **Sample** loads a WAV, which can also be dropped on the module; its pitch is found by itself, and Root corrects it. Presets do not touch the sample. It is saved inside the song.
+**Preset**, in its head, has sounds to start from. **Sample** loads a WAV, which can also be dropped on the module; its pitch is found by itself, and Root corrects it. Presets do not touch the sample. It is saved inside the song. There are more than two thousand, by groups; those of a channel and of the master leave the fader, the pan and the sends as they are, and those that play notes only change the key of the song if they say one.
 
 The **neural** engine is a small network (85 KB) that learned from recordings how the harmonics and the noise of an instrument change with the pitch, the velocity and the time. Shape and Spot move over a map of 12 instruments, and what is between them does not exist outside. It learned from sounds that end at 8 kHz: over that, it is a guess. `tools/neural/train.py` trains it again. The recordings are from [NSynth](https://magenta.tensorflow.org/datasets/nsynth) (Engel et al., 2017), by Google, under CC BY 4.0.
 
@@ -261,7 +261,7 @@ Before an instrument go those that play it: Scales & Chords, Arpeggiator, Lanes,
 
 In a new song the bus compressor of the master is on, softly. It has its low cut, so that the kick does not move the rest, and its mix.
 
-Each channel, from top to bottom: input, compressor with side chain, gate, filters, four bands of EQ, eight sends, width, pan, mute, solo and fader. At the right, the master with its bus compressor and the levels of the returns. An instrument brings its channel; effects can go between both, in the rack, or in the sends and returns at the back of the master.
+Each channel, from top to bottom: input, compressor with side chain, gate, filters, four bands of EQ, eight sends, width, pan, mute, solo and fader. Under each send, and under its return, is the name of the effect that is plugged in it; with the mouse over it, all of its way. The name of the strip has a menu with **Start from**, its presets. At the right, the master with its bus compressor and the levels of the returns. An instrument brings its channel; effects can go between both, in the rack, or in the sends and returns at the back of the master.
 
 ## How it is made
 

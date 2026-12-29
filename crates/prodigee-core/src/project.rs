@@ -647,7 +647,7 @@ impl Module {
     /// The preset that it has, while nobody touches it.
     pub fn preset(&self) -> Option<&'static str> {
         let spec = self.spec();
-        spec.presets.iter().map(|p| p.name).find(|name| spec.preset(name).is_ok_and(|values| values.iter().all(|(p, v)| (self.get(p) - v).abs() < 1e-6)))
+        spec.presets().iter().map(|p| p.name).find(|name| spec.preset(name).is_ok_and(|values| values.iter().all(|(p, v)| (self.get(p) - v).abs() < 1e-6)))
     }
 
     pub fn get(&self, param: &Param) -> f32 {

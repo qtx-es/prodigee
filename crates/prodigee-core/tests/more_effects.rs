@@ -237,7 +237,7 @@ fn silence_goes_through_as_silence() {
     use prodigee_core::engine::{Engine, Plan};
     let mut bad = Vec::new();
     for spec in CATALOG.iter().filter(|s| s.track == Track::None && s.inputs.iter().any(|p| p.key == "in") && s.outputs.iter().any(|p| p.key == "out") && s.kind != "channel") {
-        for preset in std::iter::once("").chain(spec.presets.iter().map(|p| p.name)) {
+        for preset in std::iter::once("").chain(spec.presets().iter().map(|p| p.name)) {
             let mut ops = vec![json!({"op": "add", "kind": spec.kind, "id": "x"})];
             if !preset.is_empty() {
                 ops.push(json!({"op": "preset", "id": "x", "name": preset}));

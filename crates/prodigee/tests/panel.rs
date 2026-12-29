@@ -2770,3 +2770,35 @@ fn a_song_is_looked_at_and_known() {
     let Content::Notes(notes) = &written.clips[0].content else { panic!() };
     assert!(notes.iter().filter(|n| n.step == 0.0).map(|n| n.pitch % 12).collect::<std::collections::BTreeSet<_>>().is_superset(&[9, 0, 4].into()), "{notes:?}");
 }
+
+/// Each send and each return says what is plugged in it, without going to the cables.
+#[test]
+fn the_sends_say_where_they_go() {
+    use prodigee::desk::shared;
+    let mut p = Project::default();
+    p.apply(&serde_json::from_value::<Vec<Op>>(serde_json::json!([
+        {"op": "add", "kind": "channel", "id": "voice_ch"},
+        {"op": "add", "kind": "delay", "id": "far"}, {"op": "add", "kind": "reverb", "id": "hall"},
+        {"op": "connect", "from": "out.send1", "to": "far.in"}, {"op": "connect", "from": "far.out", "to": "hall.in"}, {"op": "connect", "from": "hall.out", "to": "out.return1"},
+        {"op": "add", "kind": "reverb", "id": "room"}, {"op": "connect", "from": "out.send2", "to": "room.in"},
+        {"op": "track", "id": "room", "name": "Small room"}
+    ])).unwrap()).unwrap();
+    assert_eq!(shared(&p, 1), ("1 far +1".into(), "Send 1 > far > hall > return 1".into()));
+    assert_eq!(shared(&p, 2), ("2 Small room".into(), "Send 2 > Small room. Nothing comes back in return 2".into()));
+    assert_eq!(shared(&p, 3), ("3".into(), "Send 3 is free: nothing is plugged in it".into()));
+    let mut h = sized(p, 900.0);
+    h.key_press(Key::F5);
+    h.run_steps(4);
+    h.get_by_label("strips sends").click();
+    h.run_steps(4);
+    shot(&mut h, "desk_sends");
+}
+
+/// A demo has a name, as those that have a file.
+#[test]
+fn a_demo_has_its_name() {
+    let mut h = sized(demo::project(), 900.0);
+    assert_eq!(h.state().name(), None);
+    h.state_mut().called = Some("Neon weather".into());
+    assert_eq!(h.state().name().as_deref(), Some("Neon weather"));
+}

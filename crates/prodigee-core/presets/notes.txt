@@ -1,0 +1,274 @@
+# beat
+= House
+Deep house: shuffle=0.2 a1_hit=0 a1_hard=4369 a2_hard=0 a3_hit=4112 a4_hit=0 a4_soft=21845 a5_hit=17476 a7_soft=1152
+Garage, two steps: shuffle=0.45 a1_hit=1024 a1_hard=1 a4_hit=18761 a4_soft=9252 a5_hit=64 a7_hit=128 a7_soft=32768
+Disco: a1_hit=0 a1_hard=4369 a4_hit=4369 a4_soft=17476 a5_hard=17476
+Jackin: shuffle=0.25 a1_hit=32768 a1_hard=4369 a2_hard=0 a3_hard=4112 a3_soft=128 a4_hit=43690 a4_soft=21845 a5_hit=17476 a6_hit=18432
+Afro circle: shuffle=0.15 a1_hit=0 a1_hard=4369 a2_hard=0 a3_hit=4096 a4_hit=17476 a4_soft=39321 a6_hit=16448 a6_soft=516 a7_hit=5193
+= Techno
+Warehouse floor: a1_hit=0 a1_hard=4369 a2_hard=0 a3_hit=4096 a4_hit=17476 a7_soft=18504
+Hypnosis: a1_hit=0 a1_hard=4369 a2_hard=0 a4_hit=0 a4_soft=65535 a5_hit=17476 a7_hit=37449
+Broken techno: a1_hit=1032 a1_hard=8257 a2_hit=4112 a2_hard=0 a7_soft=33346
+Rolling: a1_hit=0 a1_hard=4369 a1_soft=52428 a2_hard=0 a3_hit=4112 a4_hit=17476 a5_hit=16384
+= Hip hop
+Head nod: shuffle=0.4 chain=2 a1_hit=1152 a1_hard=1 b1_hit=9344 b1_hard=1 b2_hard=4112 b2_soft=32768 b4_hit=5461 b5_hit=16384
+Lazy Sunday: shuffle=0.5 a1_hit=1032 a1_hard=1 a4_hit=4369 a4_soft=32896 a7_soft=1024
+Trap, slow: a1_hit=1280 a1_hard=1 a2_hard=0 a3_hard=256 a4_hit=62933 a5_hit=16384
+Trap, rolls: chain=2 a1_hit=9224 a1_hard=1 a2_hard=0 a3_hard=256 a4_hit=55253 a4_soft=10282 a4_flam=32768 a7_soft=64 b1_hit=1152 b1_hard=1 b3_hit=32768 b3_hard=256 b4_hit=62965 b4_soft=2570 b5_hit=64
+Drill: a1_hit=2176 a1_hard=1 a2_hit=64 a2_hard=16384 a4_hit=18761 a7_soft=1024
+West side: shuffle=0.2 a1_hit=320 a1_hard=1 a2_hard=0 a3_hard=4112 a7_soft=1032
+= Rock
+Four and eight: a1_hit=1024 a1_hard=257
+Verse and fill: chain=4 a1_hit=1280 a1_hard=1 a8_hit=1 b1_hit=1280 b1_hard=1 b2_hard=4112 b4_hit=21845 c1_hit=1280 c1_hard=1 c2_hard=4112 c4_hit=21845 d1_hit=256 d1_hard=1 d2_hit=11520 d2_hard=53264 d4_hit=85 d6_soft=3072
+Punk: a1_hit=16448 a1_hard=257 a2_hard=17476
+Half time, heavy: a1_hit=16456 a1_hard=1 a2_hard=256 a4_hit=0 a8_hit=4369
+Shuffle: shuffle=0.6 a1_hit=16448 a1_hard=257 a4_hit=39321
+Two feet, fast: a1_hit=0 a1_hard=21845 a1_soft=43690 a4_hit=0 a8_hit=4369
+= Funk and soul
+On the one: shuffle=0.12 a1_hit=9220 a1_hard=1 a2_soft=33408 a4_soft=43690 a5_hit=128
+Ghost town: shuffle=0.2 a1_hit=1152 a1_hard=1 a2_soft=19010
+Slow soul: shuffle=0.3 a1_hit=384 a1_hard=1 a2_hard=0 a7_hard=4112
+Linear: a1_hit=9224 a1_hard=1 a2_soft=32896 a4_hit=19302
+= Broken
+Jungle: chain=2 a1_hit=1028 a1_hard=1 a2_soft=33408 b1_hit=1028 b1_hard=1 b2_hard=17424 b2_soft=640 b4_hit=21845 b8_hit=1024
+Two steps, fast: a1_hit=1024 a1_hard=1 a4_soft=34952
+Halftime, 170: a1_hit=1088 a1_hard=1 a2_hard=256 a4_hit=56797 a7_soft=9224
+Broken beat: shuffle=0.3 a1_hit=1160 a1_hard=1 a2_hit=512 a2_soft=128 a4_hit=28013 a5_hit=64
+= Of the world
+Reggaeton, hard: a1_hit=0 a1_hard=4369 a2_hit=18504 a2_hard=0 a3_hit=16448
+One drop: shuffle=0.35 a1_hit=0 a1_hard=256 a2_hard=0 a4_hit=4369 a4_soft=17476 a7_hit=256
+Steppers: a1_hit=0 a1_hard=4369 a2_hard=0 a4_hit=17476 a7_hit=4112 a7_soft=128
+Samba: a1_hit=257 a1_hard=4112 a1_soft=34952 a2_hard=0 a4_hit=26214 a4_soft=39321 a6_hard=256 a7_hit=19109
+Cumbia: a1_hit=0 a1_hard=257 a2_hard=0 a4_hit=17476 a6_hit=49216 a7_hit=39321 a7_soft=17476
+Rumba flamenca: a1_hit=1088 a1_hard=1 a2_hard=0 a3_hit=5193 a4_hit=56797 a7_soft=17684
+Son: a1_hit=4160 a2_hard=0 a4_hit=56797 a6_hit=49152 a6_soft=4112 a7_hit=5193
+= In other bars
+In three: length=12 a1_hit=0 a1_hard=1 a2_hit=272 a2_hard=0 a4_hit=1365
+In five: length=10 a1_hit=64 a1_hard=1 a2_hard=272 a4_hit=341
+In seven: length=14 a1_hit=64 a1_hard=1 a2_hard=1040 a4_hit=5461
+Slow blues, in twelve: length=12 rate=1/8T a1_hit=64 a1_hard=1 a2_hard=520 a4_hit=4095
+# steps
+= Basses
+Acid two: root=36 a_v1=1 a_n3=12 a_t3=on a_v4=0.45 a_n5=3 a_v5=1 a_v6=0 a_n8=10 a_t8=on a_n9=12 a_v10=0 a_n13=-2 a_v13=1 a_t13=on a_n15=7 a_v16=0.45
+Acid, half asleep: root=36 gate=0.6 a_v1=1 a_v2=0 a_v3=0 a_n4=12 a_t4=on a_v6=0 a_n7=1 a_t7=on a_v9=0 a_v10=0 a_v12=0 a_n13=10 a_v13=1 a_t13=on a_n14=12 a_v15=0 a_v16=0
+Sixteenths: root=36 gate=0.45 a_v1=1 a_v3=0.45 a_v5=1 a_v7=0.45 a_v9=1 a_v11=0.45 a_v13=1 a_v15=0.45
+Root and fifth: root=36 gate=0.8 a_v1=1 a_v2=0 a_v3=0 a_v4=0 a_n5=7 a_v6=0 a_v8=0 a_v10=0 a_v11=0 a_v12=0 a_n13=7 a_v14=0 a_n15=10 a_v16=0
+Rolling triplets: root=36 rate=1/16T gate=0.5 length=12 a_v1=1 a_v4=1 a_v7=1 a_n9=12 a_v10=1 a_n12=7
+Electro line: root=36 gate=0.4 a_v1=1 a_v2=0 a_n4=12 a_v4=1 a_v5=0 a_v7=0 a_n8=3 a_v9=1 a_v10=0 a_n12=10 a_v12=1 a_v13=0 a_n14=12 a_v15=0 a_n16=7
+Funk line: root=36 gate=0.45 a_v1=1 a_v2=0 a_v3=0 a_v5=0 a_n6=10 a_n7=12 a_v7=1 a_v8=0 a_v9=0 a_v11=0 a_n12=3 a_n13=4 a_v13=1 a_v14=0 a_n15=7 a_v16=0
+Low and dark: root=33 gate=1 a_v1=1 a_v2=0 a_v3=0 a_v4=0 a_v5=0 a_v6=0 a_n7=1 a_v8=0 a_v9=1 a_v10=0 a_v11=0 a_v12=0 a_v13=0 a_v14=0 a_n15=-2 a_v16=0
+= Lines
+Major stairs: root=60 a_v1=1 a_n2=4 a_n3=7 a_n4=12 a_n5=16 a_v5=1 a_n6=12 a_n7=7 a_n8=4 a_v9=1 a_n10=4 a_n11=7 a_n12=12 a_n13=16 a_v13=1 a_n14=19 a_n15=16 a_n16=12
+Three against four: root=60 length=3 a_v1=1 a_n2=7 a_n3=12 a_v3=0.45
+Five steps: root=60 length=5 a_v1=1 a_n2=3 a_n3=7 a_v3=0.45 a_n4=10 a_n5=14 a_v5=0.45
+Seven steps: root=60 length=7 a_v1=1 a_n2=7 a_n3=5 a_n4=3 a_v4=1 a_n5=10 a_n6=7 a_v6=0.45 a_n7=2
+Question: root=60 gate=0.7 a_v1=1 a_v2=0 a_n3=3 a_n4=5 a_n5=7 a_v5=1 a_v6=0 a_n7=10 a_n8=7 a_v9=0 a_v10=0 a_v11=0 a_v12=0 a_v13=0 a_v14=0 a_v15=0 a_v16=0
+Spanish: root=64 a_v1=1 a_n2=1 a_n3=4 a_n4=5 a_n5=7 a_v5=1 a_n6=5 a_n7=4 a_n8=1 a_v9=1 a_n10=1 a_n11=4 a_n12=7 a_n13=8 a_v13=1 a_n14=7 a_n15=4 a_n16=1
+Five notes, down: root=60 a_n1=12 a_v1=1 a_n2=10 a_n3=7 a_n4=5 a_v4=0.45 a_n5=3 a_n7=3 a_v7=1 a_n8=5 a_n9=12 a_v9=1 a_n10=10 a_n11=7 a_n12=5 a_v12=0.45 a_n13=3 a_n15=-2 a_v15=1
+Pulse of glass: root=60 gate=0.35 a_v1=1 a_n2=12 a_v2=0.45 a_v3=1 a_n4=12 a_v4=0.45 a_n5=7 a_v5=1 a_n6=12 a_v6=0.45 a_v7=1 a_n8=12 a_v8=0.45 a_n9=3 a_v9=1 a_n10=12 a_v10=0.45 a_v11=1 a_n12=12 a_v12=0.45 a_n13=10 a_v13=1 a_n14=12 a_v14=0.45 a_n15=7 a_v15=1 a_n16=12 a_v16=0.45
+Siren: root=60 rate=1/8 gate=1 smooth=0.6 length=8 a_v1=1 a_n2=6 a_v3=1 a_n4=6 a_v5=1 a_n6=6 a_v7=1 a_n8=6
+Anywhere: root=60 order=random length=8 a_v1=1 a_n2=3 a_n3=5 a_v3=0.45 a_n4=7 a_n5=10 a_v5=1 a_n6=12 a_n7=15 a_v7=0.45 a_n8=17
+# stacked
+= Steps
+Off beats: gate=0.6 a_s1=0 a_s3=21 a_s4=0 a_s7=21 a_s9=0 a_s11=21 a_s12=0 a_s15=21
+Slow four: gate=0.95 strum=10 a_l1=4 a_s4=0 a_s5=672 a_l5=4 a_s7=0 a_s9=168 a_l9=4 a_s12=0 a_s13=336 a_l13=4 a_s15=0
+Organ of the house: scale=minor gate=0.6 a_s7=21 a_s9=0 a_s11=168 a_s12=0 a_s14=168 a_s15=0
+Two chords and air: scale=dorian gate=0.95 strum=18 a_s1=85 a_l1=6 a_s4=0 a_s7=0 a_s9=680 a_l9=6 a_s12=0 a_s15=0
+Broken by hand: gate=0.9 a_s1=1 a_l1=2 a_s2=16 a_l2=2 a_s3=128 a_l3=2 a_s4=512 a_l4=2 a_s5=128 a_l5=2 a_s6=16 a_l6=2 a_s7=32 a_l7=2 a_s8=512 a_l8=2 a_s9=2048 a_l9=2 a_s10=512 a_l10=2 a_s11=128 a_l11=2 a_s12=32 a_l12=2 a_s13=16 a_l13=2 a_s14=256 a_l14=2 a_s15=1024 a_l15=2 a_s16=256 a_l16=2
+Tresillo: scale=minor gate=0.7 a_l1=2 a_l4=2 a_s7=672 a_l7=2 a_s9=168 a_l9=2 a_s12=168 a_l12=2 a_s15=336 a_l15=2
+Bass and answer: scale=minor low=48 gate=0.7 a_s1=1 a_l1=2 a_s4=656 a_s6=656 a_s7=0 a_s9=8 a_l9=2 a_s12=1184 a_s14=1184 a_s15=0
+Trance gate: scale=minor gate=0.4 a_s1=149 a_s2=149 a_s4=149 a_s5=149 a_s7=149 a_s8=149 a_s9=0 a_s10=149 a_s11=149 a_s12=0 a_s13=149 a_s14=149 a_s15=0 a_s16=149
+Hymn: gate=1 low=48 a_s1=657 a_l1=4 a_s4=0 a_s5=1192 a_l5=4 a_s7=0 a_s9=2384 a_l9=4 a_s12=0 a_s13=657 a_l13=4 a_s15=0
+Only fifths: scale=minor low=48 gate=0.9 a_s1=17 a_l1=3 a_s4=17 a_l4=3 a_s7=1088 a_l7=2 a_s9=544 a_l9=3 a_s12=544 a_l12=3 a_s15=272 a_l15=2
+# lanes
+= Lanes
+Three, five and seven: n_len=3 n2=7 n3=12 v_len=5 v1=1 v2=0.4 v3=0.7 v4=0.4 v5=0.6 g_len=7 g1=0.3 g2=0.3 g3=0.9 g4=0.3 g6=0.3 g7=1.2
+Slow turn: rate=1/8 n_len=5 n2=5 n3=7 n4=12 n5=10 v_len=3 v1=1 v2=0.5 v3=0.6 g_len=2 g1=1.5 g2=0.5
+Eleven: n_len=11 n3=12 n5=7 n8=10 n10=5 n11=3 v_len=4 v1=1 v2=0.5 v3=0.7 v4=0.5
+= Lines
+Gallop: n_len=4 n3=12 v_len=4 v1=1 v2=0 v3=0.7 g_len=1 g1=0.4
+Octaves: n_len=2 n2=12 v_len=2 v1=1 v2=0.6 g_len=1 g1=0.4
+Bass, one of three: n_len=8 n4=12 n7=-2 v_len=8 v1=1 v2=0 v3=0 v4=0.9 v5=0 v6=0 v7=0.9 v8=0 g_len=1 g1=0.8
+Falls: n_len=6 n1=12 n2=10 n3=7 n4=5 n5=3 v_len=6 v1=1 v3=0.7 v4=0.6 v5=0.5 v6=0.4 g_len=1 g1=0.5
+= Chance
+One yes, one maybe: v_len=2 v1=1 v2=0.6 g_len=1 g1=0.5 c_len=2 c2=0.4
+Mostly silence: n_len=5 n2=7 n3=12 n4=5 n5=10 g_len=1 g1=1 c_len=7 c1=0.3 c2=0.15 c3=0.5 c4=0.2 c5=0.1 c6=0.4 c7=0.2
+Sparks: rate=1/32 n_len=5 n2=12 n3=24 n4=7 n5=19 v_len=3 v1=0.9 v2=0.5 v3=0.7 g_len=1 g1=0.25 c_len=4 c1=0.7 c2=0.4 c3=0.9 c4=0.3
+# arp
+= Simple
+Down: order=down
+Up and down, slow: order=up_down rate=1/8 octaves=2 gate=0.8
+Three octaves: octaves=3 gate=0.5
+Sixteenths in chords: order=chord gate=0.35
+Thirty-seconds: rate=1/32 octaves=2 gate=0.5
+As they were played: order=as_played gate=0.6
+Each one twice: repeat=2 gate=0.4
+Stays when you let go: hold=on octaves=2 order=up_down
+Long and tied: rate=1/8 gate=1.5 octaves=2
+With a shuffle: shuffle=0.5 octaves=2 gate=0.5
+Dotted: rate=1/16. octaves=2 gate=0.6
+= Rhythm
+Gallop: order=chord length=4 gate=0.4 s2_on=off
+Three, three, two: length=8 gate=0.6 octaves=2 s2_on=off s3_on=off s5_on=off s6_on=off s8_on=off s1_vel=1 s4_vel=1 s7_vel=1
+Five in the air: length=5 octaves=2 gate=0.5 s1_vel=1 s3_on=off
+Seven: length=7 octaves=2 gate=0.5 s1_vel=1 s4_on=off s5_vel=1
+Last one climbs: length=8 gate=0.5 s8_move=12 s1_vel=1
+Off the beat: length=4 order=chord gate=0.5 s1_on=off s2_on=off s4_on=off
+= Pattern
+Low and the rest: order=pattern length=4 rate=1/8 gate=0.7 s1_notes=1 s2_notes=2+3 s3_notes=1 s4_notes=2+3
+Waltz: order=pattern length=6 rate=1/8 gate=0.8 s1_notes=1 s2_notes=none s3_notes=2+3 s4_notes=none s5_notes=2+3 s6_notes=none
+Harp: order=pattern length=8 gate=2.5 s1_notes=1 s2_notes=2 s3_notes=3 s4_notes=4 s5_notes=1 s5_move=12 s6_notes=4 s7_notes=3 s8_notes=2
+Old piano: order=pattern length=8 rate=1/8 gate=1 s1_notes=1 s2_notes=3 s3_notes=2 s4_notes=3 s5_notes=1 s6_notes=3 s7_notes=2 s8_notes=3
+# chords
+= Chords
+Ninths: voices=5 open=on lead=on
+Minor, close: scale=minor voices=3 lead=on
+Minor ninths: scale=minor voices=5 open=on lead=on bass=on
+Six voices: voices=6 open=on lead=on bass=on soften=0.3
+First inversion: inversion=1
+Second inversion: inversion=2
+With an octave on top: top=on bass=on
+Strummed up: strum=-30 voices=4 soften=0.2
+Slow roll: strum=90 voices=5 open=on lead=on
+With colour: voices=4 color=on lead=on
+Altered: voices=4 alter=on lead=on scale=harmonic_minor
+Jazz hand: scale=dorian voices=4 inversion=2 color=on lead=on soften=0.2
+Lydian air: scale=lydian voices=5 open=on lead=on strum=20
+Spanish: scale=spanish voices=4 bass=on strum=25
+= Scale
+Minor: chord=off scale=minor
+Dorian: chord=off scale=dorian
+Spanish line: chord=off scale=spanish
+Major pentatonic: chord=off scale=major_pentatonic
+Whole tones: chord=off scale=whole_tone
+Harmonic minor: chord=off scale=harmonic_minor
+What is wrong is silent: chord=off wrong=remove
+# note_echo
+= Echo
+Eighths: sync=1/8 repeats=4
+Triplets: sync=1/8T repeats=5
+Long tail: sync=1/8. repeats=12 decay=0.85
+Down in octaves: pitch=-12 repeats=3 sync=1/8
+Fourths: pitch=5 repeats=4 sync=1/16 decay=0.8
+Semitones that climb: pitch=1 repeats=8 sync=1/16 decay=0.9
+It gets louder: decay=1.25 repeats=5 sync=1/16
+Only the echo: dry=mute sync=1/8. repeats=3
+Flam: sync=free time=28 repeats=1 decay=0.6
+Roll: sync=1/32 repeats=7 decay=0.88
+Quarters: sync=1/4 repeats=4 decay=0.6
+# note_tool
+= Notes
+Octave up: octave=1
+Two octaves down: octave=-2
+A fifth up: transpose=7
+Softer: vel_scale=0.7
+Louder: vel_add=0.2
+Half of the dynamics: vel_scale=0.5 vel_add=0.4
+Long: length=at_least steps=4
+All of a sixteenth: length=always steps=1
+One at a time: limit=1
+One, the lowest: limit=1 keep=the_lowest
+Four at most: limit=4
+Upper half: low=60
+Lower half: high=59
+# chance
+= Human
+Hardly: velocity=0.12 late=5 length=0.08
+Tired: velocity=0.3 late=24 length=0.3
+Machine with a cold: velocity=0.5
+Slow fingers: late=30 velocity=0.15 length=0.15
+= Chance
+Half of them: play=0.5
+Nearly all: play=0.85 velocity=0.2
+Few and precious: play=0.25 velocity=0.4 length=0.4
+Fifths and octaves: pitch=0.35 pitch_to=fifths_and_octaves velocity=0.2
+An octave up, at times: pitch=0.2 pitch_to=octave_up velocity=0.2
+Wrong notes: pitch=0.25 pitch_to=semitones pitch_range=2
+Never the same twice: each=new_each_time play=0.7 pitch=0.2 pitch_to=octaves velocity=0.4 late=8
+= Turns
+The last of four: turns=4 t1=off t4=on
+One of four: turns=4
+Three of eight: turns=8 t4=on t7=on
+All but the last of eight: turns=8 t2=on t3=on t4=on t5=on t6=on t7=on
+# drummer
+= Drums
+Straight and plain: x=0.05 y=0.05 chaos=0 kick=0.4 snare=0.4 hat=0.45
+Busy hats: x=0.2 y=0.3 hat=0.85 kick=0.45 snare=0.4 hat_ghost=0.3
+Only kicks: x=0.1 y=0.5 kick=0.6 snare=0 hat=0.1
+Slow and wide: x=0.6 y=0.7 rate=1/8 kick=0.45 snare=0.4 hat=0.5
+Loose hands: x=0.5 y=0.4 chaos=0.45 kick=0.5 snare=0.5 hat=0.6 perc=0.3 snare_ghost=0.4
+Broken glass: x=0.85 y=0.8 chaos=0.3 kick=0.55 snare=0.6 hat=0.7 perc=0.4
+Jungle at dawn: x=0.75 y=0.35 chaos=0.2 kick=0.5 snare=0.6 hat=0.75 snare_ghost=0.5
+Latin air: x=0.35 y=0.75 kick=0.4 snare=0.25 hat=0.6 perc=0.7 shuffle=0.15
+Techno, with rims: x=0 y=0.6 kick=0.5 snare=0.1 hat=0.6 perc=0.5 chaos=0.05
+Seven against it: x=0.3 y=0.5 length=14 kick=0.5 snare=0.45 hat=0.6
+Shuffled: x=0.25 y=0.25 shuffle=0.5 kick=0.5 snare=0.45 hat=0.6
+Full of ghosts: x=0.4 y=0.3 snare=0.4 snare_ghost=0.8 hat_ghost=0.4 kick=0.45 hat=0.5
+Fill for ever: x=0.9 y=0.5 chaos=0.6 kick=0.7 snare=0.8 hat=0.8 perc=0.6
+Heartbeat: x=0.05 y=0.9 kick=0.3 snare=0.05 hat=0.05 chaos=0
+Another drummer: x=0.45 y=0.15 seed=77 chaos=0.25 kick=0.5 snare=0.5 hat=0.55 perc=0.25
+# progress
+= Progressions
+Sunrise: scale=major mood=bright c1=IV c2=I c3=V c4=VI hand=each_beat
+Pop of any summer: scale=major c1=VI c2=IV c3=I c4=V hand=eighths
+Anthem: scale=major mood=epic c1=I c2=IV c3=VI c4=V c1_kind=sus_2 c2_kind=sus_2 hand=held open=on
+Fifties: scale=major c1=I c2=VI c3=IV c4=V hand=bass_and_chord
+Blues in twelve: many=8 scale=mixolydian c1=I c2=IV c3=I c4=I c5=IV c6=I c7=V c8=I c1_kind=seventh c2_kind=seventh c3_kind=seventh c4_kind=seventh c5_kind=seventh c6_kind=seventh c7_kind=seventh c8_kind=seventh c1_change=dominant c2_change=dominant c7_change=dominant hand=off_beat
+Lament: scale=minor mood=dark c1=I c2=VII c3=VI c4=V c4_change=dominant hand=broken_down
+Andalusian night: scale=spanish mood=tense c1=IV c2=III c3=II c4=I c4_change=major hand=stabs gate=0.6
+Two chords, all night: many=2 scale=dorian c1=I c2=IV c1_kind=ninth c2_kind=ninth c1_long=8 c2_long=8 hand=off_beat
+One chord: many=1 c1_long=16 c1_kind=ninth hand=slow_roll open=on
+Trip at midnight: scale=minor mood=dark c1=I c2=IV c3=VI c4=V c1_kind=ninth c2_kind=seventh c3_kind=seventh c4_kind=seventh hand=slow_roll middle=57
+Trance, at the top: scale=minor mood=epic c1=VI c2=VII c3=I c4=I hand=off_beat gate=0.5
+Neo soul: scale=major c1=IV c2=III c3=II c4=I c1_kind=ninth c2_kind=seventh c3_kind=ninth c4_kind=ninth hand=stabs human=0.5 open=on
+Film, last scene: scale=minor mood=epic c1=I c2=III c3=VII c4=IV c4_change=major c1_long=8 c2_long=8 c3_long=8 c4_long=8 open=on hand=held
+Lullaby: scale=major mood=dreamy c1=I c2=V c3=IV c4=I c1_kind=sixth c3_kind=sixth hand=broken_up middle=67 vel=0.5
+Waltz of the snow: scale=minor mood=dreamy c1=I c2=IV c3=VII c4=III c1_long=3 c2_long=3 c3_long=3 c4_long=3 hand=bass_and_chord
+Fourths in the air: scale=dorian c1=I c2=II c3=IV c4=II c1_kind=sus_4 c2_kind=sus_4 c3_kind=sus_4 c4_kind=sus_4 hand=up_and_down
+Power: scale=minor c1=I c2=VI c3=VII c4=I c1_kind=fifth c2_kind=fifth c3_kind=fifth c4_kind=fifth hand=eighths middle=48
+Six chords: many=6 scale=major c1=I c2=III c3=VI c4=IV c5=II c6=V hand=broken_up
+# low_line
+= Lines
+Sleeper: style=only_the_root gate=1 busy=0.2 jump=0 fill=never
+Marching: style=eighths busy=1 gate=0.45 accent=0.6
+Disco fever: style=octaves busy=1 gate=0.4 accent=0.6 fill=4_bars
+Slap and run: style=funk busy=1 jump=0.4 gate=0.35 accent=0.9
+Bubbles: style=acid busy=1 slide=0.5 jump=0.5 gate=0.4 scale=minor_pentatonic
+Sub and silence: style=hip_hop busy=0.3 gate=1 slide=0.3 fill=8_bars
+Old boom: style=hip_hop busy=0.6 shuffle=0.4 gate=0.7
+Cuba: style=tumbao busy=0.6 gate=0.7 pass=0.3
+Fast and broken: style=broken busy=0.8 jump=0.3 gate=0.5
+Walks and laughs: style=walks shuffle=0.6 pass=0.9 jump=0.2 gate=0.85
+Island: style=dub busy=0.6 gate=0.7 shuffle=0.3 scale=dorian
+Iron horse: style=gallop busy=1 gate=0.4 accent=0.8 fill=2_bars
+Trance: style=off_the_beat busy=1 gate=0.45 jump=0.2
+Two octaves: style=octaves busy=0.5 jump=0.6 gate=0.6 pass=0.3
+# four_minds
+= Generators
+Slow bells: scale=major_pentatonic m1_rate=1/2 m1_steps=5 m1_hits=3 m1_gate=3 m1_low=72 m2_rate=1/4. m2_steps=7 m2_hits=3 m2_gate=3 m2_low=84
+Bass and shadow: scale=minor m1_rate=1/8 m1_steps=8 m1_hits=5 m1_low=36 m1_range=5 m1_again=8 m2_rate=1/16 m2_steps=16 m2_hits=6 m2_low=60 m2_again=16
+One that repeats itself: m2_on=off m1_rate=1/16 m1_steps=16 m1_hits=9 m1_again=16 m1_way=far_apart scale=minor
+Upward, always: m1_way=up m1_rate=1/16 m1_steps=8 m1_hits=8 m1_range=16 m2_on=off
+Falling leaves: m1_way=down m1_rate=1/8 m1_range=16 m1_low=60 m1_chance=0.7 m2_way=down m2_rate=1/8T m2_chance=0.6 human=0.5
+Fast and small: m1_rate=1/32 m1_steps=16 m1_hits=7 m1_range=3 m1_low=84 m1_vel=0.5 m2_rate=1/16 m2_steps=12 m2_hits=5 m2_range=3 scale=major_pentatonic
+Three pulses: m1_rate=1/8 m1_steps=3 m1_hits=2 m2_rate=1/8 m2_steps=5 m2_hits=2 m3_on=on m3_rate=1/8 m3_steps=7 m3_hits=2 m3_low=48 m3_range=5
+Blues that wanders: scale=blues m1_rate=1/8 m1_way=wanders shuffle=0.6 m1_steps=8 m1_hits=5 m2_on=off human=0.5
+Spanish guitar alone: scale=spanish m1_rate=1/16 m1_way=up_and_down m1_steps=16 m1_hits=11 m1_low=52 m1_range=12 m2_on=off human=0.4
+Whole tones: scale=whole_tone m1_rate=1/8 m1_steps=7 m1_hits=4 m1_way=wanders m2_rate=1/8 m2_steps=5 m2_hits=3 m2_way=up human=0.3
+Nearly nothing: m1_rate=1/2 m1_steps=7 m1_hits=2 m1_gate=2 m1_chance=0.7 m2_on=off
+# mutator
+= Lines
+Only the octaves: pitch=0 rest=0 more=0 twice=0 octave=0.8 vel=0.2 change=0.35
+Only the silences: pitch=0 octave=0 more=0 twice=0 rest=0.8 change=0.35
+Only the notes: pitch=0.9 octave=0 rest=0 more=0 twice=0 vel=0.2 change=0.35
+More and more: more=0.9 twice=0.6 rest=0 change=0.5 back=8_turns
+Less and less: rest=0.9 more=0 twice=0 change=0.5 back=8_turns
+Blues hands: scale=blues change=0.35 pitch=0.7 twice=0.3 far=5
+Five notes only: scale=minor_pentatonic change=0.4 pitch=0.8 far=5
+Stutter: twice=1 pitch=0.1 octave=0 rest=0.1 change=0.4
+Far away: far=14 pitch=1 octave=0.5 change=0.4
+Slow river: long=4_bars change=0.2 back=16_turns
+= Drums
+Small fills: pitch=0 octave=0 rest=0 more=0.8 twice=0.4 vel=0.5 change=0.2 long=2_bars back=2_turns
+Only the strength: pitch=0 octave=0 rest=0 more=0 twice=0 vel=1 change=0.7
+Holes: pitch=0 octave=0 rest=0.7 more=0.1 twice=0.2 vel=0.4 change=0.25

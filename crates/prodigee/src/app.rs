@@ -152,6 +152,8 @@ pub struct App {
     wanted: String,
     /// What the window is called now.
     title: String,
+    /// How a song without a file is called: a demo has its name.
+    pub called: Option<String>,
     /// What other programs ask for, if they are let in.
     calls: Option<Receiver<Call>>,
     #[cfg(unix)]
@@ -324,6 +326,7 @@ impl App {
             adds: false,
             wanted: String::new(),
             title: String::new(),
+            called: None,
             calls: None,
             #[cfg(unix)]
             door: None,
@@ -388,6 +391,7 @@ impl App {
         self.document = Document::new(disarmed(project), takes);
         self.sequencer = Sequencer::default();
         self.path = path;
+        self.called = None;
         let lacks = library::lacks(self.document.project(), self.document.takes());
         self.notice = (lacks > 0).then(|| format!("{lacks} recordings of this song are of the library of instruments, which is not in this computer: they are silent"));
         for voice in self.document.project().modules.iter().filter(|m| m.kind == "singer").map(|m| m.params.get("voice").copied().unwrap_or(0.0) as f64) {
@@ -399,6 +403,11 @@ impl App {
                 });
             }
         }
+    }
+
+    /// The name of the song: that of its file, or that of the demo.
+    pub fn name(&self) -> Option<String> {
+        self.path.as_ref().and_then(|p| p.file_stem()).map(|n| n.to_string_lossy().into_owned()).or_else(|| self.called.clone())
     }
 
     /// To choose a file. In the tests there is nobody to answer.
@@ -446,7 +455,7 @@ impl App {
 
     fn save(&mut self, ask: bool) {
         let known = self.path.clone().filter(|_| !ask);
-        let Some(path) = known.or_else(|| self.dialog().and_then(|d| d.add_filter("prodigee", &["prodigee"]).set_file_name("song.prodigee").save_file())) else { return };
+        let Some(path) = known.or_else(|| self.dialog().and_then(|d| d.add_filter("prodigee", &["prodigee"]).set_file_name(format!("{}.prodigee", self.name().unwrap_or("song".into()))).save_file())) else { return };
         let _ = self.save_in(path);
     }
 
@@ -687,7 +696,7 @@ impl App {
     }
 
     fn export(&mut self, ctx: &Context, how: Choices, stems: bool) {
-        let name = self.path.as_ref().and_then(|p| p.file_stem()).map_or("song".into(), |n| n.to_string_lossy());
+        let name = self.name().unwrap_or("song".into());
         let path = self.dialog().and_then(|d| if stems { d.pick_folder() } else { d.add_filter(how.ending().to_uppercase(), &[how.ending()]).set_file_name(format!("{name}.{}", how.ending())).save_file() });
         let Some(path) = path else { return };
         self.gather(true);
@@ -1740,6 +1749,7 @@ impl App {
     fn open_demo(&mut self, song: &DemoSong) {
         let (project, takes) = (song.make)();
         self.replace(project, takes, None);
+        self.called = Some(song.name.into());
         self.notice = Some(format!("{}: press space", song.name));
     }
 

@@ -737,28 +737,28 @@ fn menus(ui: &mut Ui, rect: Rect, module: &Module, project: &Project, takes: &Ta
             }
         });
     }
-    if !spec.presets.is_empty() {
+    if !spec.presets().is_empty() {
         let now = module.preset();
         let button = screen(ui, 258.0, 178.0, "preset", "Preset", now.unwrap_or("—"));
         // one after another, without opening the list
-        let at = spec.presets.iter().position(|p| Some(p.name) == now);
-        let all = spec.presets.len();
+        let at = spec.presets().iter().position(|p| Some(p.name) == now);
+        let all = spec.presets().len();
         for (n, (which, name, to)) in [(look::Icon::Up, "previous preset", at.map_or(all - 1, |i| (i + all - 1) % all)), (look::Icon::Down, "next preset", at.map_or(0, |i| (i + 1) % all))].into_iter().enumerate() {
             let spot = Rect::from_min_size(pos2(rect.left() + 417.0, rect.top() + HEAD / 2.0 - 9.0 + n as f32 * 9.0), vec2(17.0, 9.0));
             let r = ui.interact(spot, Id::unique((name, id)), Sense::click());
             r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{id} {name}")));
             look::icon(ui.painter(), Rect::from_center_size(spot.center(), Vec2::splat(11.0)), which, if r.hovered() { LIT } else { DIM });
             if r.clicked() {
-                let name = spec.presets[to].name;
+                let name = spec.presets()[to].name;
                 actions.push(Action::Edit(format!("Preset {name} in {id}"), vec![Op::Preset { id: id.clone(), name: name.into() }]));
             }
         }
         Popup::menu(&button).show(|ui| {
-            let mut groups: Vec<&str> = spec.presets.iter().map(|p| p.group).collect();
+            let mut groups: Vec<&str> = spec.presets().iter().map(|p| p.group).collect();
             groups.dedup();
             for group in groups {
                 ui.menu_button(group, |ui| {
-                    for p in spec.presets.iter().filter(|p| p.group == group) {
+                    for p in spec.presets().iter().filter(|p| p.group == group) {
                         if ui.selectable_label(now == Some(p.name), p.name).clicked() {
                             actions.push(Action::Edit(format!("Preset {} in {id}", p.name), vec![Op::Preset { id: id.clone(), name: p.name.into() }]));
                         }

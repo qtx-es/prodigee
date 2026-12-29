@@ -1,0 +1,305 @@
+# prism
+= Bass
+sub only: a_shape=0 f1_type=off sub=0.6 mode=mono e1_release=0.1 glide=0.03 level=0
+pulse floor: a_table=pulse a_shape=0.3 a_semi=-12 sub=0.4 f1_cutoff=400 f1_env=3 e2_decay=0.2 f1_drive=8 mode=mono
+metal floor: a_table=metal a_shape=0.4 a_semi=-12 a_after=push a_after_amt=0.5 sub=0.6 f1_type=lp24 f1_cutoff=900 f1_env=2 mode=mono level=-0.6
+wobble: a_unison=3 a_detune=18 sub=0.5 f1_cutoff=250 f1_reso=0.4 f1_drive=10 mode=mono m1_from=lfo1 m1_to=f1_cutoff m1_amt=0.55 lfo1_sync=1/8
+comb bass: a_table=comb a_shape=0.3 a_semi=-12 sub=0.4 f1_type=lp24 f1_cutoff=1500 f1_env=1.5 mode=mono m1_from=lfo2 m1_to=a_shape m1_amt=0.3 level=-1.2
+bowed cable: a_engine=string a_semi=-12 bow=0.6 bright=0.5 decay=4 f1_cutoff=1200 f1_drive=10 mode=mono glide=0.06 level=-0.1
+chaos below: a_table=chaos a_shape=0.3 a_semi=-12 sub=0.7 f1_type=lp12 f1_cutoff=700 f1_drive=16 mode=mono
+= Lead
+two octaves of wire: a_unison=5 a_detune=20 b_level=0.6 b_semi=12 b_shape=0.67 b_unison=3 f1_cutoff=6000 f1_env=1 mode=mono glide=0.06 echo=0.25 hall=0.2
+ringing wire: a_warp=ring a_warp_amt=0.4 f1_type=lp12 f1_cutoff=6000 mode=mono glide=0.05 echo=0.2 m1_from=env3 m1_to=a_warp_amt m1_amt=0.4 level=2
+bent mirror: a_table=sweep a_shape=0.4 a_warp=bend a_warp_amt=0.4 f1_type=lp12 f1_cutoff=7000 mode=mono glide=0.05 m1_from=lfo1 m1_to=a_warp_amt m1_amt=0.3 lfo1_rate=0.4 echo=0.25 level=-0.6
+formant whistle: a_table=classic a_shape=0.3 a_warp=formant a_warp_amt=0.6 f1_type=off mode=mono glide=0.08 m1_from=lfo1 m1_to=pitch m1_amt=0.008 lfo1_rate=5.4 hall=0.3
+square of light: a_table=pulse a_shape=0.5 a_unison=2 a_detune=9 f1_cutoff=5000 mode=mono glide=0.04 m1_from=lfo2 m1_to=a_shape m1_amt=0.35 echo=0.3 hall=0.2 level=-2.2
+fifth and fire: a_unison=4 a_detune=18 b_level=0.6 b_semi=7 b_shape=0.67 b_unison=3 f1_cutoff=4000 f1_drive=12 mode=mono glide=0.03
+= Pad
+slow metal rain: a_engine=spectral a_table=metal a_shape=0.5 a_spread=1 stretch=0.25 bright=0.4 f1_type=off e1_attack=1.2 e1_release=3 m1_from=lfo2 m1_to=bright m1_amt=0.3 hall=0.5
+sand: a_engine=cloud a_table=sweep a_shape=0.5 a_unison=8 a_spread=1 grain=0.05 f1_cutoff=4000 e1_attack=0.8 e1_release=2 m1_from=lfo2 m1_to=a_shape m1_amt=0.4 hall=0.4
+strings of nobody: a_unison=7 a_detune=18 a_spread=1 b_level=0.5 b_shape=0.67 b_semi=-12 b_unison=5 f1_type=lp12 f1_cutoff=3000 e1_attack=0.35 e1_release=1 chorus=0.4 hall=0.35
+far organ: a_table=organ a_shape=0.5 a_unison=3 a_detune=8 b_table=organ b_shape=0.2 b_level=0.5 b_semi=12 f1_cutoff=2500 e1_attack=0.5 e1_release=1.6 chorus=0.5 hall=0.5
+dispersed light: a_unison=5 a_detune=14 f1_type=disperse f1_cutoff=1200 f1_reso=0.5 f2_type=lp12 f2_cutoff=4000 e1_attack=0.6 e1_release=2 m1_from=lfo2 m1_to=f1_cutoff m1_amt=0.3 hall=0.45
+chaos asleep: a_table=chaos a_shape=0.2 a_unison=4 f1_cutoff=900 f1_reso=0.2 e1_attack=1.5 e1_release=3 m1_from=lfo2 m1_to=a_shape m1_amt=0.4 m2_from=lfo2 m2_to=f1_cutoff m2_amt=0.2 lfo2_rate=0.1 hall=0.5 level=-1.8
+long breath: a_engine=noise a_shape=0.6 b_level=0.7 b_table=vocal b_shape=0.4 b_unison=5 f1_type=bp f1_cutoff=900 f1_reso=0.3 e1_attack=1.4 e1_release=2.5 m1_from=lfo2 m1_to=f1_cutoff m1_amt=0.35 hall=0.5 level=6
+= Keys
+hollow keys: a_table=pulse a_shape=0.2 f1_type=lp12 f1_cutoff=1800 f1_env=2 e1_decay=1.5 e1_sustain=0 e1_release=0.3 chorus=0.3 level=-2.2
+bent electric: a_shape=0 a_warp=self a_warp_amt=0.3 e1_decay=2.2 e1_sustain=0 e1_release=0.3 f1_type=off m1_from=velocity m1_to=a_warp_amt m1_amt=0.4 chorus=0.35
+modal piano: a_engine=modal a_shape=0.2 bright=0.55 decay=3 b_level=0.3 b_shape=0 f1_type=off e1_release=0.4 hall=0.2 level=-9.2
+house chord: a_unison=4 a_detune=14 b_level=0.5 b_semi=12 b_shape=0.5 f1_type=lp24 f1_cutoff=900 f1_env=3 e2_decay=0.2 e1_decay=0.4 e1_sustain=0 e1_release=0.2 echo=0.2 hall=0.25 level=-0.8
+small pipes: a_table=organ a_shape=0.8 b_table=organ b_level=0.4 b_shape=0.4 b_semi=12 f1_type=off e1_attack=0.03 e1_sustain=1 e1_release=0.12 hall=0.35 level=-12.3
+= Pluck
+short metal: a_table=metal a_shape=0.3 f1_type=lp24 f1_cutoff=1500 f1_env=4 e2_decay=0.12 e1_decay=0.4 e1_sustain=0 echo=0.25 level=0.6
+wide pluck: a_unison=6 a_detune=20 a_spread=1 f1_type=lp24 f1_cutoff=700 f1_env=4.5 e2_decay=0.15 e1_decay=0.5 e1_sustain=0 e1_release=0.4 echo=0.3 hall=0.3 level=0.3
+plucked organ: a_table=organ a_shape=0.4 f1_type=lp12 f1_cutoff=2000 f1_env=2 e2_decay=0.1 e1_decay=0.3 e1_sustain=0 hall=0.2 level=1.8
+steel harp: a_engine=string a_shape=0.1 bright=0.85 decay=4 spot=0.15 f1_type=off e1_release=1.5 chorus=0.3 hall=0.4 level=5.8
+icicle: a_engine=modal a_shape=0.6 a_semi=12 bright=0.8 decay=1.5 f1_type=off e1_release=1 echo=0.35 e_time=1/8. hall=0.4
+= Motion
+running stairs: a_unison=3 a_detune=14 f1_type=lp24 f1_cutoff=1200 f1_env=2.5 e2_decay=0.15 e1_decay=0.3 e1_sustain=0.2 arp=up arp_oct=2 echo=0.3 hall=0.2 level=1
+shaken table: a_table=sweep a_unison=4 f1_cutoff=5000 e1_attack=0.05 e1_release=0.6 m1_from=lfo1 m1_to=a_shape m1_amt=0.7 lfo1_shape=random lfo1_sync=1/16 echo=0.25 hall=0.2
+cut in sixteenths: a_unison=6 a_detune=18 f1_cutoff=6000 e1_release=0.4 m1_from=lfo1 m1_to=volume m1_amt=0.8 lfo1_shape=square lfo1_sync=1/16 echo=0.2 hall=0.3 level=-11.2
+order of chance: a_table=pulse a_shape=0.4 f1_type=lp24 f1_cutoff=900 f1_reso=0.3 f1_env=3 e2_decay=0.12 e1_decay=0.25 e1_sustain=0 arp=random arp_oct=3 echo=0.35 hall=0.3 level=1.1
+filter in steps: a_unison=5 a_detune=15 f1_type=lp24 f1_cutoff=900 f1_reso=0.4 e1_attack=0.1 e1_release=0.8 m1_from=lfo1 m1_to=f1_cutoff m1_amt=0.6 lfo1_shape=random lfo1_sync=1/8 hall=0.3
+# donna
+= Pads
+Midnight balcony: wave1=saw wave2=saw semi2=0.1 cutoff=600 env=1.5 f_attack=1.5 f_sustain=0.5 a_attack=0.9 a_release=2.5 stack=2 spread=0.9 hall=0.5 chorus=0.4
+Square velvet: wave1=pulse wave2=pulse width=0.4 semi2=-0.08 filter=low_12 cutoff=1200 env=0.5 a_attack=0.6 a_release=2 width2=0.4 rate2=0.3 spread=0.8 chorus=0.5 hall=0.35 level=-14.1
+Triangle snow: wave1=triangle wave2=triangle oct2=1 level2=0.4 cutoff=3000 env=0 a_attack=0.8 a_release=3 stack=2 detune=8 spread=1 hall=0.6
+Vowel curtain: wave1=saw wave2=saw filter=vowel cutoff=700 reso=0.4 env=0 cut2=0.8 rate2=0.12 a_attack=0.8 a_release=2 stack=2 spread=0.9 hall=0.5 level=-9.6
+Comb of the wings: wave1=swarm level2=0 filter=comb cutoff=300 reso=0.5 env=0.5 f_attack=2 a_attack=1 a_release=2.5 spread=0.9 hall=0.5
+= Keys
+Small brass: wave1=saw level2=0.5 cutoff=500 env=3 f_attack=0.04 f_decay=0.4 f_sustain=0.4 a_attack=0.01 a_release=0.15
+Stage organ: wave1=sine wave2=sine oct2=1 wave3=sine semi3=7 level3=0.4 filter=off a_sustain=1 a_release=0.06 chorus=0.5 nerves=0.1 level=-12.9
+Stab of the overture: wave1=saw wave2=saw oct3=0 semi3=7 wave3=saw level3=0.5 cutoff=900 env=3.5 f_decay=0.2 f_sustain=0 a_decay=0.35 a_sustain=0 a_kind=snappy f_kind=snappy hall=0.25 level=0.7
+Soft hammer: wave1=triangle wave2=saw level2=0.25 cutoff=1500 env=1.5 f_decay=0.5 f_sustain=0 a_decay=2 a_sustain=0 chorus=0.3 level=-0.4
+Harpsichord of wire: wave1=pulse width=0.15 wave2=pulse oct2=1 level2=0.5 filter=high cutoff=300 env=0 a_decay=0.9 a_sustain=0 a_release=0.1
+= Basses
+Low velvet: wave1=saw oct1=-1 wave2=saw oct2=-1 cutoff=320 env=2 mode=legato glide=0.04 spread=0 level=-0.7
+Cascade bass: wave1=pulse oct1=-1 wave2=saw oct2=-1 filter=cascade_low_24 cutoff=300 reso=0.4 env=3 f_decay=0.25 f_sustain=0.1 mode=mono spread=0 drive=8
+Snappy: wave1=saw oct1=-1 wave2=pulse oct2=-1 filter=ladder_24 cutoff=250 env=4 f_kind=snappy a_kind=snappy f_decay=0.12 f_sustain=0 a_decay=0.5 a_sustain=0.2 mode=mono spread=0 level=1.8
+Two that quarrel: oct1=-1 oct2=-1 semi2=0.25 cutoff=600 env=0.5 mode=mono a_sustain=1 spread=0.3 drive=6
+FM of the orchestra pit: wave1=sine oct1=-1 wave2=sine oct2=0 level2=0 cross=0.4 filter=low_24 cutoff=2000 env=1 mode=mono spread=0
+Sub and pulse: wave1=pulse oct1=-1 width=0.3 wave2=sine oct2=-2 cutoff=450 env=1.5 mode=mono spread=0
+= Leads
+Sync, first act: sync=on wave1=saw wave2=saw semi2=7 level1=0.2 f_pitch=12 f_decay=0.8 cutoff=6000 env=0.5 mode=legato glide=0.04 echo=0.2 level=-0.7
+Whistling prompter: wave1=sine level2=0 noise=0.03 cutoff=8000 env=0 pitch1=0.06 late1=0.5 mode=legato glide=0.1 hall=0.4 a_attack=0.03 level=-1.3
+Three in line: wave3=saw oct3=0 level3=0.7 detune=16 stack=2 cutoff=3500 env=1.5 mode=legato glide=0.05 echo=0.25 hall=0.2
+Ring of the soprano: ring=0.6 wave1=sine wave2=saw semi2=12 cutoff=5000 env=0.5 mode=mono glide=0.05 hall=0.3 level=-1.6
+Biting tenor: filter=bite_low cutoff=900 reso=0.6 env=3 f_decay=0.6 drive=10 mode=legato glide=0.05 pitch1=0.04 late1=0.4 level=-2.1
+= Strange
+Curtain falls: f_pitch=-24 f_decay=2.5 f_sustain=1 wave1=swarm cutoff=3000 env=-2 a_decay=3 a_sustain=0 a_release=1 hall=0.5
+Rats behind the scenery: lfo1=random rate1=13 pitch1=0.8 wave1=pulse width=0.1 filter=band cutoff=2500 reso=0.4 env=0 hall=0.4 level2=0 level=-1.1
+Wind machine: noise=1 level1=0 level2=0 filter=band cutoff=700 reso=0.6 env=0 cut2=1.5 rate2=0.15 lfo2=random a_attack=1.5 a_release=2 hall=0.4 level=3
+# steeple
+= Leads
+Nine voices at once: a_many=9 a_detune=0.5 b_level=0.5 b_many=9 b_detune=0.4 full=0.5 echo=0.25 hall=0.3
+Small and sharp: a_way=moved a_x=0.4 a_many=1 mode=legato glide=0.04 cutoff=7000 echo=0.2 level=1.1
+Steps of stone: a_way=steps a_x=0.4 a_many=3 cutoff=8000 mode=mono glide=0.03 echo=0.25 e_time=1/8. m1_from=lfo_2 m1_to=a:_shape m1=0.4 level=0.6
+Multiplied: a_way=multiplied a_x=0.5 a_many=5 a_detune=0.25 full=0.3 mode=legato glide=0.04 hall=0.25 level=2.4
+Anthem: a_many=7 a_detune=0.35 b_level=0.6 b_oct=1 c_level=0.5 c_wave=saw d_level=0.12 full=0.6 hall=0.4 echo=0.2 cutoff2=120
+Breath and tower: a_way=breath a_x=0.3 a_level=0.4 b_level=0.8 b_oct=0 b_wave=sine b_many=1 mode=legato glide=0.08 hall=0.5 cutoff=5000
+= Keys
+Wide stab: a_many=9 a_detune=0.35 a_decay=0.35 a_sustain=0 f_decay=0.2 filter=ladder_24 cutoff=900 env=4 hall=0.3 hit=together level=0
+Piano of the square: a_wave=piano a_many=3 a_detune=0.12 a_decay=2 a_sustain=0 b_level=0.3 b_wave=bell_1 b_many=1 cutoff=9000 hall=0.3 level=-0.4
+Organ below the bells: a_wave=organ a_many=2 a_detune=0.1 b_level=0.35 b_wave=bright_organ b_many=1 a_attack=0.01 a_sustain=1 a_release=0.1 chorus=0.4 level=-2.4
+Vibes, thick: a_wave=vibes_1 a_many=5 a_detune=0.15 a_decay=2.5 a_sustain=0 a_release=1 chorus=0.3 hall=0.35 level=-0.3
+Plucked in triplets: a_many=5 a_detune=0.25 filter=ladder_24 cutoff=700 env=4.5 f_decay=0.12 a_decay=0.4 a_sustain=0 echo=0.4 e_time=1/4T hall=0.25 level=6
+= Pads
+Evening bells: a_wave=bell_2 a_many=5 a_detune=0.2 a_attack=0.8 a_release=3 b_level=0.4 b_wave=voice b_oct=0 hall=0.6 cutoff=5000
+Wall of strings: a_wave=strings_1 a_many=7 a_detune=0.25 b_level=0.5 b_wave=strings_3 b_oct=0 b_many=5 a_attack=0.4 a_release=1.2 cutoff=4500 hall=0.4 level=-2.8
+Opening gate: a_many=9 a_detune=0.35 filter=ladder_24 cutoff=250 m1_from=env_2 m1_to=cutoff_1 m1=0.7 f_attack=4 f_decay=4 f_sustain=0.6 a_attack=0.3 a_release=2 hall=0.45 level=-0.8
+Voices over the roofs: a_wave=voice a_many=7 a_detune=0.2 a_attack=0.7 a_release=2 b_level=0.35 b_wave=voice b_oct=1 hall=0.65 chorus=0.3 cutoff=5000 level=-2.4
+Moved clouds: a_way=moved a_x=0.3 a_many=5 a_detune=0.2 m1_from=lfo_2 m1_to=a:_shape m1=0.5 rate2=0.1 a_attack=0.8 a_release=2.2 cutoff=3500 hall=0.5
+= Basses
+One saw below: a_oct=-1 a_many=1 c_level=0.6 cutoff=700 filter=ladder_24 env=2.5 cutoff2=30 mode=mono hall=0 level=3.6
+Forced below: a_way=forced a_oct=-1 a_x=0.4 a_many=1 m1_from=env_2 m1_to=a:_shape m1=0.5 f_decay=0.2 c_level=0.7 cutoff2=30 cutoff=4000 mode=mono hall=0
+Festival bass: a_oct=-1 a_many=5 a_detune=0.3 a_wide=0.6 c_level=0.7 cutoff2=30 drive=0.4 full=0.4 filter=ladder_24 cutoff=1800 env=2 mode=mono hall=0
+Rough bell bass: a_wave=rough_1 a_oct=-1 a_many=1 c_level=0.6 cutoff2=30 filter=bite_low cutoff=600 reso=0.4 env=2 mode=mono hall=0 level=-0.6
+= Effects
+Rise: a_way=breath a_x=0.6 b_level=0.5 b_many=9 b_detune=0.7 filter=high cutoff=200 m1_from=env_2 m1_to=cutoff_1 m1=0.8 f_attack=6 f_sustain=1 a_attack=2 a_release=1 hall=0.6 level=4.3
+Fall of a tower: a_many=9 a_detune=0.8 m1_from=env_2 m1_to=pitch m1=-0.8 f_attack=3 f_sustain=1 a_decay=4 a_sustain=0.2 a_release=2 hall=0.6
+Crowd of birds: a_way=multiplied a_oct=2 a_x=0.6 m1_from=lfo_1 m1_to=pitch m1=0.5 lfo1=random rate1=12 hall=0.6 echo=0.4
+# basil
+= Keys
+Soft leaf: o1_much=0.3 e1_decay=2 e1_sustain=0 c1_from=env_2 c1_to=bend_1 c1=0.4 c2_from=osc_2 c2_to=phase_1 c2=0.12 hall=0.2 chorus=0.2 level=-1.7
+Bell leaf: o1_much=0 o2_semi=31 c1_from=osc_2 c1_to=phase_1 c1=0.35 c2_from=env_2 c2_to=level_2 c2=0.3 f1=off e1_decay=3 e1_sustain=0 e1_release=1.5 hall=0.35
+Dry branch: o1_bend=square o1_much=0.5 e1_decay=0.5 e1_sustain=0 c1_from=env_2 c1_to=bend_1 c1=0.6 e2_decay=0.12 e2_sustain=0 f1_freq=2500 level=0
+Pressed flowers: o1_bend=two_saws o1_much=0.5 o3_level=0.5 o3_much=0.4 f1_freq=1200 f1_env=2.5 e2_decay=0.3 e2_sustain=0 e1_decay=1.4 e1_sustain=0 chorus=0.4 hall=0.2 level=-2.7
+= Leads
+Splits that climb: o1_splits=3 o1_door=half o1_much=0.3 c1_from=env_2 c1_to=splits_1 c1=0.5 e2_decay=1 f1=off mode=legato glide=0.05 echo=0.2 level=-2.4
+Thorn: o1_much=0.9 o1_other=0.3 c1_from=osc_1 c1_to=phase_1 c1=0.35 f1_freq=5000 mode=legato glide=0.04 echo=0.2 hall=0.15 level=4.1
+Pulse of sap: o1_bend=pulse o1_much=0.7 c1_from=lfo_2 c1_to=bend_1 c1=0.25 l2_rate=0.6 f1_freq=4000 mode=legato glide=0.05 chorus=0.3 level=3.5
+Reed in the pond: o1_bend=square o1_much=0.35 c1_from=lfo_1 c1_to=all_pitches c1=0.02 l1_rate=5.2 e1_attack=0.05 e1_sustain=0.9 mode=legato glide=0.04 hall=0.3 level=-2.5
+Two stems crossed: o1_much=0.6 o4_level=0.5 o4_much=0.5 f1_freq=3500 f1_env=1 mode=mono glide=0.03 echo=0.15 level=-1.2
+= Basses
+Root in clay: o1_semi=-12 o1_much=0.7 f1=ladder_24 f1_freq=350 f1_env=2.5 e2_decay=0.25 mode=mono hall=0 level=1.4
+Root and stone: o1_semi=-12 o1_much=0.2 o2_semi=0 c1_from=osc_2 c1_to=phase_1 c1=0.4 c2_from=env_2 c2_to=bend_1 c2=0.6 e2_decay=0.15 f1_freq=2500 mode=mono hall=0 level=-1.4
+Chewing worm: o1_semi=-12 o1_splits=4 o1_door=bell o1_much=0.5 c1_from=lfo_1 c1_to=splits_1 c1=0.6 l1_sync=1/8 e1_sustain=1 f1_freq=2000 mode=mono hall=0 level=0.8
+Deep square: o1_semi=-12 o1_bend=square o1_much=0.8 f1_freq=500 f1_env=1.5 mode=mono hall=0 glide=0.03 level=-1.7
+= Pads
+Moss: o1_much=0.4 o3_level=0.7 o3_much=0.5 o3_fine=11 f1_freq=900 f1_env=1 e2_attack=1.5 e2_sustain=0.5 e1_attack=0.9 e1_release=2.5 chorus=0.5 hall=0.5
+Leaves that turn: o1_much=0.5 o3_level=0.6 c1_from=lfo_2 c1_to=bend_1 c1=0.4 c2_from=lfo_2 c2_to=bend_3 c2=-0.4 l2_rate=0.12 f1_freq=3000 e1_attack=0.7 e1_release=2 chorus=0.4 hall=0.45
+Night in the glasshouse: o1_bend=bell o1_much=0.5 o1_splits=3 o3_level=0.5 o3_bend=bell o3_much=0.4 f1_freq=2000 f1_env=0 e1_attack=1.2 e1_release=3 hall=0.6 chorus=0.3 level=-0.9
+Fog on the lawn: o1_much=0.15 o3_level=0.8 o3_much=0.2 o4_level=0.3 f1_freq=700 c1_from=noise c1_to=phase_1 c1=0.05 e1_attack=1.5 e1_release=3 hall=0.6
+= Strange
+Seed that explodes: c1_from=osc_3 c1_to=phase_1 c1=0.9 c2_from=osc_1 c2_to=phase_3 c2=0.7 o3_semi=5 e1_decay=1 e1_sustain=0 hall=0.4 echo=0.3 level=6
+Frogs: o1_keyboard=on o1_splits=9 o1_door=bell c1_from=lfo_1 c1_to=splits_1 c1=0.8 l1=random l1_rate=7 c2_from=lfo_1 c2_to=volume c2=0.6 e1_sustain=1 f1_freq=2500 hall=0.4
+Lawn mower: o1_semi=-24 o1_much=1 c1_from=lfo_1 c1_to=all_pitches c1=0.05 l1=random l1_rate=20 c2_from=noise c2_to=phase_1 c2=0.4 f1_freq=1500 e1_attack=0.4 level=6
+# plush
+= Keys
+Pillow piano: l1_wave=triangle l1_cutoff=2500 l1_decay=1.6 l1_sustain=0 l2_wave=sine l2_oct=0 l2_decay=2.2 l2_sustain=0 l2_level=-4 hall=0.4
+Woollen organ: l1_wave=sine l1_filter=off l1_amp=key l2_wave=sine l2_oct=1 l2_filter=off l2_amp=key l2_level=-6 l3_on=on l3_wave=sine l3_oct=-1 l3_filter=off l3_amp=key chorus=0.5 level=-13.4
+Brass band of felt: l1_cutoff=600 l1_env=3 l1_attack=0.03 l1_pan=-0.3 l2_oct=0 l2_tune=0.08 l2_cutoff=500 l2_env=3 l2_attack=0.05 l2_pan=0.3 l3_on=on l3_cutoff=700 l3_level=-10 hall=0.4
+Stabs in a blanket: l1_cutoff=700 l1_env=4 l1_decay=0.18 l1_sustain=0 l2_oct=0 l2_tune=7 l2_cutoff=600 l2_env=3.5 l2_decay=0.2 l2_sustain=0 l2_level=-3 l1_echo=0.5 l2_echo=0.5 level=2
+= Pads
+Six in the dark: l1_attack=1 l1_release=2.5 l1_cutoff=500 l1_pan=-0.7 l2_attack=1.3 l2_release=2.5 l2_oct=0 l2_cutoff=600 l2_pan=0.7 l3_on=on l3_oct=0 l3_attack=2 l3_release=3 l3_cutoff=900 l3_level=-6 l7_on=on l7_attack=1 l7_release=2 l7_cutoff=300 l7_level=-8 hall=0.7 level=-11
+Heavy eyelids: l1_wave=swarm l1_filter=low_12 l1_cutoff=900 l1_attack=1.4 l1_release=3 l2_wave=triangle l2_attack=0.8 l2_release=3 hall=0.8 chorus=0.4 level=-9.1
+Bright quilt: l1_wave=swarm l1_cutoff=5000 l1_env=0 l1_attack=0.5 l1_release=1.5 l1_pan=-0.4 l2_wave=swarm l2_oct=0 l2_cutoff=4000 l2_env=0 l2_attack=0.6 l2_release=1.5 l2_pan=0.4 l3_on=on l3_wave=swarm l3_attack=0.9 l3_release=2 l3_level=-10 hall=0.6
+Voices of wool: l1_filter=vowel l1_cutoff=700 l1_env=0 l1_attack=0.5 l1_release=1.6 l1_pan=-0.3 l2_oct=0 l2_filter=vowel l2_cutoff=900 l2_env=0 l2_attack=0.7 l2_release=1.6 l2_pan=0.3 hall=0.7 chorus=0.3
+= Arpeggios
+Sewing machine: l1_arp=as_played l1_step=1/16 l1_decay=0.12 l1_sustain=0 l1_env=4 l1_cutoff=600 l2_arp=up l2_step=1/8 l2_decay=0.25 l2_sustain=0 l1_echo=0.4 level=2
+Three clocks: l1_arp=up l1_step=1/16 l1_decay=0.15 l1_sustain=0 l1_pan=-0.6 l2_arp=down l2_step=1/8T l2_oct=1 l2_decay=0.2 l2_sustain=0 l2_level=-4 l3_on=on l3_arp=random l3_step=1/8. l3_decay=0.3 l3_sustain=0 l3_pan=0.6 l3_level=-5 l1_echo=0.4 l3_echo=0.5 level=2.1
+Bass and stairs: l1_arp=up_and_down l1_octaves=2 l1_step=1/16 l1_decay=0.15 l1_sustain=0 l2_mode=mono l2_wave=saw l2_oct=-1 l2_filter=ladder_24 l2_cutoff=350 l2_env=2.5 l2_arp=all l2_step=1/8 l2_gate=0.5 l2_echo=0 l2_hall=0 level=1.5
+Sparks on velvet: l1_attack=0.5 l1_release=1.5 l1_cutoff=900 l2_wave=sine l2_oct=2 l2_arp=random l2_octaves=2 l2_step=1/16 l2_decay=0.2 l2_sustain=0 l2_echo=0.7 l2_level=-5 hall=0.6
+= Splits
+Bass and bells: l2_high=52 l2_mode=mono l2_filter=ladder_24 l2_cutoff=300 l2_env=3 l2_sustain=0.3 l2_hall=0 l2_echo=0 l1_low=53 l1_wave=sine l1_oct=1 l1_filter=off l1_decay=2 l1_sustain=0 l1_hall=0.6
+Pad below, lead above: l2_high=59 l2_oct=0 l2_attack=0.5 l2_release=1.5 l2_cutoff=900 l1_low=60 l1_mode=legato l1_glide=0.06 l1_cutoff=3000 l1_sustain=0.8 l1_echo=0.5
+= Leads
+Fifths in felt: l1_mode=legato l1_glide=0.04 l1_cutoff=2500 l1_sustain=0.8 l2_mode=legato l2_glide=0.04 l2_oct=0 l2_tune=7 l2_cutoff=2000 l2_sustain=0.8 l2_level=-4 l1_echo=0.4
+Choir of one key: l1_mode=mono l1_wave=swarm l1_cutoff=7000 l1_env=0 l1_sustain=1 l2_mode=mono l2_wave=swarm l2_oct=0 l2_cutoff=6000 l2_env=0 l2_sustain=1 l2_tune=0.1 l3_on=on l3_mode=mono l3_wave=swarm l3_cutoff=8000 l3_sustain=1 l3_level=-8 l1_echo=0.4 hall=0.6
+Whistle on the couch: l1_mode=legato l1_wave=sine l1_filter=off l1_sustain=1 l1_glide=0.08 l2_on=off vibrato=0.1 rate=5.4 l1_hall=0.7 l1_echo=0.4
+= Basses
+Sofa bass: l1_oct=-1 l1_mode=mono l1_filter=ladder_24 l1_cutoff=350 l1_env=2.5 l1_sustain=0.3 l1_hall=0 l1_echo=0 l2_wave=sine l2_oct=-1 l2_mode=mono l2_sustain=1 l2_hall=0 l2_echo=0 level=-0.6
+Three below: l1_oct=-1 l1_mode=mono l1_cutoff=500 l1_pan=-0.3 l1_hall=0 l1_echo=0 l2_mode=mono l2_tune=0.12 l2_cutoff=500 l2_pan=0.3 l2_hall=0 l2_echo=0 l7_on=on l7_wave=sine l7_oct=-2 l7_mode=mono l7_hall=0 l7_echo=0 l7_sustain=1
+Rubber cushion: l1_oct=-1 l1_mode=mono l1_wave=pulse l1_filter=bite_low l1_cutoff=250 l1_reso=0.5 l1_env=3.5 l1_decay=0.15 l1_sustain=0 l1_hall=0 l1_echo=0 l2_mode=mono l2_wave=sine l2_sustain=0.6 l2_hall=0 l2_echo=0 level=-2.7
+# lightyear
+= Pads
+Slow orbit: a_attack=1 a_release=3 mix=0.5 w_deep=0.6 w_rate=0.08 w_many=0.7 crowd=0.6 wide=0.9 cutoff=1800 hall=0.6
+Red shift: a_fall=9 b_semi=-12 mix=0.4 a_attack=0.8 a_release=2.5 cutoff=700 f_env=1 f_attack=2 f_sustain=0.5 crowd=0.5 hall=0.5 chorus=0.3
+Hole in the sky: lens=hole cutoff=1200 f_lfo=1.5 rate=0.1 a_attack=0.8 a_release=2 crowd=0.7 wide=1 hall=0.5
+Vowels of the moon: lens=vowel cutoff=800 f_lfo=0.8 rate=0.15 a_attack=0.6 a_release=2 crowd=0.4 hall=0.5 late=0.2 level=-1
+Dust of rings: loose=0.7 crowd=0.8 wide=1 a_fall=4 cutoff=4000 a_attack=1.2 a_release=3 hall=0.6 level=-10.5
+Every third star: a_every=3 b_every=5 b_semi=12 mix=0.5 a_attack=0.7 a_release=2.5 cutoff=5000 chorus=0.4 hall=0.5
+= Bells
+Bell of frost: a_stiff=0.6 a_every=2 b_stiff=0.8 b_semi=12 mix=0.4 leave=0.6 a_decay=3 a_sustain=0 a_release=2 lens=off hall=0.4 start=together level=-2.1
+Broken bell: a_uneven=0.6 a_stiff=0.4 leave=0.5 a_decay=2.5 a_sustain=0 a_release=1.5 lens=off hall=0.4 level=-1.9
+Low gong: a_space=1.6 a_stiff=0.3 a_uneven=0.3 leave=0.4 a_decay=6 a_sustain=0 a_release=4 cutoff=3500 hall=0.6
+Tiny planets: a_every=4 b_every=3 b_semi=24 mix=0.5 leave=0.8 a_decay=1.2 a_sustain=0 a_release=0.8 lens=off echo=0.35 hall=0.4 level=2
+= Keys
+Glass keys: a_fall=10 a_stiff=0.15 leave=0.7 a_decay=2.5 a_sustain=0 lens=low cutoff=4000 f_env=1.5 hall=0.2 start=together
+Hollow organ: a_every=2 a_fall=5 b_every=1 b_semi=12 mix=0.3 a_sustain=1 a_release=0.08 f_env=0 cutoff=5000 chorus=0.4
+Electric star: a_touch=0.6 a_place=0.1 a_fall=8 leave=0.4 a_decay=2.4 a_sustain=0 a_release=0.4 cutoff=3000 v_bright=2.5 chorus=0.35 start=together level=-1.4
+Harp of light: a_fall=5 a_touch=0.7 a_place=0.07 leave=0.7 a_decay=1.6 a_sustain=0 a_release=1 lens=off echo=0.25 hall=0.35 start=together level=-1.3
+= Leads
+One bright line: a_fall=4 crowd=0.3 cutoff=5000 f_env=1 mode=legato glide=0.05 vibrato=0.08 rate=5.4 echo=0.25 hall=0.2
+Comb of light: lens=comb cutoff=400 f_lfo=1 rate=0.3 a_fall=4 mode=legato glide=0.05 echo=0.25 level=-0.7
+Falling into the other: between=A_falls_to_B b_semi=7 b_fall=5 mix=0.5 m_env=0.6 f_decay=1 mode=mono glide=0.04 cutoff=5000 hall=0.25
+= Basses
+Sub planet: a_fall=14 b_fall=8 b_semi=0 cutoff=500 f_env=1.5 crowd=0 wide=0 mode=mono hall=0 start=together level=-0.9
+Growl of a comet: a_fall=4 lens=band cutoff=500 peak=0.4 f_lfo=2 sync=1/8 mode=mono wide=0.2 hall=0 crowd=0.2 level=0.4
+Punch of light: a_fall=5 cutoff=300 f_env=4 f_decay=0.12 f_sustain=0 a_decay=0.6 a_sustain=0.4 slope=30 mode=mono wide=0 hall=0 start=together level=1
+= Rhythm
+Pulsar: w_deep=1 w_many=3 w_rate=2 f_lfo=2 sync=1/8 lfo=square cutoff=1500 a_release=0.3 echo=0.3 hall=0.3
+Eclipse in quarters: m_lfo=0.9 sync=1/4 between=B_hides_A b_semi=7 mix=0.4 cutoff=4000 echo=0.2 hall=0.3 level=-11.9
+= Voices
+Crowd behind the glass: lens=vowel cutoff=600 f_env=1 f_attack=0.6 f_sustain=0.5 crowd=0.9 loose=0.4 a_attack=0.5 a_release=1.5 wide=0.9 hall=0.6 vibrato=0.05 rate=5
+# crossroads
+= Keys
+Two pianos: a_sound=grand b_sound=upright b_fine=6 b_cutoff=18000 c_sound=tines c_level=-6 d_sound=wave_glass d_level=-8 x=0.35 y=0.2 hall=0.25 level=-1.7
+Harpsichord and shadow: a_sound=harpsichord b_sound=harp c_sound=strings c_rise=0.3 c_level=-6 d_sound=wave_harpsichord x=0.25 y=0.3 hall=0.3
+Church and square: a_sound=church b_sound=chapel b_cutoff=18000 c_sound=accordion d_sound=wave_organ x=0.4 y=0.4 hall=0.5
+Bells over piano: a_sound=grand b_sound=handbells b_cutoff=18000 b_level=-10 c_sound=glockenspiel c_level=-12 d_sound=wave_bell_1 d_level=-8 x=0.4 y=0.3 hall=0.4 e1_release=0.8 level=0.6
+= Orchestra
+Low and slow: a_sound=cellos b_sound=basses b_cutoff=18000 c_sound=horn d_sound=trombone x=0.4 y=0.35 p_wheel=0.5 e1_attack=0.15 e1_release=0.8 hall=0.5 chorus=0
+High and thin: a_sound=violins b_sound=violins_trem b_cutoff=18000 c_sound=flute d_sound=piccolo d_level=-8 x=0.4 y=0.3 e1_attack=0.1 e1_release=0.6 hall=0.5 chorus=0
+Wood and reeds: a_sound=clarinet b_sound=oboe b_cutoff=18000 c_sound=bassoon d_sound=flute x=0.45 y=0.45 hall=0.35 chorus=0 path=wander p_size=0.4
+Pizzicato in the park: a_sound=violins_pizz b_sound=violas_pizz b_cutoff=18000 c_sound=cellos_pizz d_sound=harp x=0.45 y=0.45 hall=0.35 chorus=0 level=-1.2
+Trembling: a_sound=violins_trem b_sound=violas_trem b_cutoff=18000 c_sound=cellos_trem d_sound=basses_trem d_cutoff=18000 x=0.5 y=0.5 hall=0.5 chorus=0 e1_attack=0.2 e1_release=0.6
+Short brass: a_sound=trumpet_stac b_sound=horn_stac b_cutoff=18000 c_sound=trombone_stac d_sound=tuba_stac d_cutoff=18000 x=0.45 y=0.5 hall=0.35 chorus=0 level=0.1
+= Pads
+Strings into glass: a_sound=strings b_sound=wave_glass c_sound=wave_strings_2 c_cutoff=3000 d_sound=wave_voice x=0.2 y=0.3 path=there_and_back p_rate=0.08 p_size=0.8 e1_attack=0.5 e1_release=1.8 hall=0.6
+Horns at sea: a_sound=horn b_sound=wave_muted_brass c_sound=wave_swarm c_cutoff=900 d_sound=cellos x=0.35 y=0.35 path=circle p_rate=0.07 e1_attack=0.5 e1_release=1.6 hall=0.7
+Winds and noise: a_sound=winds b_sound=wave_noise b_cutoff=1500 b_level=-14 c_sound=flute d_sound=wave_voice x=0.35 y=0.4 path=wander p_rate=0.1 e1_attack=0.5 e1_release=1.6 hall=0.6 level=-2.5
+Dark crossing: a_sound=wave_saw a_cutoff=600 b_sound=wave_sub b_level=-4 c_sound=basses d_sound=wave_voice d_cutoff=900 x=0.4 y=0.5 path=eight p_rate=0.06 p_size=0.8 e1_attack=1 e1_release=2.5 hall=0.6 level=-1.8
+= Rhythm
+Three and three: a_sound=wave_swarm a_cutoff=3500 b_sound=wave_organ c_sound=wave_brass c_cutoff=2500 d_sound=wave_glass x=0.45 y=0.4 g_way=x-xx-xx- path=circle p_sync=2_bars echo=0.3 hall=0.3
+Walking marimba: a_sound=marimba b_sound=kalimba b_cutoff=18000 c_sound=xylophone c_level=-6 d_sound=vibes x=0.4 y=0.4 arp=up_and_down a_oct=2 a_step=1/16 path=eight p_sync=2_bars echo=0.25 hall=0.3 chorus=0 level=1.6
+Plucks in a line: a_sound=dantranh b_sound=zither b_cutoff=18000 c_sound=nylon d_sound=harp x=0.45 y=0.45 arp=as_played a_step=1/16 a_oct=2 echo=0.35 hall=0.35 chorus=0 level=0.8
+Gate of the chapel: a_sound=wave_voice b_sound=church b_cutoff=4000 c_sound=strings d_sound=wave_organ x=0.4 y=0.4 g_way=xxx-xxx- g_step=1/16 echo=0.3 hall=0.45
+= Leads
+Trumpet and wire: a_sound=trumpet b_sound=wave_saw b_cutoff=5000 b_level=-4 c_sound=sax d_sound=wave_brass x=0.4 y=0.3 mode=legato glide=0.05 echo=0.2 hall=0.3 level=0.5
+Bow of the east: a_sound=erhu b_sound=violin b_cutoff=18000 c_sound=wave_sine c_level=-8 d_sound=recorder d_level=-6 x=0.3 y=0.2 mode=legato glide=0.06 hall=0.4 chorus=0 level=-0.7
+Harmonica at dusk: a_sound=harmonica b_sound=accordion b_cutoff=18000 b_level=-6 c_sound=wave_sax c_level=-8 d_sound=clarinet x=0.3 y=0.3 mode=mono hall=0.35 echo=0.15 chorus=0 level=3.7
+= Voices
+Voices and horns: a_sound=wave_voice b_sound=horn b_cutoff=18000 c_sound=wave_voice c_semi=12 c_level=-6 d_sound=strings x=0.4 y=0.4 e1_attack=0.3 e1_release=1.2 hall=0.6
+= Basses
+Plucked and driven: a_sound=upright_bass b_sound=wave_bass b_cutoff=1500 b_wide=0 c_sound=basses_pizz d_sound=wave_sub d_wide=0 x=0.4 y=0.4 mode=mono hall=0 chorus=0 level=4
+Low synth square: a_sound=wave_square a_semi=-12 a_cutoff=700 a_wide=0 b_sound=wave_sub b_semi=-12 b_wide=0 c_sound=wave_saw c_semi=-12 c_cutoff=500 c_wide=0.2 d_sound=wave_rough_1 d_semi=-12 d_cutoff=600 d_wide=0 x=0.4 y=0.4 mode=mono f_env=1 hall=0 chorus=0 level=0.4
+= Plucked
+Six wooden boxes: a_sound=nylon b_sound=archtop b_cutoff=18000 c_sound=harp c_level=-4 d_sound=kalimba d_level=-4 x=0.4 y=0.3 p_vel=0.3 hall=0.3 echo=0.1 chorus=0.2 level=1.3
+Muted wires: a_sound=electric_mute b_sound=bass b_cutoff=18000 c_sound=dantranh c_level=-4 d_sound=violins_pizz x=0.35 y=0.3 echo=0.3 e_time=1/8. hall=0.2 level=0.6
+Steel pan holiday: a_sound=steelpan b_sound=marimba b_cutoff=18000 c_sound=kalimba d_sound=vibes x=0.3 y=0.3 echo=0.15 hall=0.25 chorus=0.2 level=1.5
+# neighbours
+= Rock
+Radio rock: snare_snap=0.3 snare_high=3 kick_low=3 kick_high=3 b_glue=0.5 b_beside=0.3 room=-12 b_high=2 level=-0.3
+Garage, one microphone: close=-24 over=2 o_wide=0 room=-6 r_crush=0.5 b_dirt=0.4 level=6.6
+Seventies: toms_ring=0.5 snare_tune=-3 snare_ring=0.4 kick_ring=0.5 room=-20 b_dirt=0.3 b_high=-2 b_low=2 level=3.5
+Arena: room=-2 r_far=20 r_size=1 r_crush=0.4 toms_low=3 kick_low=3 level=3.4
+Tuned down: snare_tune=-5 kick_tune=-3 toms_tune=-4 snare_low=3 room=-8 level=3.2
+High and tight: snare_tune=4 snare_ring=0.5 toms_tune=3 room=-22 snare_snap=0.4 b_glue=0.4 level=4.4
+Heavy hitter: harder=0.7 vel=0.4 b_beside=0.4 room=-7 r_crush=0.5 level=1.2
+= Dry
+Studio, close: room=-40 over=-14 wires=0.1 b_glue=0.35 level=5
+Loop from a record: close=-3 over=-6 o_wide=0.2 b_dirt=0.7 b_glue=0.7 b_high=-7 b_low=3 snare_tune=1 room=-16 level=5.4
+Dead seventies funk: kick_ring=0.25 snare_ring=0.3 toms_ring=0.3 hats_ring=0.6 over=-10 room=-30 snare_tune=2 b_glue=0.5 level=4.7
+= Jazz
+Ride on the left: kit=jazz metal_pan=-0.4 hats_pan=0.4 over=0 room=-10 vel=1 level=2
+Ballad brushes: kit=brushes harder=-0.5 vel=1 over=0 room=-6 r_far=10 r_size=0.7 b_glue=0.1 b_dirt=0 level=4
+Be quick: kit=jazz kick_tune=3 snare_tune=3 snare_ring=0.6 over=-2 room=-14 level=2
+= Metal
+Machine gun: kit=metal kick_snap=1 kick_ring=0.4 kick_high=8 human=0.05 vel=0.4 snare_high=4 room=-20 b_glue=0.6 level=1.7
+Black wood: kit=metal over=0 close=-8 room=-4 r_size=0.8 r_crush=0.5 b_high=3 b_low=-3 level=5.8
+Slow and heavy: kit=metal kick_low=4 kick_tune=-3 snare_tune=-4 toms_tune=-4 room=-3 r_far=16 r_size=0.9 r_crush=0.5 level=5
+= Strange
+Only the room: close=-60 over=-60 room=0 r_far=12 r_size=0.7 r_crush=0.7 level=5.9
+Tin box: b_low=-10 b_high=5 b_dirt=0.8 o_wide=0 room=-14 r_crush=0.8 snare_tune=5 level=6
+Giant children: kick_tune=-10 snare_tune=-9 toms_tune=-9 hats_tune=-6 metal_tune=-7 room=-4 r_size=1 level=4
+Drums of a toy: kit=jazz kick_tune=10 snare_tune=9 toms_tune=10 hats_tune=6 metal_tune=6 kick_ring=0.5 snare_ring=0.5 room=-24 level=5.4
+# drums
+= Kits
+Low and long: kick_tune=-4 kick_decay=2.5 snare_tune=-2 snare_decay=1.3 tom_tune=-4 tom_decay=1.6 hat_level=-13
+Tight: kick_decay=0.5 snare_decay=0.6 clap_decay=0.6 hat_decay=0.6 open_decay=0.5 tom_decay=0.6
+Club: kick_decay=1.3 kick_tune=-1 kick_level=1 clap_level=-3 hat_level=-9 open_level=-8 snare_level=-6
+Boom: kick_tune=-7 kick_decay=4.5 snare_decay=0.7 hat_decay=0.5 clap_level=-4
+Small box: kick_tune=5 kick_decay=0.4 snare_tune=4 snare_decay=0.5 hat_tune=5 tom_tune=6 tom_decay=0.5 rim_tune=3
+Hardcore: kick_tune=2 kick_decay=0.9 kick_level=3 snare_tune=3 snare_level=0 open_level=-7 crash_level=-9
+Slow night: kick_tune=-3 kick_decay=1.6 snare_tune=-4 snare_decay=1.5 clap_level=-9 hat_level=-15 open_decay=1.5 open_level=-15
+Open hats: hat_decay=1.6 open_decay=2.2 hat_level=-9 open_level=-8 kick_decay=0.8
+Claps in front: clap_level=0 clap_decay=1.5 snare_level=-10 kick_decay=1.2
+Toms: tom_level=0 tom_decay=2 tom_tune=-3 kick_decay=0.8 snare_level=-5 rim_level=-4
+Rims and dust: rim_level=-2 snare_level=-8 snare_decay=0.6 hat_tune=3 hat_level=-14 kick_tune=-2 kick_decay=1.2
+Long metal: crash_decay=2.5 crash_level=-9 open_decay=3 hat_tune=-4 crash_tune=-3
+# drums_808
+= 808
+Trap: kick=2 kick_decay=0.9 kick_tone=0.4 kick_tune=-2 snare=-4 snappy=0.8 clap=-3 closed=-8 closed_decay=0.05 open=-10 open_decay=0.35 spread=0.3 level=-5.8
+All sub: kick=3 kick_decay=1 kick_tone=0.1 kick_tune=-4 snappy=0.4 closed=-13 open=-14 level=-6
+Hard and high: kick_tone=0.9 kick_decay=0.25 kick_tune=3 snare_tune=4 snappy=0.9 closed_decay=0.05 open_decay=0.25 level=-3.8
+Congas first: low=0 mid=0 high=0 low_tune=3 mid_tune=4 high_tune=5 kick_decay=0.3 snare=-7 maracas=-7 rim=-5 spread=0.6 level=-4.1
+Freestyle: bell=-3 clap=-4 kick_decay=0.4 snappy=0.7 closed=-7 cymbal=-10 spread=0.5
+Bedroom soul: kick_decay=0.5 kick_tone=0.25 snare=-6 snappy=0.4 rim=-3 clap=-7 closed=-13 open=-15 spread=0.4
+Long cymbal: cymbal=-5 cymbal_decay=3 cymbal_tone=0.7 open_decay=1.5 kick_decay=0.45 spread=0.4 level=-3.3
+Clicks: kick_tone=1 kick_decay=0.1 snare=-6 snare_tone=0.9 snappy=0.3 rim=-4 closed_decay=0.03 open_decay=0.12 maracas=-8 level=-3.1
+Tuned down: kick_tune=-7 snare_tune=-6 low_tune=-7 mid_tune=-7 high_tune=-7 kick_decay=0.7 closed_decay=0.12 level=-3.7
+Tuned up: kick_tune=6 snare_tune=6 low_tune=7 mid_tune=7 high_tune=7 closed_decay=0.06 kick_decay=0.35 level=-3.4
+Wide machine: spread=1 clap=-4 closed=-7 open=-8 kick_decay=0.5 snappy=0.6
+House of numbers: kick_decay=0.35 kick_tone=0.6 clap=-2 snare=-9 open=-6 open_decay=0.3 closed=-10 maracas=-8 spread=0.35
+# beat_drum
+= Beat
+Tuned down: kick_tune=-5 snare_tune=-6 stick_tune=-4 clap_tune=-4 high_tune=0 mid_tune=-5 low_tune=-10 hat_tune=-4 level=-4
+Tuned up: kick_tune=4 snare_tune=5 stick_tune=4 high_tune=10 mid_tune=6 low_tune=1 hat_tune=3
+Pop of 1984: snare=1 snare_tune=1 clap=-3 tamb=-6 cabasa=-7 spread=0.7 filter=0.6 level=-3.6
+Latin corner: conga=0 cabasa=-5 bell=-5 tamb=-6 kick=-3 snare=-6 stick=-3 spread=0.8 level=-4.3
+Toms of the video: tom=2 high_tune=3 mid_tune=-3 low_tune=-9 spread=1 hat=-9 level=-4
+Stick and hat: stick=0 snare=-9 hat=-3 hat_decay=0.06 clap=-9 ride=-13 filter=0.4
+Open and bright: filter=1 hat_decay=0.3 hat=-4 ride=-7 crash=-6 spread=0.7 level=-3.9
+Muffled: filter=0.1 kick=1 hat=-8 snare_tune=-3 kick_tune=-2 level=-3.7
+Clap on two: clap=1 clap_tune=-2 snare=-7 kick=1 hat=-7
+Mono machine: spread=0 touch=of_the_machine filter=0.35 hat_decay=0.08 level=-7.2
+Slow funk: snare_tune=-4 kick_tune=-1 conga_high=-3 conga_low=-8 hat_decay=0.15 touch=as_played spread=0.4 level=-4
+Bells at the disco: bell=-3 bell_tune=2 tamb=-5 clap=-3 hat_decay=0.2 spread=0.6 level=-3.3
+# pads
+= Kits
+House: p1_decay=0.7 p1_tone=0.6 p4_level=2 p4_decay=0.8 p7_decay=0.5 p11_decay=0.9 p11_level=2 p3_level=-4 glue=0.4 drive=3
+Trap: p1_sound=deep_kick p1_decay=3 p1_pitch=-2 p3_sound=tight_snare p3_tone=0.7 p4_decay=0.6 p7_decay=0.3 p7_tone=0.7 p11_decay=0.6 drive=5 glue=0.3 room=0.1
+Lo-fi: p1_tone=0.25 p1_decay=0.7 p3_tone=0.3 p3_pitch=-3 p7_tone=0.25 p11_tone=0.25 p4_tone=0.3 drive=12 glue=0.6 room=0.35
+Minimal: p1_decay=0.5 p1_snap=0.3 p3_sound=rim p3_decay=0.4 p4_sound=noise p4_decay=0.2 p7_decay=0.2 p11_decay=0.3 room=0.15 glue=0.1
+Industrial: p1_snap=0.9 p1_tone=0.8 p3_sound=noise p3_decay=0.8 p3_room=0.7 p4_sound=zap p6_sound=fm p6_decay=0.8 p7_decay=0.4 p11_sound=noise p11_pitch=7 p11_decay=0.5 drive=18 glue=0.7 room=0.6 level=-9.1
+Drum and bass: p1_decay=0.5 p1_snap=0.8 p3_sound=tight_snare p3_pitch=3 p3_snap=0.9 p3_tone=0.7 p7_decay=0.5 p11_decay=0.7 glue=0.5 drive=6
+Electro: p1_tone=0.7 p1_decay=0.7 p3_sound=tight_snare p3_tone=0.7 p6_sound=cowbell p8_sound=zap p10_sound=zap p10_pitch=7 p7_decay=0.3 drive=4 glue=0.3
+Hands and skins: p1_sound=conga p1_pitch=-12 p1_decay=1.5 p3_sound=conga p3_pitch=0 p4_sound=clap p5_sound=conga p5_pitch=5 p7_sound=shaker p11_sound=shaker p11_decay=2 p6_sound=clave room=0.4
+Bright and hard: p1_tone=0.8 p1_snap=0.8 p3_tone=0.8 p3_snap=0.8 p7_tone=0.8 p11_tone=0.8 p4_tone=0.8 glue=0.4 drive=4
+Soft evening: p1_snap=0.15 p1_tone=0.3 p3_snap=0.2 p3_tone=0.35 p3_level=-3 p4_level=-5 p7_level=-5 p11_level=-6 room=0.45 glue=0.15
+Tuned down: p1_pitch=-5 p3_pitch=-5 p4_pitch=-4 p5_pitch=-5 p6_pitch=-12 p8_pitch=-9 p10_pitch=-4 p7_pitch=-4 p11_pitch=-4 room=0.35
+Insects: p1_sound=fm p1_pitch=-12 p1_decay=0.4 p3_sound=zap p3_decay=0.3 p4_sound=noise p4_decay=0.1 p7_sound=fm p7_pitch=20 p7_decay=0.15 p11_sound=fm p11_pitch=17 p11_decay=0.5 room=0.3
+Cathedral: p1_room=0.6 p3_room=0.9 p4_room=0.9 p11_room=0.7 p7_room=0.5 p3_decay=1.5 room=1 glue=0.3
+Everything through the tube: drive=22 glue=0.9 p1_decay=1.3 p3_decay=1.2 room=0.4

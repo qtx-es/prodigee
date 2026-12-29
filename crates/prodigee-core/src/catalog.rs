@@ -1,6 +1,8 @@
 //! Every kind of module describes itself here. The panel, the back of the rack
 //! and what the AI knows are all derived from these descriptions.
 
+use std::collections::HashMap;
+use std::sync::OnceLock;
 use crate::engine::Processor;
 use crate::modules;
 use crate::project::Module;
@@ -167,6 +169,28 @@ pub struct Preset {
     pub params: &'static str,
 }
 
+/// The files of presets: `# kind`, `= Group` and `Name: key=value key=value`.
+const WRITTEN: &[&str] = &[include_str!("../presets/synths.txt"), include_str!("../presets/played.txt"), include_str!("../presets/large.txt"), include_str!("../presets/effects.txt"), include_str!("../presets/notes.txt")];
+
+fn presets() -> HashMap<&'static str, Vec<Preset>> {
+    let mut all: HashMap<&'static str, Vec<Preset>> = HashMap::new();
+    let (mut kind, mut group) = ("", "");
+    for line in WRITTEN.iter().flat_map(|f| f.lines()) {
+        if let Some(k) = line.strip_prefix("# ") {
+            kind = k;
+            let own = CATALOG.iter().find(|s| s.kind == k).map_or(&[][..], |s| s.presets);
+            all.entry(kind).or_insert_with(|| own.iter().map(|p| Preset { ..*p }).collect());
+        } else if let Some(g) = line.strip_prefix("= ") {
+            group = g;
+        } else if let (Some((name, params)), Some(of)) = (line.split_once(':'), all.get_mut(kind)) {
+            // next to those of its group
+            let at = of.iter().rposition(|p| p.group == group).map_or(of.len(), |i| i + 1);
+            of.insert(at, Preset { name, group, params: params.trim() });
+        }
+    }
+    all
+}
+
 /// What belongs to the sample and not to the sound: presets leave it as it is.
 pub const SAMPLE_GROUP: &str = "Sample";
 
@@ -184,6 +208,7 @@ pub struct Spec {
     /// Outputs without a connector, which come after the others: those of a
     /// channel go to the master by themselves.
     pub buses: usize,
+    /// Those of its own file. `presets()` gives all of them.
     pub presets: &'static [Preset],
     /// It can be given a sample to play.
     pub sampler: bool,
@@ -270,13 +295,36 @@ impl Spec {
         late(None) && others.flat_map(|(i, p)| (0..=(p.max - p.min) as usize).map(move |v| (i, p.min + v as f32))).all(|with| late(Some(with)))
     }
 
+    /// What is of the mix and not of the sound of a channel or of the master: how loud,
+    /// where, and what goes to the effects. Presets leave it as it is.
+    fn of_the_mix(&self, p: &Param) -> bool {
+        match self.kind {
+            "channel" => matches!(p.group, "Sends" | "Space" | "Fader") || matches!(p.key, "mute" | "solo" | "level" | "pan" | "width"),
+            "output" => p.group != "Bus compressor",
+            _ => false,
+        }
+    }
+
+    /// Its presets: first those of its own file, and after them those of the folder
+    /// `presets`, each one with its group.
+    pub fn presets(&self) -> &'static [Preset] {
+        static ALL: OnceLock<HashMap<&'static str, Vec<Preset>>> = OnceLock::new();
+        if self.plugin.is_some() {
+            return self.presets;
+        }
+        ALL.get_or_init(presets).get(self.kind).map_or(self.presets, |p| p)
+    }
+
     /// All the parameters that a preset decides, with their values.
     pub fn preset(&self, name: &str) -> Result<Vec<(&'static Param, f32)>, String> {
-        let preset = self.presets.iter().find(|p| p.name == name).ok_or_else(|| {
-            let names: Vec<_> = self.presets.iter().map(|p| p.name).collect();
+        let preset = self.presets().iter().find(|p| p.name == name).ok_or_else(|| {
+            let names: Vec<_> = self.presets().iter().map(|p| p.name).collect();
             format!("`{}` has no preset `{name}`; it has: {}", self.kind, if names.is_empty() { "none".into() } else { names.join(", ") })
         })?;
-        let mut values: Vec<_> = self.params.iter().filter(|p| p.group != SAMPLE_GROUP).map(|p| (p, p.default)).collect();
+        // the key of the song only changes if the preset says one
+        let says = |key: &str| preset.params.split_whitespace().any(|w| w.split_once('=').is_some_and(|(k, _)| k == key));
+        let song = |p: &Param| (p.key == "key" || self.kind == "tuner" && p.key == "root") && !says(p.key);
+        let mut values: Vec<_> = self.params.iter().filter(|p| p.group != SAMPLE_GROUP && !self.of_the_mix(p) && !song(p)).map(|p| (p, p.default)).collect();
         for word in preset.params.split_whitespace() {
             let (key, value) = word.split_once('=').ok_or_else(|| format!("`{word}` is not key=value"))?;
             let (p, slot) = values.iter_mut().find(|(p, _)| p.key == key).ok_or_else(|| format!("there is no parameter `{key}`"))?;
@@ -569,8 +617,8 @@ pub fn describe_these(specs: impl Iterator<Item = &'static Spec>) -> String {
                 _ => writeln!(out, "- {}: {} to {} {} (default {}){more}", p.key, p.min, p.max, p.unit, p.default),
             };
         }
-        if !s.presets.is_empty() {
-            let names: Vec<_> = s.presets.iter().map(|p| p.name).collect();
+        if !s.presets().is_empty() {
+            let names: Vec<_> = s.presets().iter().map(|p| p.name).collect();
             let _ = writeln!(out, "presets: {}", names.join(" | "));
         }
         out.push('\n');

@@ -133,6 +133,7 @@ And after large changes, at random:
 Good to know:
 
 - `PRODIGEE_SHOTS=folder cargo test -p prodigee --test panel` leaves pictures of the panel. Look at them after touching the interface: `faces*.png` has all the modules.
+- Presets are written in `crates/prodigee-core/presets/*.txt` (`# kind`, `= Group`, `Name: key=value`), and `Spec::presets()` puts them after those of the module. `notes.txt` is written by `tools/presets/patterns.py`, with the rhythms drawn. After writing some, `tests/presets.rs` (ignored part) says how loud each one is and `tools/presets/level.py` puts them at the same level.
 - `instruments.rs` tries every instrument and preset by itself: level, that it ends, that it costs little. A new one needs nothing there, but its tuning is worth a test.
 - `PRODIGEE_ONLY="rosin plush"` makes `instruments.rs` and the faces of the panel look only at those, while they are being made.
 - An instrument that chooses recorded sounds with a knob has its `picks` in `library.rs`; a knob that changes them makes a new plan.

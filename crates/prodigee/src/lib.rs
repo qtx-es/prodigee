@@ -1,6 +1,6 @@
 pub mod app;
 mod audio;
-mod desk;
+pub mod desk;
 pub mod export;
 mod grid;
 mod hand;

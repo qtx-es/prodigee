@@ -448,7 +448,7 @@ impl App {
         let starts = |title: &str| title.to_lowercase().split_whitespace().any(|t| t.starts_with(&words[0]));
         let mut all = Vec::new();
         for s in CATALOG.iter().filter(|s| s.kind != "output") {
-            let presets = s.presets.iter().any(|p| has(p.name));
+            let presets = s.presets().iter().any(|p| has(p.name));
             if has(&format!("{} {}", s.title, s.about)) || presets {
                 let rank = if has(s.title) { if starts(s.title) { 0 } else { 1 } } else if presets { 4 } else { 3 };
                 all.push((rank, (Pick::Module(s.kind), s.title.to_string(), first_words(s.about), color_of(s))));
@@ -468,7 +468,7 @@ impl App {
     /// The line at the bottom: the news, and at the right what song it is.
     pub(super) fn news(&mut self, ui: &mut Ui) {
         let all = ui.available_rect_before_wrap();
-        let name = self.path.as_ref().and_then(|p| p.file_stem()).map_or("untitled".into(), |n| n.to_string_lossy());
+        let name = self.name().unwrap_or("untitled".into());
         let project = self.project();
         let tracks = project.modules.iter().filter(|m| m.spec().track != Track::None).count();
         let said = format!("{name}{}", if self.document.dirty { " •" } else { "" });

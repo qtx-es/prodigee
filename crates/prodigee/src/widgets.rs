@@ -30,22 +30,32 @@ fn fitted(ui: &Ui, rect: Rect, word: &str, color: Color32) {
 }
 
 /// The name under a knob, cut if it does not fit.
-fn label(ui: &Ui, cell: Rect, y: f32, name: &str) {
+fn label(ui: &Ui, cell: Rect, y: f32, name: &str, wide: f32) {
     let mut job = epaint::text::LayoutJob::simple_singleline(name.into(), FontId::proportional(10.5), Color32::from_rgb(214, 214, 212));
-    job.wrap = epaint::text::TextWrapping::truncate_at_width(cell.width() + 6.0);
+    job.wrap = epaint::text::TextWrapping::truncate_at_width(wide);
     let lines = ui.painter().layout_job(job);
     ui.painter().galley(pos2(cell.center().x - lines.size().x / 2.0, y), lines, INK);
 }
 
 /// Returns the new value while it is turned. Its size is that of the cell.
 pub fn knob(ui: &mut Ui, cell: Rect, id: Id, name: &str, p: &Param, value: f32, cap: Color32) -> Option<f32> {
+    knob_as(ui, cell, id, name, p, value, cap, p.label, None)
+}
+
+/// A knob with another name under it, and something to say of it beside the pointer.
+#[allow(clippy::too_many_arguments)]
+pub fn knob_as(ui: &mut Ui, cell: Rect, id: Id, name: &str, p: &Param, value: f32, cap: Color32, under: &str, about: Option<&str>) -> Option<f32> {
     let k = (cell.height() / 54.0).min(1.0);
     let (new, shown, hot) = dial(ui, cell, pos2(cell.center().x, cell.top() + 19.0 * k), k, id, name, p, value, cap);
     let y = cell.top() + 38.0 * k;
-    if hot.is_some() {
+    if let Some(r) = hot {
         text(ui, pos2(cell.center().x, y), Align2::CENTER_TOP, p.show(shown), 10.5, LIT);
+        if let Some(about) = about {
+            r.show_tooltip_text(about);
+        }
     } else {
-        label(ui, cell, y, p.label);
+        // names of things, one beside the other, do not touch
+        label(ui, cell, y, under, cell.width() + if about.is_some() { -3.0 } else { 6.0 });
     }
     new
 }
@@ -132,7 +142,7 @@ pub fn selector(ui: &mut Ui, cell: Rect, id: Id, name: &str, p: &Param, value: f
         }
         fitted(ui, screen.with_min_x(screen.left() + if drawn { 22.0 } else { 0.0 }).with_max_x(screen.right() - if open { 13.0 } else { 0.0 }), names[at], LIT);
     }
-    label(ui, cell, cell.top() + 38.0, p.label);
+    label(ui, cell, cell.top() + 38.0, p.label, cell.width() + 6.0);
 
     let mut new = None;
     if names.len() == 2 {

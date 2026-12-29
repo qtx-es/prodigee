@@ -217,8 +217,8 @@ fn whatever_happens(seed: u32) {
             let add = p.ops_to_insert(s.kind, "synth1");
             p.apply(&add).unwrap();
             let Op::Add { id, .. } = &add[0] else { panic!() };
-            if !s.presets.is_empty() && dice(3) > 0 {
-                p.apply(&[Op::Preset { id: id.clone(), name: s.presets[dice(s.presets.len())].name.into() }]).unwrap();
+            if !s.presets().is_empty() && dice(3) > 0 {
+                p.apply(&[Op::Preset { id: id.clone(), name: s.presets()[dice(s.presets().len())].name.into() }]).unwrap();
             }
             for q in s.params.iter().filter(|q| q.key != "on") {
                 if dice(4) == 0 {

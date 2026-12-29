@@ -1,0 +1,338 @@
+# piano
+= Pianos
+Recital: size=1 hammer=0.55 velocity=-0.1 resonance=0.6 room=0.45 width=0.85 stretch=0.6 level=0.7
+Jazz club: body=grand size=0.6 hammer=0.45 treble=-2 bass=1 room=0.25 resonance=0.35 knock=0.4 level=1.8
+Rock and roll: body=bright_grand hammer=0.8 comp=0.5 treble=3 bass=-3 room=0.1 decay=0.8 level=-2.1
+Ballad at the end: size=0.9 hammer=0.35 velocity=0.2 resonance=0.55 room=0.5 treble=-1 level=1
+Alone in the room: body=upright hammer=0.35 knock=0.6 lift=0.5 room=0.3 drift=0.35 width=0.5 level=2.2
+Grandmother: body=upright drift=0.7 tune=-12 hammer=0.45 room=0.2 treble=-4 knock=0.5 level=6
+Honky and tonk: body=upright drift=1 hammer=0.85 stretch=0.8 comp=0.3 treble=3 room=0.1
+Pop in front: body=bright_grand size=0.8 hammer=0.65 comp=0.4 treble=2 bass=-2 room=0.15 width=0.9 level=-2.7
+Score for a film: body=felt size=1 hammer=0.2 resonance=0.8 room=0.7 lift=0.4 width=0.9 bass=3 level=-1.6
+Late rain: body=felt hammer=0.3 velocity=0.3 treble=-3 lift=0.6 knock=0.6 room=0.4 level=3.9
+Tacks in the hammers: body=tack hammer=0.7 room=0.2 drift=0.3 level=2.8
+Dance stabs: body=bright_grand hammer=0.75 decay=0.5 release=0.08 comp=0.7 bass=-5 treble=3 room=0.05 level=-0.1
+With the soft pedal: size=0.9 soft=down hammer=0.4 room=0.35 resonance=0.5 level=3.9
+Pedal to the floor: pedal=down size=1 hammer=0.4 resonance=0.9 room=0.5 treble=-2 level=1.1
+Mono, on tape: body=upright width=0 comp=0.6 treble=-5 bass=-3 drift=0.5 room=0.1 level=4.8
+Ghost of a piano: attack=0.35 size=1 resonance=1 room=0.9 treble=-4 release=2 level=6
+Short and dry: decay=0.35 release=0.05 room=0 resonance=0.1 hammer=0.6 level=4.4
+= Electric
+Electric grand: body=electric hammer=0.6 comp=0.3 width=0.8 treble=2 level=-15.9
+Electric ballad: body=electric hammer=0.35 room=0.4 resonance=0.4 decay=1.5 level=-11.9
+Bitten electric: body=electric hammer=0.9 comp=0.6 bass=-3 treble=4 decay=0.7 level=-18.1
+# electric
+= Tines
+Bell and wood: bell=0.8 hard=0.4 bark=0.2 chorus=0.2 hall=0.15 high=2 level=-10
+Sunday soul: bell=0.4 bark=0.35 t_depth=0.4 t_rate=3.6 low=2 high=-1 drive=0.15 hall=0.1
+Barking dog: hard=0.75 bark=0.9 drive=0.35 bell=0.3
+Under the stars: hard=0.3 bell=0.6 decay=2 release=0.6 chorus=0.5 hall=0.5 t_depth=0.3 t_rate=1.2
+Old and out of line: age=0.8 bell=0.45 thump=0.5 bark=0.5 t_depth=0.3
+Fast shake: t_depth=0.8 t_rate=8 bark=0.5 drive=0.2
+Square shake: t_depth=0.9 t_way=square t_rate=6 bark=0.4 chorus=0.2
+Bright studio: hard=0.65 bell=0.85 high=4 low=-2 chorus=0.45 bark=0.35 place=0.2 level=-10.2
+Lo-fi loop: age=0.6 high=-8 low=2 bell=0.3 drive=0.3 t_depth=0.15 t_rate=0.8
+Small tines, small hours: model=small_tines hard=0.3 hall=0.35 decay=1.6 high=-2
+Toy in the attic: model=small_tines bell=0.9 age=0.5 hall=0.2 high=2
+= Reeds
+Reeds at the bar: model=reeds bark=0.5 t_depth=0.35 t_rate=5.5 t_way=both drive=0.2
+Angry reeds: model=reeds hard=0.85 bark=1 drive=0.55
+Reeds in the mist: model=reeds hard=0.25 bark=0.2 chorus=0.5 hall=0.5 release=0.5
+Reeds of the preacher: model=reeds hard=0.6 bark=0.65 low=3 t_depth=0.5 t_rate=6.3 t_way=both hall=0.12
+= Strings
+Clean strings: model=strings hard=0.5 bark=0.2 high=2
+Wah that waits: model=strings hard=0.8 bark=0.7 drive=0.3 high=4 place=0.15
+Strings in chorus: model=strings chorus=0.6 hall=0.2 hard=0.45
+Bass of the clav: model=strings hard=0.6 bark=0.5 low=6 high=-4 drive=0.25 place=0.5
+# real_guitar
+= Heavy
+Drop riff: low=38 edge=0.6 strum=0.003 tight=0.65 palm=0.1 level=3.6
+Seventh string: low=35 edge=0.65 strum=0.004 tight=0.7 fresh=0.4
+As low as it goes: low=28 edge=0.6 tight=0.8 fresh=0.6 strum=0.003
+Machine of palms: palm=0.6 tight=0.95 edge=0.7 strum=0.002 loose=0.001 vel=0.4 level=6
+Gallop: under=0.75 palm=0.25 tight=0.85 edge=0.55 strum=0.002 level=6
+Loose wall: two=on loose=0.012 strum=0.008 tight=0.3 finger=1.4 ring=0.5
+Punk downstrokes: palm=0.15 tight=0.4 strum=0.006 edge=0.75 vel=0.3 ties=off
+Pinched ends: pinch=0.88 under=0.5 edge=0.7 vib=45 tight=0.6
+Doom: low=36 strum=0.012 tight=0.1 ring=0.6 sustain=0.5 fresh=-0.3 vib=35
+= Lead
+Slow hand: pickup=neck vib=40 ties=by_strength slides=1.2 sustain=0.4 edge=0.25
+Cry: pickup=neck vib=60 ties=bends sustain=0.6 edge=0.4 finger=1.3
+Fast fingers: ties=hammers vib=10 edge=0.5 tight=0.6 vel=0.5
+One long note: sustain=1 feedback=0.4 vib=35 ties=slides
+Blues at closing time: pickup=neck ties=by_strength vib=35 finger=1.5 tone=0.75 vel=1 slides=1.3
+Thin and sharp: pickup=bridge fresh=0.8 edge=0.8 vib=20 ties=hammers
+Wide shake: vib=85 sustain=0.5 ties=bends pickup=both
+= Clean
+Jazz box: pickup=neck tone=0.3 edge=0.1 ties=slides vib=10 fresh=-0.5
+Both, and open: pickup=both strum=0.012 ring=0.8 fresh=0.5 edge=0.3
+Ringing strings: ring=1 strum=0.018 pickup=both edge=0.35 tight=0.1 ties=off level=-3.4
+Funk of the wrist: scratch=0.45 palm=0.1 strum=0.004 tight=0.9 edge=0.6 pickup=both ties=off
+Soft thumb: edge=0 fresh=-0.6 pickup=neck strum=0.02 vel=0.7 ring=0.5 level=4
+Morning strum: strum=0.03 ring=0.7 pickup=both fresh=0.3 ties=off edge=0.45 level=-3.5
+Muted and clean: palm=0.4 pickup=both edge=0.35 ring=0.1 strum=0.003 level=6
+Old strings: fresh=-1 pickup=neck finger=1.4 edge=0.3
+New strings: fresh=1 pickup=both edge=0.5 ring=0.5
+Nearly in tune: finger=2 loose=0.012 ring=0.6 strum=0.02
+# guitar
+= Heavy
+Short and dry riff: palm=0.4 under=0.6 noise=0.2 strum=0.002 level=5.4
+Drop: low=38 under=0.55 force=1.1 strum=0.004 level=6
+Baritone: low=33 make=long_neck under=0.5 force=1.1 level=5.3
+Everything open: under=0 palm=0 force=1.15 strum=0.006 two=on loose=0.008 level=3.2
+Machine: palm=0.9 loose=0 vel=0.3 noise=0.1 strum=0.001 level=5.8
+Garage: make=single_coils force=1.2 strum=0.01 noise=1 loose=0.008 pick=20 level=5
+= Lead
+Round lead: tone=0.5 pick=-20 ties=on vib=30 slides=1.2 level=5.1
+Singing wide: vib=50 ties=on slides=1.5 make=two_coils level=4.4
+Country bite: make=single_coils pick=30 vib=5 ties=on force=1.1 level=6
+Harmonics in the air: make=harmonics vib=15 pick=10 level=6
+Slides only: ties=on slides=2 vib=20 tone=0.7 level=4.9
+= Clean
+Chime: make=single_coils pick=15 soft=0.8 strum=0.014 noise=0.4 level=6
+Two halves: make=both_pickups strum=0.012 force=0.8 level=6
+Hollow evening: make=hollow tone=0.35 soft=2 pick=-15 vib=8 level=6
+Fingers, no pick: soft=3.5 pick=-25 strum=0.025 noise=0.6 level=6
+Slow harp: strum=0.06 make=both_pickups ties=off soft=1.5 level=-3.4
+Skank: palm=0.35 strum=0.003 make=single_coils pick=25 noise=0.6 level=4.5
+Surf: make=single_coils pick=35 vib=20 force=1.1 palm=0.1 level=6
+Long scale, clean: make=long_neck pick=10 strum=0.01 soft=1.2 level=3.3
+Tiny strings: make=short_neck pick=30 tone=1 strum=0.008 level=4.8
+Muted lines: palm=0.65 make=funky strum=0.002 level=3.3
+# organ
+= Wheels
+Three bars: b16=8 b5=8 b8=8 speed=slow drive=0.25 level=-14.2
+Gospel shout: b16=8 b5=8 b8=8 b4=8 b2q=8 b2=8 b1t=8 b1q=8 b1=8 speed=fast drive=0.5 vibrato=C3 click=0.5 level=-15
+Whistle on top: b16=8 b5=0 b8=0 b1=8 speed=slow vibrato=C2 level=-13.6
+Squabble: b16=8 b5=8 b8=8 b1=8 perc=3rd p_level=0.5 p_decay=0.2 vibrato=C3 speed=stop drive=0.25 level=-14.5
+Mellow evening: b16=8 b5=3 b8=8 b4=4 speed=slow vibrato=V1 tone=0.4 drive=0.1 click=0.15 level=-12.3
+Hollow bars: b16=8 b5=0 b8=8 b4=0 b2q=6 speed=slow tone=0.5 level=-13
+Purple smoke: b16=8 b5=8 b8=8 b4=8 drive=0.95 speed=slow click=0.7 tone=0.8 level=-10.9
+Comping hand: b16=6 b5=8 b8=8 b4=6 perc=2nd p_level=0.8 p_decay=0.4 speed=stop vibrato=C1 click=0.6 level=-14.7
+Growling low: b16=8 b5=8 b8=4 drive=0.7 speed=fast level=-11.6
+Ska: b16=0 b5=0 b8=8 b4=8 b2=5 click=0.8 speed=stop release=0.01 drive=0.15 level=-12.6
+Bright church: b16=8 b8=8 b4=8 b2=8 b1=6 b5=0 rotary=off click=0.05 attack=0.02 release=0.12 level=-17.4
+House organ: b16=8 b5=0 b8=0 b4=6 b2q=4 perc=2nd p_level=1 p_decay=0.12 rotary=off click=0.6 release=0.02 level=-12.5
+Garage bass organ: b16=8 b5=0 b8=5 b4=2 perc=3rd p_level=0.9 p_decay=0.1 rotary=off click=0.4 level=-11.8
+= Others
+Combo organ: b16=0 b5=0 b8=8 b4=8 b2=8 b1=4 rotary=off vibrato=V3 v_rate=7.5 click=0.1 drive=0.3 tone=0.9 level=-16.9
+Pipes of the village: b16=6 b5=0 b8=8 b4=7 b2=6 b1t=2 b1=4 rotary=off attack=0.04 release=0.2 click=0 tone=0.75 level=-15.8
+Sines at dawn: b16=8 b5=0 b8=4 b4=2 rotary=on speed=slow attack=0.5 release=1.2 click=0 width=1 level=-10
+Slow swell: b16=8 b5=4 b8=8 b4=5 b2=3 attack=1.2 release=1.5 click=0 speed=slow vibrato=C2 width=1 level=-14
+# mallets
+= Mallets
+Vibes, dry: instrument=vibraphone touch=0.6 hall=0.05 release=0.3 level=-10.2
+Vibes in a dream: instrument=vibraphone touch=0.25 vibrato=0.7 rate=3.2 echo=0.35 hall=0.6 size=0.9 release=2 level=-10
+Hard marimba: instrument=marimba touch=0.9 hall=0.1 place=0.15
+Marimba roll of wood: instrument=marimba oct=-1 touch=0.3 hall=0.35 size=0.7
+Xylophone in a cartoon: instrument=xylophone touch=0.85 hall=0.08 level=-0.9
+Glockenspiel in snow: instrument=glockenspiel touch=0.5 hall=0.55 size=0.9 echo=0.2
+Kalimba by the fire: instrument=kalimba touch=0.4 echo=0.25 echo_time=1/8. hall=0.2
+Broken music box: instrument=music_box tune=-20 vibrato=0.12 rate=0.8 filter=lowpass cutoff=3500 hall=0.3
+Glasses at midnight: instrument=glasses attack=0.4 release=2 hall=0.6 size=1
+Bowls: instrument=bowl_bells touch=0.3 oct=-1 hall=0.6 size=1 release=4 level=-13.3
+Steel band: instrument=steel_drum touch=0.7 hall=0.15 width=0.8
+Steel drum, far: instrument=steel_drum touch=0.4 hall=0.5 echo=0.3 filter=lowpass cutoff=4500
+Tongues of iron: instrument=tongue_drum touch=0.5 hall=0.4 release=2
+Log in the river: instrument=log_drum touch=0.7 hall=0.2 level=1.1
+Log bass: instrument=log_drum oct=-1 touch=0.85 hall=0.05 filter=lowpass cutoff=1800 env=1 decay=0.8 sustain=0 level=3.1
+Tubes of an orchestra: instrument=tubular_bells hall=0.6 size=0.95 release=4 level=-11.5
+Bamboo rain: instrument=bamboo touch=0.6 echo=0.4 echo_time=1/16. echo_back=0.5 hall=0.3 width=1
+Filtered bars: instrument=vibraphone filter=lowpass cutoff=500 env=3 reso=0.4 decay=0.8 sustain=0 hall=0.2
+Backwards bells: instrument=tubular_bells attack=1.2 release=1.5 hall=0.7 size=1 level=-1.8
+Blown tubes: instrument=tubes attack=0.05 hall=0.4 size=0.7 level=3.3
+# world
+= Plucked
+Saz at the wedding: instrument=saz touch=0.9 place=0.1 echo=0.15 hall=0.2
+Sitar in smoke: instrument=sitar touch=0.6 hall=0.5 size=0.9 echo=0.2 release=1.5
+Nylon by the window: instrument=nylon_guitar touch=0.35 hall=0.15 release=0.4
+Nylon, hard: instrument=nylon_guitar touch=0.9 place=0.1 hall=0.1
+Koto at dawn: instrument=koto touch=0.45 hall=0.5 size=0.8 release=1.2 vibrato=0.08
+Zither and third man: instrument=zither touch=0.65 vibrato=0.1 rate=6 hall=0.2 level=-10.2
+Harp of the bard: instrument=harp_guitar touch=0.35 hall=0.45 release=1.5 level=-10.7
+Plucked under water: instrument=koto filter=lowpass cutoff=700 reso=0.35 env=2 decay=1.5 sustain=0 echo=0.35 hall=0.5
+= Blown
+Flute of the wood: instrument=wood_flute touch=0.3 vibrato=0.25 hall=0.35 level=-14.5
+Pan pipes of the square: instrument=pan_pipes touch=0.6 hall=0.4 echo=0.15 level=-14.9
+Flute, one line: instrument=wood_flute keys=legato glide=0.04 vibrato=0.3 hall=0.45
+Double reed at the gate: instrument=double_reed touch=0.7 vibrato=0.2 hall=0.3 keys=legato glide=0.03 level=-12.9
+Snakes: instrument=double_reed keys=legato glide=0.1 vibrato=0.35 rate=6 hall=0.15
+= Reeds
+Accordion of the harbour: instrument=accordion touch=0.6 vibrato=0.12 rate=5.8 hall=0.15 level=-16
+Accordion, sad: instrument=accordion touch=0.3 attack=0.08 hall=0.35 filter=lowpass cutoff=3000 level=-13.3
+Harmonium: instrument=pump_reed touch=0.4 attack=0.1 release=0.3 hall=0.3 level=-12.7
+= Organs
+Chapel: instrument=church_organ touch=0.3 hall=0.4 size=0.6 level=-13.4
+Cathedral: instrument=church_organ touch=0.8 hall=0.8 size=1 release=0.6 level=-17.7
+Fairground: instrument=street_organ touch=0.7 hall=0.1 vibrato=0.1 rate=6.5 level=-14.5
+Toy piano: instrument=toy_piano touch=0.6 hall=0.1
+Haunted toy: instrument=toy_piano tune=-25 vibrato=0.15 rate=0.7 hall=0.6 echo=0.3
+# choir
+= Choirs
+Women in stone: instrument=women touch=0.7 attack=0.35 release=1.5 hall=0.8 size=1 level=-9.5
+Men in the mine: instrument=men touch=0.8 oct=-1 attack=0.1 hall=0.4
+Mixed, large: instrument=mixed touch=0.8 attack=0.2 release=1 hall=0.6 size=0.95 width=1
+Mixed, far: instrument=mixed touch=0.35 attack=0.6 release=2 hall=0.9 size=1 filter=lowpass cutoff=2500
+Children at Christmas: instrument=children touch=0.6 hall=0.5 vibrato=0.1
+Hum: instrument=mixed touch=0.1 filter=lowpass cutoff=900 attack=0.25 hall=0.4
+Epic hits: instrument=mixed touch=1 attack=0.005 decay=0.8 sustain=0.3 release=0.6 hall=0.7 size=1 level=-2.6
+Stabs of the choir: instrument=mixed touch=1 attack=0.002 decay=0.25 sustain=0 release=0.15 hall=0.3 level=5.6
+Backwards choir: instrument=women attack=1.5 release=0.1 hall=0.6 size=0.9 level=2.6
+Choir in echo: instrument=women touch=0.6 echo=0.45 echo_time=1/4. echo_back=0.5 hall=0.5
+Opening mouths: instrument=mixed filter=lowpass cutoff=400 env=3 reso=0.25 attack=0.6 release=1.5 hall=0.5
+Choir of glass: instrument=children oct=1 filter=highpass cutoff=700 attack=0.6 release=2 hall=0.8 level=-13.1
+= Soloists
+Alto: instrument=alto touch=0.6 vibrato=0.3 keys=legato glide=0.05 hall=0.4 level=-2.5
+Bass: instrument=bass touch=0.7 vibrato=0.25 keys=legato glide=0.05 hall=0.4 level=-1.2
+Soprano, no vibrato: instrument=soprano touch=0.4 vibrato=0 keys=legato glide=0.06 hall=0.6 level=-1.9
+Lament: instrument=alto touch=0.5 vibrato=0.4 rate=4.6 keys=legato glide=0.15 hall=0.7 size=1 echo=0.2
+# singer
+= Spanish
+Alba, whispered closeness: voice=Alba force=0.15 breath=0.45 vibrato=0.1 scoop=0.35 air=4 human=0.5
+Alba, torch song: voice=Alba force=0.6 vibrato=0.65 wait=0.25 scoop=0.5 glide=0.12 human=0.6 level=-2.6
+Vera, alone: voice=Vera force=0.5 air=2 vibrato=0.35 level=-2.5
+Vera, on stage: voice=Vera force=0.8 vibrato=0.5 bright=0.2 vel=0.7
+Vera, soft: voice=Vera force=0.2 air=3 vibrato=0.2 wait=0.6
+Bruno, close: voice=Bruno force=0.2 air=2.5 breath=0.35 vibrato=0.15 level=-2.1
+Bruno, bolero: voice=Bruno force=0.45 glide=0.14 scoop=0.45 vibrato=0.55 rate=5 level=-1.3
+Hugo, rock: voice=Hugo force=0.85 vibrato=0.25 human=0.6 scoop=0.4 level=-1.5
+Hugo, nearly spoken: voice=Hugo force=0.2 vibrato=0 glide=0.03 scoop=0.1 air=2 level=-1.9
+Two of them, Spanish: voice=Alba singers=2 apart=0.25 width=0.6 force=0.55 level=-2.6
+= English
+Skye, whispered: voice=Skye force=0.15 breath=0.45 vibrato=0.08 scoop=0.35 air=4
+Skye, big chorus: voice=Skye force=0.85 singers=3 apart=0.3 width=0.9 vibrato=0.35 air=2
+June, soul: voice=June force=0.65 scoop=0.6 glide=0.12 vibrato=0.5 human=0.7
+June, in the ear: voice=June force=0.15 air=4 vibrato=0.1 wait=0.7
+June, on stage: voice=June force=0.85 vibrato=0.4 bright=0.2 vel=0.7
+Cole, close: voice=Cole force=0.2 air=2.5 breath=0.35 vibrato=0.1
+Cole, country: voice=Cole force=0.55 scoop=0.6 glide=0.1 vibrato=0.35 rate=5.8
+Reed, rock: voice=Reed force=0.85 scoop=0.4 human=0.6 vibrato=0.25
+Reed, late radio: voice=Reed force=0.25 air=1 vibrato=0.15 glide=0.08
+Cole and a shadow: voice=Cole singers=2 apart=0.5 width=0.4 force=0.4 level=-2.8
+= Others
+Choir of six: singers=6 apart=0.8 width=1 vibrato=0.3 human=0.6 vowel=oo level=-2.4
+Straight and modern: vibrato=0.05 scoop=0.05 human=0.25 glide=0.02 level=-2.3
+Old recording: vibrato=0.8 rate=6.4 wait=0.1 scoop=0.6 air=-6 level=-2.6
+Opera, nearly: vibrato=0.85 rate=5.2 wait=0.15 force=0.9 glide=0.1 scoop=0.2
+Humming: vowel=mm force=0.3 vibrato=0.3 level=-1.3
+Giant who sings: engine=live size=-6 oct=-1 force=0.6 rough=0.15 level=-0.6
+Small creature: engine=live size=6 oct=1 pace=1.3
+Rough throat: engine=live rough=0.7 force=0.75 human=0.7
+Breath only: engine=live breath=0.85 force=0.2 vibrato=0.1 letters=3
+Robots in line: engine=live singers=4 apart=0.1 human=0 vibrato=0 glide=0.005 scoop=0 width=1 level=-2.3
+# sampler
+= Sampler
+Slow strings of anything: attack=0.8 release=2 filter=lowpass_12 cutoff=3500 fade=0.4 chorus=0.3 spread=0.4
+Bass of anything: semi=-12 filter=lowpass_24 cutoff=400 f_env=2 m_decay=0.25 keys=legato glide=0.03
+Twelve bits: grit=0.55 filter=lowpass_24 cutoff=7000 reso=0.1
+Crushed toy: grit=0.95 semi=12 decay=0.5 sustain=0
+Wobbling record: lfo2_pitch=0.18 lfo2_rate=0.55 filter=lowpass_6 cutoff=5000 grit=0.2
+Opening filter: filter=lowpass_24 cutoff=250 f_env=5 m_attack=1.5 m_decay=2 m_sustain=0.4 reso=0.3 release=0.8
+Tight and short: decay=0.15 sustain=0 release=0.03
+Starts later when soft: start=0.15 v_start=-0.4 filter=lowpass_12 cutoff=4000 f_vel=2
+Pan that swims: lfo2_pan=0.7 lfo2_rate=0.3 chorus=0.4 release=0.8
+Radio of anything: filter=bandpass cutoff=1500 reso=0.35 grit=0.35
+Falls in pitch: p_env=12 m_decay=0.12 m_sustain=0 decay=0.7 sustain=0
+Vibrato that waits: lfo1=sine lfo1_rate=5.5 p_lfo=0.12 attack=0.05 release=0.3 keys=legato glide=0.04
+Gate of the filter: filter=lowpass_24 cutoff=500 f_lfo=3 lfo1=square lfo1_sync=1/8 reso=0.35
+Wide pad: attack=0.6 release=2.5 spread=1 chorus=0.6 filter=lowpass_12 cutoff=5000
+# elastic
+= Stretch
+Half time: speed=0.5 way=grains size=0.12
+One bar whatever: fit=1_bar follow=on
+Four bars whatever: fit=4_bars follow=on
+Twice as fast: speed=2 way=grains size=0.05
+Backwards: speed=-1 start=1
+Backwards, slow: speed=-0.4 start=0.85 a_attack=0.05 a_release=0.8 size=0.15
+= Grains
+Dust storm: way=grains jitter=0.9 loose=0.8 spread=1 density=8 size=0.04 speed=0.3 a_attack=0.3 a_release=1.5
+Ice: way=spectral speed=0.02 a_attack=0.8 a_release=3 filter=highpass cutoff=500 chorus=0.4
+Large grains: way=grains size=0.4 density=2 jitter=0.4 spread=0.8 speed=0.5 a_release=1
+Scratched silver: way=grains size=0.015 density=1 jitter=0.5 speed=0.6 spread=0.5
+Hovering: speed=0 l_scan=0.12 rate=0.2 lfo=smooth_random a_attack=0.6 a_release=2 spread=0.8 chorus=0.3
+= Voice
+Low demon: way=voice semi=-12 formant=-6 drive=8
+Chipmunk: way=voice semi=12 formant=7
+Whispered ghost: way=spectral speed=0.4 filter=highpass cutoff=900 a_attack=0.2 a_release=1.2
+Mouth opens: way=voice filter=bandpass cutoff=600 env=2.5 f_attack=0.4 f_sustain=0.4 reso=0.35
+= Tape
+Tape, half speed: way=tape speed=0.5
+Eight bit chops: way=tape crush=0.7 plays=slices filter=lowpass_12 cutoff=8000
+Vinyl chops: way=tape plays=slices crush=0.2 filter=lowpass_24 cutoff=5000 drive=6
+Winding up: way=tape e_speed=-1.5 f_attack=0.001 f_decay=0.8
+# slicer
+= Loops
+Half of it: gate=0.45 decay=0.25
+Muffled: filter=lowpass cutoff=700 reso=0.25
+Only the top: filter=highpass cutoff=2500
+Each hit opens: filter=lowpass cutoff=350 reso=0.4 env=4 fall=0.15
+Burnt loop: drive=18 filter=lowpass cutoff=6000
+Lost pieces: skip=0.35 decay=0.4
+Dice: order=1 scatter=0.3
+Turned over: reverse=on
+Some of them turned: turn=0.4 order=0.15
+Down a fifth: semi=-7 stretch=grains
+Old drum machine: stretch=tape semi=-3 filter=lowpass cutoff=5000 drive=8
+Click track of dust: gate=0.3 decay=0.15 filter=highpass cutoff=600
+= Keys
+Short slices: plays=with_keys decay=0.2 gate=0.5
+Dark slices: plays=with_keys filter=lowpass cutoff=900 env=2 fall=0.2 drive=6
+While it is held: plays=while_a_key_is_held
+Held and broken: plays=while_a_key_is_held order=0.6 turn=0.2 scatter=0.3
+# rosin
+= Solo
+Violin, singing: body=violin vibrato=0.5 v_late=0.2 press=0.5 hall=0.4 mode=legato glide=0.05
+Violin, plain: body=violin vibrato=0 press=0.4 hair=0.4 hall=0.2 mode=legato
+Fiddle: body=violin press=0.7 place=0.09 hair=0.5 vibrato=0.1 attack=0.02 hall=0.1 mode=legato
+Viola, dark: body=viola mute=0.4 press=0.4 vibrato=0.35 hall=0.35 mode=legato glide=0.04
+Cello, low and near: body=cello press=0.6 hair=0.45 vibrato=0.25 hall=0.1 low=3 mode=legato
+Cello, prayer: body=cello vibrato=0.5 v_rate=4.8 attack=0.2 release=0.4 hall=0.55 mode=legato glide=0.08
+Double bass, bowed: body=double_bass press=0.6 attack=0.12 vibrato=0.15 hall=0.25 low=3 level=-10.1
+= Sections
+Six violins: body=violin players=6 apart=0.6 vibrato=0.35 attack=0.15 release=0.3 hall=0.4 level=-15
+Four violas: body=viola players=4 apart=0.5 vibrato=0.3 attack=0.15 hall=0.35 level=-9.9
+Basses in the pit: body=double_bass players=4 apart=0.5 attack=0.15 hall=0.35 low=2 level=-10.2
+Muted section: body=violin players=6 mute=0.9 attack=0.25 release=0.6 vibrato=0.25 hall=0.45 level=-10.8
+Slow adagio: body=cello players=5 attack=0.6 release=1 vibrato=0.45 v_rate=4.8 hall=0.6 apart=0.7 level=-10.3
+Student orchestra: body=violin players=6 apart=1 nerves=0.9 vibrato=0.2 hall=0.15 level=-12.7
+= Rhythm
+Eighths of a thriller: body=cello players=5 bow=short press=0.7 hall=0.2 attack=0.01
+Chugging celli: body=cello players=4 bow=short press=0.9 hair=0.6 low=3 hall=0.1
+Thrown violins: body=violin players=5 bow=thrown hall=0.25 level=5
+Shaking violins: body=violin players=6 bow=tremolo shake=14 attack=0.3 hall=0.45
+Shaking floor: body=double_bass players=4 bow=tremolo shake=9 press=0.7 hall=0.35 low=3
+= Plucked
+One bass, plucked: body=double_bass bow=plucked ring=1.8 hall=0.1 low=2 level=12
+Violins, plucked: body=violin players=5 bow=plucked ring=0.6 hall=0.3 level=7.4
+Cello as a guitar: body=cello bow=plucked ring=3 hall=0.2 level=11.5
+Hit with the wood: body=violin players=6 bow=wood hall=0.3 level=4.6
+= Strange
+No wood at all: body=no_wood press=0.6 vibrato=0.2 hall=0.3
+Too much weight: body=cello press=1 place=0.05 speed=0.2 hair=0.7 hall=0.3 level=-6.3
+On the fingerboard: body=violin place=0.28 press=0.25 speed=0.8 hair=0.6 hall=0.5 level=-12
+Drunk violin: body=violin nerves=1 glide=0.2 vibrato=0.6 v_rate=3.5 mode=legato hall=0.25
+# low_four
+= Fingers
+Motown basement: hand=fingers wound=flat age=0.8 soft=0.6 palm=0.15 tone=0.4 squash=0.5 pickup=split_in_the_middle low=0 level=1.8
+Reggae room: hand=fingers soft=0.9 tone=0.15 place=0.4 bass=6 treble=-9 age=0.7 level=4.6
+Modern five: neck=five_strings pickup=two_coils tone=0.9 age=0.05 squash=0.55 mids=-3 bass=3 treble=3 level=-8
+Jazz walk: wound=flat soft=0.7 place=0.35 pickup=neck tone=0.35 age=0.5 noise=0.5
+Bright fingers: age=0 tone=1 pickup=both treble=4 soft=0.2
+Growl in the middle: pickup=bridge mids=6 drive=0.3 squash=0.45 soft=0.2 level=-8
+Sliding lines: glide=0.12 vibrato=0.25 pickup=bridge tone=0.6 wound=flat
+Soft funk: ghost=0.6 pickup=both squash=0.6 soft=0.3 tone=0.8
+Studio, straight: squash=0.6 noise=0.1 cones=0.2 tone=0.7
+Amplifier on ten: drive=0.75 cones=1 squash=0.4 bass=3
+= Pick
+Punk eighths: hand=pick soft=0.1 drive=0.45 mids=4 squash=0.6 tone=1
+Palm and pick: hand=pick palm=0.5 tone=0.6 squash=0.4 wound=flat level=6
+Post punk line: hand=pick place=0.12 treble=5 bass=-2 pickup=bridge squash=0.6 age=0.1 level=-8.9
+Metal floor: hand=pick neck=five_strings drive=0.6 treble=6 bass=3 mids=-5 squash=0.7 pickup=two_coils
+Sixties pick: hand=pick wound=flat palm=0.35 tone=0.5 age=0.7 pickup=neck level=6
+= Slap
+Pop at the festival: hand=thumb_and_pop age=0 treble=6 bass=4 mids=-5 squash=0.6 pickup=both level=-10.4
+Dark thumb: hand=thumb_and_pop tone=0.4 age=0.5 squash=0.5 bass=4
+Everything pops: hand=thumb_and_pop pop=40 treble=5 squash=0.7 action=0.2
+= Palm
+Muted thumb: hand=palm_and_thumb tone=0.35 wound=flat bass=4 squash=0.4 level=1.2
+Dry and small: hand=palm_and_thumb palm=0.8 tone=0.6 cones=0.1 noise=0.1 level=6

@@ -1,0 +1,672 @@
+# amp
+= Guitar
+Clean and wide: amp=clean gain=0.35 treble=0.7 presence=0.6 cab=2x12 room=0.3 far=0.3
+Jazz corner: amp=clean gain=0.25 treble=0.25 middle=0.6 cab=1x12_open far=0.2 mic=ribbon level=3.3
+Crunch rhythm: amp=crunch gain=0.55 middle=0.6 cab=4x12_closed gate=-70 level=-5.1
+Small and angry: amp=crunch gain=0.75 cab=1x8_small middle=0.8 bass=0.3 level=-6
+Modern tight: amp=modern gain=0.7 bass=0.45 middle=0.45 gate=-52 cab=deep_1 input=2 level=-6
+Liquid lead: amp=lead gain=0.7 middle=0.7 treble=0.5 sag=0.6 cab=green_1 room=0.25 level=-6
+Scooped: amp=modern gain=0.65 middle=0.15 bass=0.7 treble=0.7 gate=-55 cab=4x12_closed level=-6
+= Valves
+Chiming: amp=chime_valves gain=0.45 treble=0.7 cab=vintage_1 room=0.15 level=-4.2
+Chiming, pushed: amp=chime_valves gain=0.75 treble=0.6 master=0.7 cab=vintage_air sag=0.6 level=-3.2
+Blues combo: amp=round_valves gain=0.65 middle=0.6 sag=0.7 cab=1x12_open first=12AY7 room=0.2
+Classic rock: amp=rock_valves gain=0.6 middle=0.65 master=0.6 cab=green_vintage last=EL34
+Hot rod: amp=hot_valves gain=0.65 middle=0.6 cab=green_2 gate=-60 level=-3.2
+Dark sludge: amp=rock_valves gain=0.85 bass=0.75 treble=0.3 cab=dark_record sag=0.8
+Fast metal: amp=tight_valves gain=0.7 bass=0.4 middle=0.5 presence=0.65 cab=vintage_2 gate=-50 level=-6
+= Keys
+Organ through valves: amp=crunch gain=0.35 bass=0.6 treble=0.45 cab=2x12 mic=ribbon level=-3.4
+Synth in a box: amp=round_valves gain=0.45 cab=vintage_air room=0.3 mix=0.7
+= Bass
+Bass, old and round: amp=bass_round gain=0.35 bass=0.7 treble=0.3 cab=1x15_bass level=-6
+Bass, studio: amp=bass_round gain=0.3 middle=0.55 cab=4x10_bass mix=0.6 level=3.8
+Bass, dirty below: amp=bass_bite gain=0.75 cab=4x10_bass treble=0.4 mix=0.6 level=-4.4
+= Without a loudspeaker
+Only the valves: amp=round_valves gain=0.4 cab=none level=-5.2
+Only the circuit: amp=lead_circuit gain=0.4 cab=none treble=0.35 level=-5.3
+# space
+= Places
+Large hall, far: space=concert_hall size=1.3 predelay=0.04 low=180 mix=0.45 level=3.9
+Stairs: space=stairwell mix=0.3 low=200
+Car park at night: space=car_park size=1.2 mix=0.4 low=150 high=7000 level=3.3
+Tunnel: space=tunnel mix=0.4 high=5000 low=160 level=3.4
+Forest: space=forest mix=0.35 low=250
+Booth: space=small_booth mix=0.4
+Wooden room, short: space=wooden_room length=0.4 mix=0.35
+= Machines
+Dark plate: space=steel_plate high=4500 bass=2 mix=0.35
+Short plate: space=steel_plate length=0.3 predelay=0.01 mix=0.35 low=250 level=3.7
+Springs, dark: space=spring high=3000 mix=0.35
+= Strange
+Cloud, huge: space=cloud size=2 predelay=0.05 low=250 mix=0.5 level=6
+Turned hall: space=concert_hall reverse=on length=0.5 mix=0.4 low=200 level=4.3
+Thick cathedral: space=stone_church bass=4 high=3500 size=1.4 mix=0.45
+# echo
+= Echo
+Clean quarters: time=1/4 back=0.35 mix=0.3 filter=highpass freq=200
+Wide eighths: time=1/8 ping=on back=0.4 width=1.4 mix=0.3
+Slap: time=free free=0.11 back=0.05 dirt=tape mix=0.35
+Slap, twice: time=free free=0.085 offset=1.6 back=0.12 mix=0.35
+Three in the time of two: time=1/4T ping=on back=0.45 mix=0.28 filter=lowpass freq=4500
+Long, for solos: time=1/2 back=0.4 duck=10 filter=lowpass freq=3500 mix=0.35 diffuse=0.2
+Bass that stays clean: time=1/8. back=0.4 filter=highpass freq=700 mix=0.3
+= Old
+Tape, new: dirt=tape drive=3 wobble=0.1 back=0.45 filter=lowpass freq=6000 mix=0.32
+Tape, eaten: dirt=tape drive=10 wobble=0.55 back=0.55 filter=bandpass freq=1300 mix=0.4
+Eight bit well: dirt=bits back=0.5 time=1/8 filter=lowpass freq=3500 mix=0.3
+Tube in the loop: dirt=tube drive=12 back=0.6 filter=lowpass freq=2500 time=1/8. mix=0.35
+= Strange
+Fifths that climb: climb=7 back=0.5 time=1/8 filter=highpass freq=250 mix=0.35
+Down the stairs: climb=-5 back=0.55 time=1/8. mix=0.35
+Shimmering fog: climb=12 diffuse=0.9 back=0.6 time=1/2 filter=lowpass freq=5000 mix=0.35
+Filter that breathes: filter=lowpass freq=900 reso=0.5 to_freq=2 speed=0.15 back=0.6 mix=0.35
+Sea sick: to_time=0.5 speed=0.5 back=0.5 time=1/4 mix=0.35
+= Playing
+Roll in thirty-seconds: mode=roll time=1/32 back=0 mix=1
+Roll in quarters: mode=roll time=1/4 back=0 mix=1
+# unison
+= Unison
+Two and a half: voices=3 detune=12 width=0.8 level=5
+Slow crowd: voices=12 detune=18 move_=0.6 width=1 level=5.3
+Sixteen: voices=16 detune=35 width=1 mix=0.6 level=5.8
+Out of tune: voices=4 detune=60 move_=0.5 level=5
+Voice, thicker: voices=4 detune=9 low=250 mix=0.35 width=1 level=3.8
+Low stays in the middle: voices=8 detune=22 low=400 width=1 level=7.5
+= Pitch
+A fifth over: voices=2 detune=5 pitch=7 mix=0.35 level=3.4
+A fourth under: voices=2 detune=5 pitch=-5 mix=0.35 level=3.7
+Two octaves over: voices=4 detune=14 pitch=24 mix=0.2
+Metal grains: voices=6 grain=0.012 pitch=12 mix=0.3 move_=0.7 level=3.1
+# sweeper
+= Phaser
+Four steps: stages=4 reso=0.3 rate=0.4 l_freq=1.5
+Slow river: stages=8 reso=0.45 rate=0.07 l_freq=2.5 spread=0.7
+Fast wheel: stages=6 reso=0.4 rate=4.5 l_freq=1.2 spread=0.5
+Phase in bars: stages=10 reso=0.6 sync=1_bar l_freq=2 spread=0.3
+Turned phase: stages=12 turned=on reso=0.5 rate=0.2 l_freq=1.8 level=3.4
+Follows the pick: stages=8 reso=0.5 l_freq=0 e_freq=2.5 decay=0.4
+= Flanger
+Slow plane: mode=flanger freq=400 reso=0.6 rate=0.06 l_freq=2 spread=0.3
+Hollow pipe: mode=flanger freq=250 reso=0.8 turned=on rate=0.1 l_freq=1
+Gentle comb: mode=flanger freq=900 reso=0.25 rate=0.25 l_freq=1.2 mix=0.4 spread=0.6
+= Filter
+Sample and hold: mode=filter filter=lowpass_24 freq=900 reso=0.5 lfo=random sync=1/16 l_freq=2
+Gallop: mode=filter filter=bandpass freq=900 reso=0.4 sync=1/8. l_freq=2 lfo=saw_down level=4
+High goes away: mode=filter filter=highpass_12 freq=300 sync=4_bars l_freq=3 reso=0.2 level=3
+Notch in circles: mode=filter filter=notch freq=1200 reso=0.3 rate=0.2 l_freq=2
+Closes with the hit: mode=filter filter=lowpass_24 freq=6000 reso=0.3 e_freq=-3 l_freq=0 decay=0.25
+= Volume
+Tremolo of an old box: mode=filter filter=lowpass_12 freq=9000 l_freq=0 l_vol=0.5 rate=5
+Chopped in sixteenths: mode=filter filter=lowpass_12 freq=14000 l_freq=0 l_vol=0.9 lfo=square sync=1/16 level=4
+# quartet
+= Chorus
+Slow and wide: mode=chorus delay=14 rate=0.2 depth=0.6 width=1
+Bass chorus: mode=chorus delay=10 rate=0.35 depth=0.35 low=250 mix=0.4
+Seasick: mode=chorus delay=20 rate=1.2 depth=0.9 mix=0.5
+Twelve strings: mode=chorus delay=6 rate=0.9 depth=0.3 mix=0.5 width=0.8
+= Buckets
+Pedal of the eighties: mode=buckets delay=7 rate=0.7 depth=0.5 dust=0.1 mix=0.5
+Tired pedal: mode=buckets delay=12 rate=0.5 depth=0.7 dust=0.6 mix=0.5
+Vibrato of buckets: mode=buckets delay=5 rate=5 depth=0.4 mix=1
+= Spectral
+Section of strings: mode=spectral size=3 depth=0.6 rate=0.5 mix=0.6
+Frozen crowd: mode=spectral size=4 depth=1 rate=0.1 mix=0.7
+Voice, doubled by ghosts: mode=spectral size=2 depth=0.4 low=250 mix=0.35
+= Grains
+Sand on the strings: mode=grains grain=0.02 jitter=0.7 density=8 mix=0.4
+Long grains: mode=grains grain=0.18 jitter=0.4 density=4 mix=0.45
+Broken mirror: mode=grains grain=0.05 jitter=1 density=2 mix=0.5
+# merry
+= Turning
+Fast, soft: speed=fast drive=0.05 balance=-0.2 tone=0.4
+Very slow: speed=slow slow=0.3 drive=0.1
+Too fast: speed=fast quick=11 drive=0.3
+Close to the horn: speed=fast far=0.1 angle=60 drive=0.2
+At the end of the church: speed=slow far=0.9 wood=0.6 drive=0.1
+Mono wheel: speed=fast angle=0 drive=0.15
+Voices in the wheel: speed=slow drive=0.05 mix=0.5
+= Pieces
+Burnt valves: drive=0.9 speed=slow tone=0.4 wood=0.6
+Bass in the drum: balance=0.6 split=600 speed=slow drive=0.2 level=6
+# vocoder
+= Vocoder
+Clear robot: bands=32 attack=0.001 decay=0.02 hiss=0.5 sharp=1.3
+Eight bands: bands=8 sharp=0.8 decay=0.05
+Giant: shift=-0.5 bands=24 tilt=-3
+Breathing chords: bands=28 decay=0.4 hiss=0.2
+Choir of one word: bands=40 decay=1.2 attack=0.02 hiss=0.3
+Voice under it: bands=24 through=0.4 hiss=0.3
+Whisper: bands=36 hiss=1 tilt=5 sharp=1.2
+Telephone from the future: bands=16 low=350 high=3500 sharp=1.5
+Long tail of drums: bands=20 decay=2 attack=0.001
+# tuner
+= Correction
+Soft pop: speed=0.06 keep=0.6 amount=0.9
+Ballad: speed=0.2 keep=1 amount=0.7
+Fast rap: speed=0.015 keep=0.3
+The hard effect, in minor: speed=0.001 keep=0 scale=minor
+Five notes, hard: speed=0.001 keep=0 scale=minor_pentatonic
+Blues that bends: speed=0.1 keep=0.9 scale=blues amount=0.75
+= Voices
+Demon: move_=-12 formant=-7 speed=0.05
+Chipped: move_=12 formant=9 speed=0.01 keep=0
+Older: formant=-3 speed=0.08 keep=0.8
+Younger: formant=3 speed=0.08 keep=0.8
+Two from the keys: notes=add_voices voices=-6 dry=0 spread=0.8
+# trigate
+= Gates
+Three by three: pattern=3 band_delay=0.3 high_pan=0.4 level=6
+Four on the floor: pattern=1 low_level=2 high_env=1 level=3
+Phased: pattern=4 high_phaser=0.6 band_phaser=0.5 level=6
+Wide steps: pattern=5 high_pan=0.8 band_pan=-0.8 high_delay=0.2 level=6
+Slow doors: pattern=6 rate=1/8 attack=0.05 release=0.3 level=6
+Half through: pattern=7 dry=-6 level=3.2
+Low that waits: pattern=8 low_delay=0.25 low_drive=6 level=6
+Shaken highs: pattern=9 rate=1/32 low_on=off high_level=3 dry=-9 level=6
+Teeth: pattern=10 band_drive=18 high_drive=12 band_reso=0.6 level=6
+Swimming filters: pattern=11 band_lfo=2 high_lfo=1.5 lfo_sync=2_bars level=6
+All pass by: on=off band_lfo=2 high_lfo=1 low_lfo=1 level=2
+# grinder
+= Grinder
+Warm squash: squash=0.5 dirt=0.15 filter=off level=-4.2
+Drums, chewed: squash=0.9 dirt=0.7 filter=lowpass_24 freq=5000 mix=0.6 level=-3
+Filter that knocks: filter=lowpass_24 freq=300 peak=0.5 f_freq=4 attack=0.001 fall=0.2 level=-6
+Highs of paper: filter=highpass freq=900 dirt=0.6 squash=0.4 level=2
+Comb and teeth: filter=comb freq=220 peak=0.7 dirt=0.5 level=-5.5
+Wobble in triplets: filter=lowpass_24 freq=400 peak=0.4 sync=1/4T t_freq=3 dirt=0.4 level=-6
+Random doors: filter=bandpass freq=900 peak=0.4 wave=random sync=1/8 t_freq=2 level=4
+Trembling: filter=off sync=1/8 t_level=0.8 dirt=0.1 squash=0.2
+Notch in love: filter=lowpass_and_notch freq=900 peak=0.3 speed=0.2 t_freq=2 spread=on level=-6
+Filter first: order=filter,_squash,_dirt filter=lowpass_24 freq=1200 peak=0.5 dirt=0.6 speed=0.3 t_freq=2 level=-6
+# curves
+= Curves
+Breathes with the kick: a_curve=up a_time=1/4 a_level=-0.7 level=3.1
+Echo at the end: b_curve=late b_time=1_bar b_delay=0.8 delay=0
+Room on the last beat: b_curve=late b_time=1_bar b_reverb=0.9 size=0.8
+Stairs of the filter: a_curve=stairs a_time=1_bar a_filter=0.7 freq=800 reso=0.4
+Bits in steps: kind=bits a_curve=random a_time=1/8 a_dist=0.7
+Swell and cut: a_curve=swell a_time=1/2 a_level=-0.8
+Gallop: a_curve=gallop a_time=1/2 a_level=-0.8 a_smooth=0.05 level=3.6
+High pass that rises: type=highpass freq=40 c_curve=up c_time=4_bars c_filter=0.7
+Fold in triplets: kind=fold a_curve=down a_time=1/4T a_dist=0.6 level=-3
+Everything late: b_curve=late b_time=2_bars b_reverb=0.6 b_delay=0.5 b_filter=-0.5 freq=9000
+Sea: a_curve=sine a_time=2_bars a_filter=0.5 a_reverb=0.4 freq=1200 reso=0.2
+Trembling bits: kind=bits dist=0.35 a_curve=sine a_time=1/16 a_level=-0.5
+# retro
+= Tape
+Cassette, new: machine=cassette amount=0.35 noise=0.15
+Cassette in the sun: machine=cassette amount=1 noise=0.5 level=-4.2
+Dictaphone: machine=dictaphone amount=0.8 noise=0.4
+Video tape: machine=video_tape amount=0.7 noise=0.3
+= Records
+Record: machine=vinyl amount=0.6 noise=0.4
+Record in the attic: machine=vinyl amount=1 noise=0.9
+Gramophone: machine=78_rpm amount=0.9 noise=0.7
+Old valves: machine=tube_set amount=0.7 noise=0.25
+Bright print: machine=bright_print amount=0.6 noise=0.1
+= Machines
+Kitchen radio: machine=radio amount=0.8 noise=0.3
+Telephone: machine=telephone amount=0.9 noise=0.2
+Old sampler: machine=old_sampler amount=0.6 noise=0.1
+Game console: machine=game_console amount=0.8 noise=0
+Toy: machine=toy amount=0.8 noise=0.2
+From a satellite: machine=satellite amount=0.8 noise=0.4
+Broken speaker: machine=broken_speaker amount=0.7 noise=0.2
+= Places
+Under water: machine=underwater amount=0.8 noise=0.2
+The neighbours: machine=next_door amount=0.8 noise=0.1 level=-3.8
+Beside the clean one: machine=radio amount=1 noise=0.1 mix=0.3
+# pump
+= Pump
+Gentle: amount=0.4 release=0.5
+Half notes: time=1/2 amount=0.8 release=0.6
+Bars: time=1_bar amount=0.9 release=0.7
+Sixteenths: time=1/16 amount=0.8 release=0.6
+Dotted: time=1/8. amount=0.8 release=0.6
+Triplets: time=1/8T amount=0.8 release=0.6
+Late in the beat: slide=0.12 amount=0.85 release=0.5
+Hard and square: amount=1 hold=0.45 release=0.05 attack=0.01
+Only the low: low=250 amount=0.95 release=0.5
+Follows, soft: mode=when_it_hears_a_hit amount=0.45 release=0.35 threshold=-28
+# lfo
+= Shapes
+Slow sine: shape=sine rate=0.2 depth=0.5
+Vibrato: shape=sine rate=5.5 depth=0.05
+Square in eighths: shape=square sync=1/8 depth=0.5
+Falls every beat: shape=saw sync=1/4 depth=0.6
+Chance in sixteenths: shape=random sync=1/16 depth=0.5
+Four bars and back: shape=triangle sync=4_bars depth=0.8
+Only up: shape=sine sync=1_bar depth=0.5 offset=0.5
+# twolfo
+= Two
+One calms the other: rate1=5 rate2=0.2 to_level=0.8
+One hurries the other: rate1=2 rate2=0.15 to_rate=2
+In time, both: sync1=1/8 sync2=1_bar level1=0.6 level2=0.6
+Shuffled steps: sync1=1/16 wave1=square shuffle1=0.66 level1=0.7
+Chance, smoothed: sync1=1/8 wave1=random lag1=0.15 level1=0.8
+Vibrato that comes in: rate1=5.5 level1=0.1 attack=0.8 release=0.3 e_level1=1
+Speeds up while held: rate1=1 attack=2.5 e_rate1=3 level1=0.6
+Slow and slower: rate1=0.11 rate2=0.07 level1=0.8 level2=0.8
+# curve
+= Curves
+Saw up: a1=0 a2=0.14 a3=0.28 a4=0.43 a5=0.57 a6=0.71 a7=0.86 a8=1 length=8
+Saw down: a1=1 a2=0.86 a3=0.71 a4=0.57 a5=0.43 a6=0.28 a7=0.14 a8=0 length=8
+Gate, one of two: a1=1 a2=0 a3=1 a4=0 length=4 smooth=0
+Three, three, two: a1=1 a2=0.4 a3=0.1 a4=1 a5=0.4 a6=0.1 a7=1 a8=0.4 length=8
+Breath: a1=0 a2=0.4 a3=0.8 a4=1 a5=0.8 a6=0.4 length=6 smooth=1 rate=1/4
+Two against each other: a1=1 a2=0 a3=0.5 a4=0 b1=0 b2=1 b3=0 b4=0.5 length=4
+Five steps: a1=1 a2=0.2 a3=0.7 a4=0.1 a5=0.5 length=5
+Any of them: a1=0 a2=0.3 a3=0.6 a4=1 a5=-0.4 a6=-0.8 a7=0.8 a8=0.1 length=8 way=random
+# gain
+= Gain
+Six down: gain=-6
+Twelve down: gain=-12
+Six up: gain=6
+Mono: width=0
+Half as wide: width=0.5
+Wider: width=1.5
+Left and right, changed: swap=on
+The left, turned over: left=on
+Middle and sides: split=1
+Both, half and half: mode=crossfade fade=0.5
+# channel
+= Voice
+Voice: hpf_on=on hpf=90 comp_on=on comp_peak=average comp_threshold=-22 comp_ratio=3 comp_makeup=3 hf=2.5 hf_freq=10000 lmf=-2.5 lmf_freq=320 hmf=1.5 hmf_freq=3200
+Voice in front: hpf_on=on hpf=110 comp_on=on comp_attack=fast comp_threshold=-26 comp_ratio=5 comp_makeup=5 hf=4 hf_freq=9000 lmf=-3 lmf_freq=300 hmf=2.5 hmf_freq=4000
+Second voices: hpf_on=on hpf=180 comp_on=on comp_threshold=-24 comp_ratio=4 comp_makeup=3 hmf=-2 hmf_freq=2500 hf=3 hf_freq=11000
+= Drums
+Kick: lf_bell=bell lf=4 lf_freq=60 lmf=-5 lmf_freq=350 hmf=3 hmf_freq=4000 comp_on=on comp_threshold=-16 comp_ratio=4 comp_release=0.12 comp_makeup=2
+Snare: hpf_on=on hpf=90 lmf=2.5 lmf_freq=220 hmf=3 hmf_freq=4500 hf=2 comp_on=on comp_threshold=-18 comp_ratio=4 comp_release=0.12 comp_makeup=3 gate_on=on gate_threshold=-40 gate_range=20
+Cymbals: hpf_on=on hpf=350 hf=2 hf_freq=12000 hmf=-2 hmf_freq=3000
+All the drums: comp_on=on comp_threshold=-18 comp_ratio=2.5 comp_auto=on comp_makeup=2 lf=1.5 lf_freq=60 hf=2 hf_freq=10000 lmf=-1.5 lmf_freq=400
+= Instruments
+Bass: hpf_on=on hpf=32 comp_on=on comp_peak=average comp_threshold=-22 comp_ratio=4 comp_makeup=4 lf=2 lf_freq=80 lmf=-3 lmf_freq=300 hmf=2 hmf_freq=1000
+Electric guitar: hpf_on=on hpf=90 lpf_on=on lpf=10000 hmf=1.5 hmf_freq=2500 lmf=-2 lmf_freq=350
+Acoustic guitar: hpf_on=on hpf=100 lmf=-3 lmf_freq=220 hf=3 hf_freq=10000 comp_on=on comp_threshold=-20 comp_ratio=2.5 comp_makeup=2
+Piano, open: hpf_on=on hpf=45 lmf=-1.5 lmf_freq=350 hf=2 hf_freq=9000 hmf=1 hmf_freq=3500
+Pad, behind: hpf_on=on hpf=200 lpf_on=on lpf=9000 hmf=-2.5 hmf_freq=2500
+Strings: hpf_on=on hpf=120 hmf=-1.5 hmf_freq=3000 hf=1.5 hf_freq=11000
+= Effects
+Telephone: hpf_on=on hpf=400 lpf_on=on lpf=3200 hmf=6 hmf_freq=1500 comp_on=on comp_threshold=-30 comp_ratio=8 comp_makeup=5
+Crushed, to add below: comp_on=on comp_attack=fast comp_threshold=-40 comp_ratio=20 comp_release=0.08 comp_makeup=12
+# eq
+= Tracks
+Voice: low_cut=90 mid_freq=3000 mid=2 high_freq=9000 high=2.5
+Without mud: mid_freq=300 mid=-4 mid_q=1
+Kick: low_freq=65 low=4 mid_freq=350 mid=-5
+Snare: low_cut=90 mid_freq=4500 mid=3 high=2
+Bass: low_cut=30 low_freq=90 low=2 mid_freq=900 mid=2
+Hats: low_cut=350 high_freq=9000 high=2
+Guitar in its place: low_cut=100 mid_freq=2200 mid=2 high_freq=8000 high=-3
+Room for the voice: mid_freq=2800 mid=-3 mid_q=0.7
+= Mix
+Brighter: high_freq=9000 high=2.5
+Warmer: low_freq=120 low=2 high_freq=8000 high=-2
+Smile: low_freq=90 low=3 mid_freq=700 mid=-2 mid_q=0.5 high_freq=9000 high=3
+= Effect
+Telephone: low_cut=450 mid_freq=1500 mid=7 mid_q=0.8 high_freq=3000 high=-18 low=-18
+Behind the door: high_freq=1500 high=-16 low_freq=150 low=3
+# equalizer
+= Tracks
+Snare, body and wires: b1_on=on b2_on=on b4_on=on b6_on=on b1_type=low_cut b1_slope=24 b1_freq=80 b2_freq=210 b2_gain=3 b4_freq=850 b4_gain=-3 b4_q=2 b6_type=high_shelf b6_freq=7000 b6_gain=3
+Hats without a body: b1_on=on b5_on=on b1_type=low_cut b1_slope=36 b1_freq=400 b5_type=high_shelf b5_freq=10000 b5_gain=2
+Acoustic guitar: b1_on=on b2_on=on b5_on=on b1_type=low_cut b1_slope=18 b1_freq=90 b2_freq=210 b2_gain=-3 b2_q=1.4 b5_type=high_shelf b5_freq=9000 b5_gain=3
+Electric guitar: b1_on=on b2_on=on b4_on=on b6_on=on b1_type=low_cut b1_slope=24 b1_freq=95 b2_freq=350 b2_gain=-2 b4_freq=2400 b4_gain=2 b6_type=high_cut b6_slope=24 b6_freq=9500
+Piano that opens: b1_on=on b2_on=on b5_on=on b1_type=low_cut b1_freq=40 b2_freq=320 b2_gain=-2.5 b5_type=high_shelf b5_freq=8000 b5_gain=2.5
+Strings, silk: b1_on=on b4_on=on b6_on=on b1_type=low_cut b1_freq=110 b4_freq=2900 b4_gain=-2.5 b4_q=1 b6_type=high_shelf b6_freq=11000 b6_gain=3
+Boxy voice, cured: b2_on=on b3_on=on b2_freq=420 b2_gain=-4 b2_q=1.6 b3_freq=900 b3_gain=-2 b3_q=2
+Low notes that jump: b2_on=on b2_freq=110 b2_q=1.6 b2_range=-8 b2_threshold=-30
+= Mix
+Tilt, darker: b3_on=on b3_type=tilt b3_freq=900 b3_gain=-2
+Tilt, brighter: b3_on=on b3_type=tilt b3_freq=900 b3_gain=2
+Wide air: b6_on=on b6_type=high_shelf b6_freq=9000 b6_gain=3 b6_side=sides
+Clean floor: b1_on=on b1_type=low_cut b1_slope=48 b1_freq=28
+Middle free for the voice: b4_on=on b4_freq=2500 b4_q=0.7 b4_gain=-2.5 b4_side=middle
+Quieter when the low arrives: b1_on=on b1_type=low_shelf b1_freq=90 b1_range=-5 b1_threshold=-24
+= Effect
+Small radio: b1_on=on b6_on=on b4_on=on b1_type=low_cut b1_slope=36 b1_freq=500 b6_type=high_cut b6_slope=36 b6_freq=4000 b4_freq=1800 b4_gain=6
+Under water: b6_on=on b6_type=high_cut b6_slope=48 b6_freq=500 level=3
+Only the sub: b6_on=on b6_type=high_cut b6_slope=48 b6_freq=90
+Three holes: b2_on=on b3_on=on b4_on=on b2_type=notch b2_freq=400 b2_q=3 b3_type=notch b3_freq=1000 b3_q=3 b4_type=notch b4_freq=2500 b4_q=3
+# comp
+= Tracks
+Snare: style=fet threshold=-20 ratio=4 attack=0.008 release=0.09 makeup=4
+Kick: threshold=-18 ratio=4 attack=0.02 release=0.1 makeup=3
+Acoustic guitar: threshold=-22 ratio=2.5 attack=0.015 release=0.15 makeup=4
+Electric guitar, clean: style=opto threshold=-22 ratio=3 attack=0.01 release=0.2 makeup=4
+Rap: style=fet threshold=-26 ratio=6 attack=0.002 release=0.06 makeup=8
+Whispered voice: threshold=-32 ratio=4 attack=0.004 release=0.15 makeup=11 key_cut=120
+Piano: threshold=-22 ratio=2 attack=0.02 release=0.25 knee=12 makeup=3
+Slap bass: style=fet threshold=-24 ratio=6 attack=0.003 release=0.1 makeup=9
+Sees it coming: threshold=-20 ratio=6 attack=0.001 release=0.1 ahead=1 makeup=6
+= Groups
+Second voices, together: style=glue threshold=-24 ratio=4 attack=0.01 auto=on makeup=5
+Drums, together: style=glue threshold=-20 ratio=4 attack=0.03 release=0.1 makeup=4
+Mix, nearly nothing: style=glue threshold=-14 ratio=1.5 attack=0.03 auto=on makeup=1 key_cut=120
+Parallel, half: threshold=-34 ratio=10 attack=0.002 release=0.08 makeup=10 mix=0.4
+Never more than six: threshold=-28 ratio=4 range=6 attack=0.01 release=0.15 makeup=4
+# multiband
+= Mix
+Calm the highs: high_freq=5000 high_threshold=-30 high_ratio=2.5 low_ratio=1 mid_ratio=1
+Tight and bright: low_threshold=-20 low_ratio=3 low_gain=1 high_gain=2 high_threshold=-26 high_ratio=2 mid_threshold=-20 mid_ratio=1.6
+Slow and gentle: attack=0.06 release=0.5 low_threshold=-18 low_ratio=1.5 mid_threshold=-20 mid_ratio=1.4 high_threshold=-24 high_ratio=1.4
+Only the low: low_freq=110 low_threshold=-24 low_ratio=4 mid_ratio=1 high_ratio=1 low_gain=2
+= Sound
+Drums, near: attack=0.02 release=0.08 low_threshold=-22 low_ratio=3 mid_threshold=-26 mid_ratio=3 mid_gain=2 high_threshold=-30 high_ratio=2 high_gain=2
+Voice of the radio: low_freq=200 high_freq=4500 low_threshold=-24 low_ratio=3 mid_threshold=-26 mid_ratio=3 high_threshold=-30 high_ratio=3 mid_gain=2 high_gain=3 level=4.1
+Half over the top: depth=0.5 up=1 down=1 low_lift=0.5 mid_lift=0.5 high_lift=0.5 low_threshold=-28 mid_threshold=-28 high_threshold=-32 low_ratio=6 mid_ratio=6 high_ratio=6 level=2
+# deesser
+= De-esser
+Barely: threshold=-12 range=4
+Low voice: low=4500 high=9500 threshold=-17 range=7
+Everything goes down: mode=wide threshold=-15 range=6
+Fast and exact: release=0.015 low=6000 high=10000 threshold=-18 range=9
+Strings of a guitar: low=2500 high=7000 threshold=-18 range=6
+Whispers: threshold=-24 range=10 release=0.07
+Bright mix: low=8000 high=16000 threshold=-14 range=4
+# gate
+= Gate
+Toms: threshold=-30 range=40 hold=0.12 release=0.25 low=60 high=5000
+Snare, ghosts stay: threshold=-42 range=14 hold=0.05 release=0.12 low=150 high=9000
+Heavy guitar: threshold=-46 range=70 hold=0.03 release=0.06 attack=0.001
+Hats out of the snare: threshold=-34 range=30 low=150 high=4000 hold=0.06 release=0.1
+Short room: threshold=-26 range=60 hold=0.15 release=0.03
+= Expander
+Drums, less room: threshold=-26 ratio=2 range=14 release=0.12
+Hum of the cables: threshold=-55 ratio=3 range=30 release=0.3
+Old recording: threshold=-48 ratio=1.6 range=12 attack=0.01 release=0.5
+# limiter
+= Limiter
+Streaming: gain=4 ceiling=-1 release=0.12
+Loud: gain=8 clip=1.5 ceiling=-0.5 release=0.06
+Very loud: gain=12 clip=3 ceiling=-0.3 release=0.04
+Slow and clean: gain=3 ceiling=-1 release=0.5
+Only clips: gain=3 clip=6 ceiling=-0.5 release=0.02
+Bass that does not move: gain=6 ceiling=-6 release=0.25
+Room for later: gain=0 ceiling=-6 release=0.15
+# transient
+= Drums
+Hard hit: attack=0.9 sustain=-0.3 level=-1
+Soft hit: attack=-0.6 sustain=0.1
+Big room: attack=0.1 sustain=0.8 level=-2
+Gated: attack=0.3 sustain=-0.9
+Kick, a click: bands=two split=1500 high_attack=0.8 attack=0.1
+Snare that stays: attack=0.3 sustain=0.5 focus=200 level=-3.8
+= Others
+Guitar, closer: attack=0.3 sustain=0.1 focus=800
+Piano, further: attack=-0.5 sustain=0.3
+Bass, more finger: attack=0.6 focus=1000
+Pad without a start: attack=-1 sustain=0.2
+# finisher
+= Mix
+Bright and near: clear=1.5 air=2 glue=0.35 even=0.3 color=0.15 gain=3
+Quiet and large: glue=0.1 even=0.05 gain=0 width=1.1
+Voice first: mid=1.5 clear=1 low=-0.5 glue=0.25 even=0.2 gain=2
+Rock: glue=0.5 color=0.4 low=1 clear=1 dense=0.2 gain=2
+Lo-fi: air=-5 clear=-2 warm=2 color=0.7 glue=0.5 width=0.8 gain=2
+Very wide: width=1.4 mono=140 air=1.5 shine=0.2 glue=0.25 gain=2
+Old and mono: width=0 color=0.6 air=-3 low=-1 glue=0.4 gain=3
+Orchestra: glue=0.05 even=0 color=0.05 air=0.8 gain=1 mono=40
+As loud as it goes: glue=0.5 even=0.4 dense=0.5 color=0.3 gain=9 ceiling=-0.5
+# daylight
+= Look
+Bass, slowly: smooth=1/12_octave fall=8 slope=3 floor=-100
+Like an old analyser: smooth=1/3_octave slope=3 fall=20 average=off
+Fast hits: fall=110 average=off smooth=1/12_octave
+Left and right: show=left_and_right
+With its peaks: peaks=on smooth=1/6_octave
+Raw: smooth=no slope=0 average=off floor=-120
+# density
+= Groups
+Mix, a breath: amount=0.2 curve=-0.2 level=-1
+Drums, folded: over=folds amount=0.5 push=3 level=-3
+Guitars, a wall: amount=0.7 bands=three curve=0.2 level=-3
+= Tracks
+Bass, solid: amount=0.6 curve=0.3 level=-2
+Kick, more: amount=0.5 push=3 curve=0.4 level=-5.9
+Voice, thicker: amount=0.45 curve=-0.3 level=-1.5
+Synth, pressed: amount=0.8 bands=three push=2 level=-4
+Fold everything: over=folds amount=0.8 push=6 level=-6
+# drum_bus
+= Drums
+Clean and near: punch=0.2 squash=0.1 snap=1.5 box_=-2 level=-3.6
+Seventies: punch=-0.1 tail=-0.4 squash=0.4 body=2 box_=1 snap=-2 dirt=0.2 width=0.7
+Electronic: punch=0.6 tail=-0.2 squash=0.4 body=3 body_freq=55 snap=3 clip=3 level=-6
+Garage: dirt=0.6 squash=0.7 box_=2 snap=2 width=0.4 level=-7
+Large: tail=0.5 squash=0.35 body=3 snap=1.5 width=1.3 level=-6.7
+Snap only: punch=0.7 tail=-0.5 snap=4 body=0 level=-5.8
+Half crushed: squash=1 dirt=0.4 mix=0.45 level=-4.1
+Hip hop: punch=0.3 body=4 body_freq=60 box_=-1 snap=1 dirt=0.25 clip=3 width=0.8 level=-5.4
+Behind the band: punch=-0.4 snap=-3 tail=0.3 squash=0.2
+# exciter
+= Tracks
+Voice, a veil less: air=0.25 freq=6000 lean=0.4
+Acoustic guitar: air=0.35 freq=5000 lean=0.7
+Hits only: air=0.5 hiss=only_hits freq=4000
+Kick with a floor: deep=0.6 under=70 air=0
+Piano, awake: air=0.3 freq=4000 deep=0.15 under=80
+= Groups
+Drums, both ends: air=0.35 deep=0.35 under=75 freq=5000 hiss=only_hits
+Synths, silk: air=0.4 freq=8000 lean=0.3
+Everything, too much: air=0.8 deep=0.7 level=-4
+# preamp
+= Tracks
+Voice, warm: drive=7 cut=80_Hz low=1 mid_freq=1.6_kHz mid=1 high=2 iron=0.6 level=-1.5
+Voice, thin: drive=5 cut=160_Hz mid_freq=4.8_kHz mid=3 high=4 low=-2 level=2.2
+Snare, forward: drive=11 cut=80_Hz mid_freq=4.8_kHz mid=4 level=1
+Bass, woolly: drive=9 low_freq=110_Hz low=3 mid_freq=360_Hz mid=-2 high=-3 iron=0.9 level=1.3
+Bass, picked: drive=10 cut=50_Hz low_freq=60_Hz low=2 mid_freq=700_Hz mid=4 level=-4
+Drums, from above: drive=6 cut=160_Hz high=3 mid_freq=360_Hz mid=-4 level=2.9
+Organ: drive=12 mid_freq=700_Hz mid=2 iron=0.7 level=-0.6
+= Dirt
+Channel on red: drive=18 iron=0.8 level=1
+Fuzz of the desk: drive=26 cut=80_Hz iron=1 mid_freq=1.6_kHz mid=3 level=7
+= Groups
+Group with a smile: low_freq=60_Hz low=2 mid_freq=360_Hz mid=-1.5 high=2 drive=5 level=-3.4
+# heater
+= Tracks
+Voice, a candle: heat=0.15 high=1
+Bass, coals: heat=0.6 low=2 high=-2 level=-2
+Guitar, more: heat=0.5 low=-1 high=1 level=-1.5
+Keys, soft: heat=0.3 sag=0.6 high=-1
+Synth, boiled: heat=0.75 low=1 high=2 level=-4
+= Groups
+Drums, tepid: heat=0.25 low=1 high=1
+Mix, by the fire: heat=0.12 sag=0.3
+= Dirt
+Kettle: heat=1 low=-4 high=4
+Half burnt: heat=0.9 mix=0.35
+# saturator
+= Tracks
+Bass, tube: kind=tube drive=10 bias=0.15 tone=9000 level=-1
+Kick, iron: kind=transformer drive=10 level=-1
+Snare, desk: kind=console drive=11 tilt=1.5
+Guitar, soft: kind=tube drive=8 sag=0.6 tilt=-1
+Voice, uneven: kind=tube drive=9 bias=0.6 tilt=1
+Dark keys: kind=transformer drive=8 tone=4500 tilt=-2
+= Groups
+Mix, valve: kind=tube drive=3 bias=0.1 mix=0.7
+Drums, all of them: kind=console drive=9 sag=0.5
+= Dirt
+Hot iron: kind=transformer drive=24 level=3
+Half and half: kind=tube drive=22 bias=0.4 mix=0.4
+# tape
+= Mix
+Master, a layer: speed=15_ips drive=2 bias=0.8 bump=0.25 wow=0.02 flutter=0.02
+Loud tape: speed=15_ips drive=9 bias=0.7 bump=0.5 wow=0.03 flutter=0.04 level=-1
+Dark, half speed: speed=7.5_ips drive=5 bias=0.7 bump=0.5 wow=0.08 flutter=0.06
+= Tracks
+Bass to tape: speed=7.5_ips drive=8 bump=0.8 bias=0.8 wow=0.03
+Voice to tape: speed=15_ips drive=6 bias=0.85 bump=0.2 wow=0.03
+Drums, crushed on tape: speed=7.5_ips drive=16 bias=0.65 bump=0.6 level=2.5
+Keys, a little loose: speed=7.5_ips drive=4 wow=0.3 flutter=0.2
+= Old
+Found in a drawer: speed=3.75_ips drive=6 wear=0.7 wow=0.5 flutter=0.5 hiss=-52
+Broken motor: speed=7.5_ips wow=1 flutter=0.7 wear=0.3
+Interview: speed=3.75_ips wear=0.5 wow=0.2 flutter=0.3 hiss=-52 bias=0.5
+# drive
+= Drive
+Warm edge: shape=soft drive=14 bias=0.1 tone=7000 level=-11.8
+Mid push: shape=soft drive=20 focus=800 push=8 tight=250 tone=5500 level=-12
+Hard and tight: shape=hard drive=26 tight=180 tone=6000 level=-14
+Diodes: shape=diode drive=24 tight=120 tone=6500 level=-13
+Fuzz, open: shape=fuzz drive=30 tone=9000 level=-16
+Fuzz, dying: shape=fuzz drive=20 bias=0.7 tone=5000 level=-15.8
+Bass, growl: shape=diode drive=18 tight=20 focus=700 push=6 tone=5000 mix=0.6 level=-10
+Drums, square: shape=hard drive=18 tone=12000 level=-12 mix=0.6
+= Parallel
+Edge beside it: shape=hard drive=30 tight=400 tone=9000 mix=0.25 level=-9
+Fold beside it: shape=fold drive=18 mix=0.35 level=-8
+= Lo-fi
+Crushed: shape=crush drive=24 tone=7000 level=0
+Crushed, a little: shape=crush drive=12 mix=0.4 level=-8
+Octave and dust: shape=octave drive=20 tone=4000 mix=0.6 level=-8.9
+# heat
+= Tracks
+Synth, three fires: low_style=warm low_drive=8 mid_style=fold mid_drive=10 mid_mix=0.5 high_style=tube high_drive=12 level=-2
+Kick, teeth: low_freq=120 low_drive=4 mid_style=clip mid_drive=18 mid_mix=0.6 high_style=corners high_drive=12 high_mix=0.5
+Guitar, more wood: low_freq=200 mid_style=tube mid_drive=16 mid_bias=0.3 high_level=-2
+Piano, worn: mid_style=tube mid_drive=12 mid_bias=0.4 high_style=stairs high_drive=6 high_mix=0.3
+Snare, split: low_freq=250 mid_style=diode mid_drive=18 high_style=clip high_drive=14 mix=0.6
+= Groups
+Low stays clean: low_drive=0 mid_style=tube mid_drive=10 high_style=tube high_drive=10
+Rubber and arc: low_style=rubber low_drive=8 mid_style=arc mid_drive=9 high_style=arc high_drive=7
+= Effect
+Torn paper: mid_style=torn mid_drive=24 high_style=torn high_drive=20 low_drive=6 level=-1.9
+Stairs: low_style=stairs low_drive=14 mid_style=stairs mid_drive=18 high_style=stairs high_drive=14 level=0.7
+Wrapped: low_style=warm mid_style=wrapped mid_drive=20 high_style=wrapped high_drive=14 mix=0.6 level=0.4
+# weather
+= A little
+Mist: a_drive=5 b_drive=0 c_drive=0 mix=0.5
+Three valves: route=1,_then_2_and_3 a_bend=tube a_drive=6 b_bend=tube b_drive=6 c_bend=tube c_drive=6 mix=0.6
+Warm front: route=lows,_mids,_highs a_bend=warm a_drive=8 b_bend=tube b_drive=6 c_drive=2 c_freq=16000
+Sides in the rain: route=middle_and_sides a_drive=2 b_bend=tube b_drive=10 mix=0.7
+Moves with the hit: a_bend=tube a_drive=8 a_filter=lowpass a_freq=1500 env_freq=3 mix=0.7
+= A lot
+Thunder: route=lows,_mids,_highs a_bend=clip a_drive=18 b_bend=fuzz b_drive=20 c_bend=diode c_drive=16
+Folded sky: a_bend=fold a_drive=18 b_bend=fold b_drive=10 c_freq=9000 level=1
+Stairs in the storm: a_bend=stairs a_drive=20 b_bend=clip b_drive=10 c_freq=8000 mix=0.7
+Gusts in eighths: a_bend=diode a_drive=20 a_filter=lowpass a_freq=1200 a_reso=0.4 sync=1/8 to_freq=2.5 level=1.2
+Slow hurricane: a_bend=fuzz a_drive=22 a_filter=bandpass a_freq=700 a_reso=0.3 sync=2_bars to_freq=2 mix=0.7 level=4
+= With itself
+Comb of wind: back=0.4 note=220 a_bend=tube a_drive=10 dark=4000 mix=0.6 level=-3
+Low howl: back=0.5 note=65 a_bend=clip a_drive=12 dark=1500 mix=0.6 level=-4
+# filter
+= In time
+Opens in a bar: a_type=low_24 a_cutoff=700 a_reso=0.3 a_lfo=2.5 sync=1_bar shape=saw level=2
+Eighths: a_type=low_24 a_cutoff=900 a_reso=0.4 a_lfo=2 sync=1/8 level=2
+Eight bars: a_type=low_24 a_cutoff=900 a_reso=0.25 a_lfo=3 sync=8_bars spread=0.1 level=2
+Sixteenths, random: a_type=band a_cutoff=1200 a_reso=0.4 a_lfo=2 shape=random sync=1/16 level=12
+Notch in the current: a_type=notch a_cutoff=1000 a_lfo=2 rate=0.2 b_type=notch b_cutoff=2500 b_lfo=-2
+Two that cross: route=parallel a_type=band a_cutoff=500 a_lfo=2 b_type=band b_cutoff=2500 b_lfo=-2 sync=2_bars level=11
+= Follows
+Closes with the hit: a_type=low_24 a_cutoff=5000 a_env=-3 release=0.2
+Quack: a_type=band a_cutoff=600 a_reso=0.6 a_env=3 attack=0.005 release=0.15 drive=10 level=14
+Bass, a mouth: a_type=low_24 a_cutoff=300 a_reso=0.55 a_env=3 release=0.2 level=-0.4
+= Still
+Only low: a_type=low_24 a_cutoff=250 level=2
+Only high: a_type=high_24 a_cutoff=900 level=9
+Dark: a_type=low_12 a_cutoff=2500
+Resonant hole: a_type=low_24 a_cutoff=1000 a_reso=0.7 drive=8 level=-3.9
+# modulation
+= Chorus
+Bass, barely: mode=chorus rate=0.4 depth=0.3 low_cut=250 mix=0.35
+Clean guitar: mode=chorus rate=0.8 depth=0.45 center=0.3 mix=0.5 spread=0.9
+Dream: mode=ensemble rate=0.25 depth=0.8 spread=1 mix=0.6
+Thick voice: mode=ensemble rate=0.5 depth=0.35 mix=0.3 low_cut=200
+= Flanger
+Slow metal: mode=flanger rate=0.08 depth=0.7 center=0.3 feedback=0.75 mix=0.5
+Drums through a tube: mode=flanger rate=0.15 depth=0.6 feedback=-0.7 mix=0.45
+= Phaser
+Four stages, fast: mode=phaser stages=4 rate=2.5 depth=0.6 mix=0.5
+Twelve stages: mode=phaser stages=12 rate=0.12 depth=0.9 feedback=0.5 spread=0.6 mix=0.5
+Swirling pad: mode=phaser stages=8 rate=0.2 depth=0.8 feedback=0.3 spread=1 mix=0.5
+= Others
+Shaken strings: mode=vibrato rate=5.5 depth=0.25 mix=1
+Slow drift: mode=vibrato rate=0.4 depth=0.5 mix=1
+Tremolo, deep: mode=tremolo rate=6 depth=0.8 spread=0 mix=1
+Tremolo, slow: mode=tremolo rate=2.5 depth=0.6 spread=0 mix=1
+# delay
+= Echo
+Eighths, wide: time=1/8 mode=ping-pong feedback=0.45 mix=0.3
+Quarters, dark: time=1/4 tone=1800 feedback=0.5 mix=0.3
+Triplets: time=1/4t feedback=0.45 tone=5000 mix=0.28
+Half notes for a voice: time=1/2 feedback=0.35 tone=3500 duck=12 low_cut=250 mix=0.35
+One bar, twice: time=1/1 feedback=0.3 tone=4000 mix=0.35
+Sixteenths, thick: time=1/16 mode=stereo feedback=0.3 tone=9000 mix=0.35
+Endless: time=1/4d feedback=0.88 tone=2500 low_cut=300 duck=8 mix=0.3
+Dirty dub: time=1/4d feedback=0.72 dirt=0.7 tone=1600 low_cut=250 moving=0.3 mix=0.35
+Seasick tape: time=1/8d moving=0.8 dirt=0.4 feedback=0.5 tone=3000 mix=0.35
+Small and high: time=1/8t low_cut=900 tone=12000 feedback=0.5 mix=0.25
+# ladders
+= Together
+Fourth below: a_semi=-5 b_semi=-12 a_level=-6 b_level=-10 mix=0.4
+Third and fifth: a_semi=4 b_semi=7 mix=0.4
+Minor chord: a_semi=3 b_semi=7 mix=0.4
+Two octaves up: a_semi=12 b_semi=24 b_level=-9 mix=0.35
+Under everything: a_semi=-12 b_semi=-24 b_level=-9 a_pan=0 b_pan=0 mix=0.4
+Doubled guitars: a_semi=0 b_semi=0 a_fine=-9 b_fine=9 a_delay=0.018 b_delay=0.027 a_pan=-1 b_pan=1 mix=0.5
+= In time
+Fifths in eighths: a_semi=7 b_semi=7 a_time=1/8 b_time=1/4 a_back=0.5 b_back=0.4 mix=0.35
+Octaves that rise: a_semi=12 a_time=1/4 a_back=0.6 b_semi=0 b_time=1/8. b_back=0.3 a_high=6000 mix=0.35
+Falling whole tones: a_semi=-2 a_time=1/8. a_back=0.65 b_semi=-2 b_time=1/4. b_back=0.5 mix=0.35
+= Old
+Grains and dust: way=grains grain=0.03 a_semi=12 b_semi=-12 mix=0.4
+# reverb
+= Halls
+Hall for strings: space=hall predelay=0.025 size=1.1 decay=2.4 damp=5500 early=0.4 low_cut=100 mix=0.35
+Hall that never ends: space=hall size=1.4 decay=12 damp=3500 moving=0.5 low_cut=200 mix=0.4
+Opera house: space=hall size=0.9 decay=1.6 damp=5000 early=0.6 mix=0.35
+Stone and incense: space=cathedral decay=7 low_decay=1.4 damp=3000 predelay=0.05 mix=0.4
+= Rooms
+Living room: space=room size=0.5 decay=0.4 damp=5000 early=0.8 mix=0.3
+Wooden stage: space=room size=0.9 decay=0.9 damp=6500 early=0.6 mix=0.3
+Snare in a chamber: space=chamber decay=1.1 predelay=0.01 low_cut=200 mix=0.35
+Tiles: space=room size=0.45 decay=0.8 damp=14000 early=0.7 low_cut=200 mix=0.3
+= Plates
+Dark plate: space=plate decay=2.2 damp=3000 low_cut=200 mix=0.35
+Short plate: space=plate decay=0.7 damp=8000 low_cut=250 mix=0.35
+Long plate for a ballad: space=plate decay=3.8 predelay=0.06 damp=6000 low_cut=250 duck=5 mix=0.35
+= Unreal
+Fifths in the ceiling: space=hall shimmer=0.45 interval=fifth decay=5 low_cut=300 mix=0.4
+Frozen: freeze=on space=hall mix=0.35
+Only what is close: space=room early=1 decay=0.25 size=0.6 mix=0.4
+Wide and dark: space=chamber decay=4 width=1.5 damp=2000 mix=0.4
+# skies
+= Huge
+Sunday on another planet: sky=horizon size=1 decay=25 damp=4000 deep=0.6 low_cut=200 mix=0.5
+Clouds: sky=cloud size=0.8 decay=6 deep=0.4 low_cut=250 mix=0.45
+Rising tide: sky=horizon rise=0.7 decay=8 low_cut=150 mix=0.5
+Cold morning: sky=distance size=0.9 decay=5 damp=9000 low_cut=300 mix=0.45
+= Plates
+Steel, short: sky=steel decay=0.8 low_cut=250 mix=0.35
+Gold, long: sky=gold decay=5 damp=7000 low_cut=200 mix=0.4
+Glass for bells: sky=glass decay=3.5 damp=12000 low_cut=350 mix=0.35
+Voice, gold: sky=gold decay=2 predelay=0.05 low_cut=250 duck=5 mix=0.35
+= Rooms
+Across the street: sky=distance far=25 decay=1.2 damp=4000 mix=0.4
+In the corner: sky=distance far=1.5 decay=0.3 size=0.3 mix=0.35
+Loose springs: sky=spring decay=3.5 deep=0.5 low_cut=250 mix=0.35
+= Drums
+Gate, long: sky=gated decay=0.7 size=0.8 mix=0.4
+Gate, tiny: sky=gated decay=0.2 size=0.4 mix=0.4
+Backwards snare: sky=backwards decay=0.9 low_cut=200 mix=0.4
+# stereo
+= Stereo
+Narrower: width=0.6
+Much wider: width=1.7 mono_under=180
+Only the sides: middle=-18 side=0
+The middle, more: middle=2 side=-2
+Turned to the left: turn=-0.5
+Turned to the right: turn=0.5
+Synth, wide on top: width=1.4 mono_under=300
+Vinyl: mono_under=250 width=0.9
+# output
+= Master
+Without glue: comp_on=off
+Gentle glue: comp_on=on comp_ratio=2:1 comp_attack=30_ms comp_release=auto comp_threshold=-10 comp_makeup=1
+Firm glue: comp_on=on comp_ratio=4:1 comp_attack=10_ms comp_release=0.1_s comp_threshold=-16 comp_makeup=3 comp_cut=100
+Pumps: comp_on=on comp_ratio=4:1 comp_attack=0.3_ms comp_release=0.1_s comp_threshold=-24 comp_makeup=6 comp_cut=20
+Crushed beside it: comp_on=on comp_ratio=10:1 comp_attack=1_ms comp_release=0.1_s comp_threshold=-28 comp_makeup=5 comp_mix=0.35
+Slow and soft: comp_on=on comp_ratio=1.5:1 comp_attack=30_ms comp_release=1.2_s comp_threshold=-18 comp_makeup=1.5

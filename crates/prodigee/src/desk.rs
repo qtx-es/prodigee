@@ -76,6 +76,34 @@ fn groups(module: &Module, wide: bool) -> Vec<&'static [Param]> {
     module.spec().params.chunk_by(|a, b| a.group == b.group).filter(|g| !hidden(g[0].group)).collect()
 }
 
+/// What is plugged between the send `n` of the master and its return: its name for
+/// under the knobs of both, and all of the way.
+pub fn shared(project: &Project, n: usize) -> (String, String) {
+    let (send, back) = (format!("send{n}"), format!("return{n}"));
+    let name = |id: &str| project.module(id).map_or(id.to_string(), |m| m.name.clone().unwrap_or(m.id.clone()));
+    // from the return back, and from the send if nothing comes back
+    let mut way: Vec<&str> = Vec::new();
+    let mut at = project.cable_to(OUT, &back);
+    while let Some(c) = at.filter(|c| c.from.module != OUT && !way.contains(&c.from.module.as_str())) {
+        way.insert(0, &c.from.module);
+        at = project.cable_to(&c.from.module, "in").or_else(|| project.cables.iter().find(|x| x.to.module == c.from.module && x.from.module == OUT));
+    }
+    let reaches = at.is_some_and(|c| c.from.module == OUT && c.from.port == send);
+    let first: Vec<&str> = project.cables.iter().filter(|c| c.from.module == OUT && c.from.port == send).map(|c| c.to.module.as_str()).collect();
+    let under = |ids: &[&str]| match ids {
+        [] => format!("{n}"),
+        [one] => format!("{n} {}", name(one)),
+        [one, rest @ ..] => format!("{n} {} +{}", name(one), rest.len()),
+    };
+    let names = |ids: &[&str]| ids.iter().map(|id| name(id)).collect::<Vec<_>>().join(" > ");
+    match (first.is_empty(), way.is_empty()) {
+        (true, true) => (format!("{n}"), format!("Send {n} is free: nothing is plugged in it")),
+        (false, false) if reaches => (under(&way), format!("Send {n} > {} > return {n}", names(&way))),
+        (true, false) => (under(&way), format!("{} > return {n}. Nothing is plugged in send {n}", names(&way))),
+        (_, none) => (under(&first), format!("Send {n} > {}{}", names(&first), if none { format!(". Nothing comes back in return {n}") } else { format!(", and return {n} comes from {}", names(&way)) })),
+    }
+}
+
 /// Two per row, without mixing switches and knobs. Returns the height.
 fn cells(params: &[Param], wide: f32) -> (Vec<Rect>, f32) {
     let switch = |p: &Param| matches!(p.scale, Scale::Choice(_));
@@ -96,10 +124,10 @@ fn cells(params: &[Param], wide: f32) -> (Vec<Rect>, f32) {
 }
 
 fn control(ui: &mut Ui, rect: Rect, module: &Module, p: &Param, now: Now, cap: Color32, actions: &mut Vec<Action>) {
-    control_as(ui, rect, module, p, now, cap, knob, actions);
+    control_as(ui, rect, module, p, now, cap, &knob, actions);
 }
 
-type Turned = fn(&mut Ui, Rect, Id, &str, &Param, f32, Color32) -> Option<f32>;
+type Turned<'a> = &'a dyn Fn(&mut Ui, Rect, Id, &str, &Param, f32, Color32) -> Option<f32>;
 
 #[allow(clippy::too_many_arguments)]
 fn control_as(ui: &mut Ui, rect: Rect, module: &Module, p: &Param, now: Now, cap: Color32, knob: Turned, actions: &mut Vec<Action>) {
@@ -137,7 +165,7 @@ fn tone(ui: &mut Ui, left: Pos2, module: &Module, now: Now, actions: &mut Vec<Ac
     ui.painter().rect_filled(row(HEAD, TONE_TALL - HEAD - 3.0), 0.0, Color32::from_rgb(35, 36, 40));
     let mut put = |ui: &mut Ui, rect: Rect, key: &str, cap: Color32| {
         if let Some(p) = spec.param(key) {
-            control_as(ui, rect, module, p, now, cap, bare_knob, actions);
+            control_as(ui, rect, module, p, now, cap, &bare_knob, actions);
         }
     };
     for (i, (on, freq)) in [("hpf_on", "hpf"), ("lpf_on", "lpf")].into_iter().enumerate() {
@@ -326,6 +354,7 @@ impl Desk {
                 }
                 let sections = self.sections(modules[0], project);
                 let tall = self.tall(&sections, wide);
+                let shared: Vec<(String, String)> = if sections.iter().any(|g| ["Sends", "Returns"].contains(&g[0].group)) { (1..=8).map(|n| shared(project, n)).collect() } else { Vec::new() };
                 let (space, _) = ui.allocate_exact_size(vec2(area.width(), tall), Sense::hover());
                 for (n, module) in modules.iter().enumerate() {
                     let left = space.left() + n as f32 * wide;
@@ -348,7 +377,12 @@ impl Desk {
                         let (places, tall) = cells(g, wide - 4.0);
                         let body = Rect::from_min_size(pos2(left + 1.0, y), vec2(wide - 3.0, tall));
                         ui.painter().rect_filled(body, 0.0, Color32::from_rgb(35, 36, 40));
-                        for (p, cell) in g.iter().zip(places) {
+                        for (n, (p, cell)) in g.iter().zip(places).enumerate() {
+                            if let "Sends" | "Returns" = group {
+                                let (under, about) = &shared[n];
+                                control_as(ui, cell.translate(body.min.to_vec2()), module, p, Now::new(project, controller), color(group), &|ui, cell, id, name, p, value, cap| knob_as(ui, cell, id, name, p, value, cap, under, Some(about)), actions);
+                                continue;
+                            }
                             control(ui, cell.translate(body.min.to_vec2()), module, p, Now::new(project, controller), color(group), actions);
                         }
                         // what is off is seen at a glance
@@ -428,6 +462,7 @@ impl Desk {
                 if ui.button("Record it in a new track").on_hover_text("An audio track with its R on that listens to the whole mix, before its last effects").clicked() {
                     actions.push(Action::Edit("Record the mix".into(), project.ops_to_record_from(OUT)));
                 }
+                ui.menu_button("Start from", |ui| presets(ui, module, actions)).response.on_hover_text("Its bus compressor");
                 if ui.button(if project.equalizer_of(OUT).is_some() { "Its equalizer" } else { "Add an equalizer" }).clicked() {
                     actions.push(Action::Equalizer(OUT.into()));
                 }
@@ -497,6 +532,7 @@ impl Desk {
             ui.close();
         }
         ui.separator();
+        ui.menu_button("Start from", |ui| presets(ui, module, actions)).response.on_hover_text("Its dynamics and its tone. The fader, the pan and the sends stay as they are");
         let set = |values: BTreeMap<String, f32>| vec![Op::Set { id: id.clone(), params: values.into_iter().map(|(k, v)| (k, Value::Number(v))).collect() }];
         if ui.button("Copy its knobs").clicked() {
             self.copied = Some(module.spec().params.iter().filter(|p| !["mute", "solo"].contains(&p.key)).map(|p| (p.key.to_string(), module.get(p))).collect());
@@ -512,6 +548,21 @@ impl Desk {
         }
         if ui.button("Remove the channel").clicked() {
             actions.push(Action::Edit(format!("Remove {id}"), project.ops_to_remove(id)));
+            ui.close();
+        }
+    }
+}
+
+/// The presets of a strip, by groups.
+fn presets(ui: &mut Ui, module: &Module, actions: &mut Vec<Action>) {
+    let mut group = "";
+    for p in module.spec().presets() {
+        if p.group != group {
+            group = p.group;
+            look::caption(ui, group);
+        }
+        if ui.selectable_label(module.preset() == Some(p.name), p.name).clicked() {
+            actions.push(Action::Edit(format!("{} in {}", p.name, module.id), vec![Op::Preset { id: module.id.clone(), name: p.name.into() }]));
             ui.close();
         }
     }

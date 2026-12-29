@@ -95,7 +95,7 @@ fn something(d: &mut Dice, p: &Project) -> Vec<Op> {
             let q = d.of(spec.params);
             vec![Op::set(&id, q.key, q.from_knob(d.unit()))]
         }
-        6 if !spec.presets.is_empty() => one(json!({"op": "preset", "id": id, "name": d.of(spec.presets).name})),
+        6 if !spec.presets().is_empty() => one(json!({"op": "preset", "id": id, "name": d.of(spec.presets()).name})),
         7..13 if spec.track == Track::Notes => {
             let len = 1.0 + d.step(40);
             let cycle = if d.chance(0.5) { Some(d.of(&[1.0, 4.0, 7.0, 16.0])) } else { None };

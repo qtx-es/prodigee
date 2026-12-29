@@ -46,11 +46,11 @@ fn level(x: &[f64]) -> f64 {
 /// It sounds, at a level that fits with the others, and it ends.
 #[test]
 fn every_preset_sounds_and_ends() {
-    let jobs: Vec<(&Spec, Option<&str>)> = instruments().flat_map(|s| std::iter::once((s, None)).chain(s.presets.iter().map(move |p| (s, Some(p.name))))).collect();
+    let jobs: Vec<(&Spec, Option<&str>)> = instruments().flat_map(|s| std::iter::once((s, None)).chain(s.presets().iter().map(move |p| (s, Some(p.name))))).collect();
     let next = std::sync::atomic::AtomicUsize::new(0);
     let wrong = std::sync::Mutex::new(Vec::new());
     std::thread::scope(|scope| {
-        for _ in 0..12 {
+        for _ in 0..std::thread::available_parallelism().map_or(12, |n| (n.get() * 3 / 4).max(2)) {
             scope.spawn(|| {
                 while let Some(&(s, preset)) = jobs.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
                     let notes: Vec<Value> = [36, 38, 42, 48, 55, 60, 64].iter().enumerate().map(|(i, p)| json!({"step": i, "pitch": p, "len": 6, "vel": 0.8})).collect();

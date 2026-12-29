@@ -422,11 +422,11 @@ fn presets_keep_the_level() {
     let before = loud(&x);
     // the vocoder and the corrector need a voice, the pump and the gates are to
     // take something away, and the rolls are to be played
-    let jobs: Vec<_> = CATALOG.iter().filter(|s| s.inputs.first().is_some_and(|p| p.key == "in") && !["vocoder", "tuner", "pump", "trigate"].contains(&s.kind)).flat_map(|s| s.presets.iter().map(move |p| (*s, p))).collect();
+    let jobs: Vec<_> = CATALOG.iter().filter(|s| s.inputs.first().is_some_and(|p| p.key == "in") && !["vocoder", "tuner", "pump", "trigate"].contains(&s.kind)).flat_map(|s| s.presets().iter().map(move |p| (*s, p))).collect();
     let next = std::sync::atomic::AtomicUsize::new(0);
     let wrong = std::sync::Mutex::new(Vec::new());
     std::thread::scope(|scope| {
-        for _ in 0..12 {
+        for _ in 0..std::thread::available_parallelism().map_or(12, |n| (n.get() / 2).max(2)) {
             scope.spawn(|| {
                 while let Some((s, p)) = jobs.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
                     let params: serde_json::Map<_, _> = s.preset(p.name).unwrap().iter().map(|(p, v)| (p.key.to_string(), json!(v))).collect();
@@ -434,8 +434,10 @@ fn presets_keep_the_level() {
                     let change = loud(&l) - before;
                     println!("{:<11} {:<22} {change:>6.1} dB", s.kind, p.name);
                     // these listen to something else, or are louder on purpose
-                    let special = ["Pump with the kick", "Louder drums", "Voice plate", "Behind the voice", "Roll in eighths", "Never ends", "Loud", "For a dance floor"].contains(&p.name);
-                    if !special && change.abs() > 5.0 {
+                    let special = ["Pump with the kick", "Louder drums", "Voice plate", "Behind the voice", "Roll in eighths", "Never ends", "Loud", "For a dance floor", "Very loud", "As loud as it goes", "Only the sides", "Middle and sides"].contains(&p.name);
+                    // and those of a desk or an equalizer are for a track that is not this one
+                    let far = if ["channel", "eq", "equalizer", "gain", "stereo"].contains(&s.kind) { 15.0 } else { 5.0 };
+                    if !special && change.abs() > far {
                         wrong.lock().unwrap().push(p.name);
                     }
                 }

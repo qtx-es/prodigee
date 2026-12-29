@@ -43,7 +43,7 @@ fn catalog_is_sane() {
         keys.sort();
         keys.dedup();
         assert_eq!(keys.len(), s.params.len(), "{} repeats a parameter", s.kind);
-        for p in s.presets {
+        for p in s.presets() {
             assert!(s.preset(p.name).is_ok(), "{}: {:?}", s.kind, s.preset(p.name).err());
         }
         for p in s.params {
@@ -626,7 +626,7 @@ fn a_sampler_is_saved_with_its_sample() {
 #[test]
 fn presets_sound_alike_in_level_and_respect_the_sample() {
     let mut names = std::collections::HashSet::new();
-    let list = catalog::spec("prism").unwrap().presets;
+    let list = catalog::spec("prism").unwrap().presets();
     assert!(list.len() > 20);
     assert!(list.iter().all(|p| names.insert(p.name)), "a name is twice");
     let hear = |preset: &catalog::Preset| {
