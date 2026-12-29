@@ -157,3 +157,15 @@ What the person said, blind, from the most real to the least:
 | 3 (06) | person | ours | moved |
 
 The moved one won over ours in two of three, and the real one over both in two of three: it is **in the middle**. The hand helps and is not enough. They are three pieces and one listener: it says where to begin, and proves nothing.
+
+### Step 1 (29 December 2026): it wins in numbers, and waits for the ear
+
+- GuitarSet is CC BY 4.0: seen in its record of Zenodo. Annotations and the original sound of each string, 9 GB open, out of the repository. 360 pieces, six players, 62276 notes. Two pieces were written late and one note twice, as its issues 4 and 5 say: `prepare.py` puts it right.
+- **The times of its notes are not good enough**: against 20681 starts that nobody could doubt, the sound comes 13 ms before what is written, and from 5 to 35. So starts are measured in the sound (83 % of the notes have a clear blow), half of them within 1 ms of the median and nine of ten from 4 ms early to 17 late. In the rest, how late they are is not learnt.
+- The strokes of people are 14 ms (median) away from the grid. The module has 4 ms, and always late.
+- An acoustic guitar has hardly any vibrato: 1 % of the notes. It is not learnt from here.
+- `train.py`, with each player left out in turn and another one to say when to stop. Nats for each note, less is better: dice by themselves 7.09, a network that only sees its note 5.63, **the network 5.33**, better than both with all six players. 0.4 million numbers were better than 1.4. It takes less than 7 minutes for each player.
+- Against dice it wins by a lot, and against the one that sees only its note by little (0.10 to 0.51): most of what is won is knowing string, fret, length and place in the chord. In the pitch the small one is even better.
+- How strong a note is goes with the one before: 0.42 in people, 0.54 in the network, 0.14 in the small one and 0 in dice.
+- To be heard: `play.py`, the test `hand` and `blind.py hands`, three parts of `Ten feet of wire`. Only when each note starts and its strength change, at 0.6 and 0.5 of what people do, numbers chosen by hand; the rest goes on being that of the module.
+- Not made yet: the small network (`note`) was not heard, nothing is in the program, and strums, pitch and stops wait for the ear.

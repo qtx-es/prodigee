@@ -3,6 +3,9 @@
     python -I tools/guitar/hand/blind.py before beside moved amp 02 03 06
     BESIDE=/whole/path/amp cargo test --release -p prodigee-core --test beside -- --ignored
     python -I tools/guitar/hand/blind.py after amp listen key.json 02 03 06
+    python -I tools/guitar/hand/blind.py hands song listen key.json riff quiet lead
+
+The last one is for what `play.py` and the test `hand` leave: today, alone and net.
 
 Before the amplifier, person, ours and moved are put equally loud and in time; after it, again.
 In `listen` are `piece_1_a.wav`...; which is which is only in the key."""
@@ -66,5 +69,24 @@ def after(amp, out, key, *names):
     json.dump(said, open(key, 'w'), indent=1)
 
 
+def hands(song, out, key, *names):
+    os.makedirs(out, exist_ok=True)
+    said = {}
+    for i, n in enumerate(names, 1):
+        who = ['today', 'alone', 'net']
+        random.SystemRandom().shuffle(who)
+        x = {w: sf.read(f'{song}/{n}_{w}.wav')[0] for w in who}
+        x = {w: v * 10 ** ((-20 - loud(v.mean(1))) / 20) for w, v in x.items()}
+        top = max(np.abs(v).max() for v in x.values())
+        for letter, w in zip('abc', who):
+            y = x[w] * min(1, .97 / top)
+            y[-9600:] *= np.linspace(1, 0, 9600)[:, None]
+            sf.write(f'{out}/song_{i}_{letter}.wav', y, 48000, subtype='PCM_24')
+            said[f'song_{i}_{letter}'] = w
+        said[f'song_{i}'] = n
+        print(f'song_{i}: {len(y) / 48000:.0f} s', 'gain', round(min(1, .97 / top), 2))
+    json.dump(said, open(key, 'w'), indent=1)
+
+
 if __name__ == '__main__':
-    dict(before=before, after=after)[sys.argv[1]](*sys.argv[2:])
+    dict(before=before, after=after, hands=hands)[sys.argv[1]](*sys.argv[2:])
