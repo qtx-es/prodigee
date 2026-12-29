@@ -11,7 +11,7 @@ import glob, json, os, re, struct, sys
 import numpy as np
 import soundfile as sf
 
-GUITAR = dict(vib=0, loose=0, under=0, scratch=0, ties='off', strum=0)
+GUITAR = dict(vib=0, loose=0, under=0, scratch=0, ties='off', strum=0, person=0)
 
 
 def notes_of(path):

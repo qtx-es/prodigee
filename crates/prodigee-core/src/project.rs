@@ -470,21 +470,6 @@ pub struct Note {
     /// Its syllable, for what sings.
     #[serde(default, skip_serializing_if = "Word::is_empty")]
     pub word: Word,
-    /// How somebody played it, for the recorded guitar. Without it, its own dice say.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub hand: Option<Hand>,
-}
-
-/// What a hand did with a note, over what is written.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Hand {
-    /// Seconds after the first string of its stroke.
-    pub strum: f32,
-    /// dB over what its velocity says.
-    pub force: f32,
-    /// How far from the exact pitch the finger leaves it.
-    pub cents: f32,
 }
 
 /// What some notes say, as a text that can be written again in them.

@@ -1091,7 +1091,7 @@ fn a_kit_has_a_row_for_each_piece() {
         let mut p = Project::default();
         p.apply(&p.ops_to_add(kind)).unwrap();
         let id = p.modules.iter().find(|m| m.kind == kind).unwrap().id.clone();
-        let notes = prodigee_core::modules::kit(kind).unwrap().iter().enumerate().map(|(i, k)| prodigee_core::project::Note { step: i as f32, pitch: k.1, len: 1.0, vel: 0.8, word: Default::default(), hand: None }).collect();
+        let notes = prodigee_core::modules::kit(kind).unwrap().iter().enumerate().map(|(i, k)| prodigee_core::project::Note { step: i as f32, pitch: k.1, len: 1.0, vel: 0.8, word: Default::default() }).collect();
         p.apply(&[Op::Clip { id: id.clone(), clip: 1, start: Some(0.0), len: Some(16.0), cycle: None, notes: Some(notes), audio: None }]).unwrap();
         let mut h = open(p);
         let at = rect(&h, &format!("{id} clip 1")).left_center() + vec2(10.0, 0.0);

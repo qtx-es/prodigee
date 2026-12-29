@@ -465,7 +465,7 @@ impl Grids {
                 self.pencil = Some(Pencil { module: id.clone(), clip: clip.clip, index, old: true, moved: false });
             } else {
                 let mut new = notes.to_vec();
-                let note = Note { step: if grid > 0.0 { (time / grid).floor() * grid } else { time }, pitch: rows[i].0, len: if grid > 0.0 { grid } else { 1.0 }, vel: 0.8, word: Default::default(), hand: None };
+                let note = Note { step: if grid > 0.0 { (time / grid).floor() * grid } else { time }, pitch: rows[i].0, len: if grid > 0.0 { grid } else { 1.0 }, vel: 0.8, word: Default::default() };
                 // where it will be once they are in order
                 let index = new.iter().filter(|n| (n.step, n.pitch) < (note.step, note.pitch)).count();
                 new.insert(index, note);

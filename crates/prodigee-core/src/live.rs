@@ -314,7 +314,7 @@ impl Controller {
             && project.meters == self.sent.meters
             && project.links == self.sent.links
             && project.modules.len() == self.sent.modules.len()
-            && project.modules.iter().zip(&self.sent.modules).all(|(a, b)| a.id == b.id && a.kind == b.kind && a.clips == b.clips && a.groove == b.groove && a.route == b.route && a.lanes == b.lanes && a.sample == b.sample && a.zones == b.zones && (a.plugin == b.plugin || a.spec().plugin.is_some_and(|p| p.has(a))) && latency(a) == latency(b) && crate::library::picks(a) == crate::library::picks(b));
+            && project.modules.iter().zip(&self.sent.modules).all(|(a, b)| a.id == b.id && a.kind == b.kind && a.clips == b.clips && a.groove == b.groove && a.route == b.route && a.lanes == b.lanes && a.sample == b.sample && a.zones == b.zones && (a.plugin == b.plugin || a.spec().plugin.is_some_and(|p| p.has(a))) && latency(a) == latency(b) && crate::library::picks(a) == crate::library::picks(b) && crate::modules::hand::asks(a) == crate::modules::hand::asks(b));
         if same_shape {
             let mut changes = Vec::new();
             if (project.tempo, project.swing, &project.tempos) != (self.sent.tempo, self.sent.swing, &self.sent.tempos) {

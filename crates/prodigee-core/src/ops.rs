@@ -276,7 +276,12 @@ impl Project {
                 if self.module(id).is_some() {
                     return Err(format!("there is already a module `{id}`"));
                 }
-                self.modules.push(Module::new(id, spec));
+                let mut module = Module::new(id, spec);
+                if kind == "real_guitar" {
+                    // a new one is played by somebody; those of old songs say nothing, and go on as they were
+                    module.params.insert("person".into(), 1.0);
+                }
+                self.modules.push(module);
                 self.set(id, params)
             }
             Op::Remove { id } => {

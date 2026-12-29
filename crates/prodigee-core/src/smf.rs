@@ -196,7 +196,7 @@ pub fn read(data: &[u8]) -> Result<Song, String> {
                         if let Some(i) = down.iter().position(|d| (d.0, d.1) == (channel, a)) {
                             let (_, pitch, since, vel) = down.remove(i);
                             let len = step(now) - step(since);
-                            parts.entry(channel).or_default().push(Note { step: step(since), pitch, len: len.max(0.05), word: Default::default(), hand: None, vel: vel as f32 / 127.0 });
+                            parts.entry(channel).or_default().push(Note { step: step(since), pitch, len: len.max(0.05), word: Default::default(), vel: vel as f32 / 127.0 });
                         }
                         if status >> 4 == 9 && b > 0 {
                             down.push((channel, a & 127, now, b));

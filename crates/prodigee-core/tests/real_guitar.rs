@@ -11,7 +11,7 @@ const SR: f64 = 48000.0;
 /// What comes out of the jack, or of an amplifier after it. A step is an eighth of a second.
 fn play(guitar: Value, amp: Option<Value>, notes: &[(f64, u8, f64, f64)], steps: f32, sr: f64) -> [Vec<f64>; 2] {
     let notes: Vec<Value> = notes.iter().map(|n| json!({"step": n.0, "pitch": n.1, "len": n.2, "vel": n.3})).collect();
-    let mut list = vec![json!({"op": "tempo", "bpm": 120}), json!({"op": "add", "kind": "real_guitar", "id": "g"}), json!({"op": "set", "id": "g", "params": {"vib": 0, "loose": 0, "under": 0}}), json!({"op": "set", "id": "g", "params": guitar}),
+    let mut list = vec![json!({"op": "tempo", "bpm": 120}), json!({"op": "add", "kind": "real_guitar", "id": "g"}), json!({"op": "set", "id": "g", "params": {"vib": 0, "loose": 0, "under": 0, "person": 0}}), json!({"op": "set", "id": "g", "params": guitar}),
         json!({"op": "clip", "id": "g", "clip": 1, "start": 0, "len": steps, "notes": notes})];
     if let Some(amp) = &amp {
         list.extend([json!({"op": "add", "kind": "amp", "id": "a"}), json!({"op": "set", "id": "a", "params": amp}), json!({"op": "connect", "from": "g.out", "to": "a.in"})]);

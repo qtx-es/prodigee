@@ -10,7 +10,8 @@ use crate::crew::{Crew, Needs};
 use crate::dsp::{Delay, pole};
 use crate::modules::channel::{self, OUTS, SENDS, SOURCE};
 use crate::modules::output;
-use crate::project::{Hand, Content, Groove, Loop, Module, Note, OUT, Project, Zone};
+use crate::modules::hand::{self, Hand, Played};
+use crate::project::{Content, Groove, Loop, Module, Note, OUT, Project, Zone};
 use crate::time::{Bars, Time};
 use crate::take::{COPIES, Take, Takes};
 use crate::follow::{Follow, Turn};
@@ -35,7 +36,7 @@ pub struct NoteEvent {
     /// What it says, for what sings.
     pub word: Sung,
     /// How somebody played it, for the recorded guitar.
-    pub hand: Option<Hand>,
+    pub hand: Option<[Hand; 2]>,
 }
 
 /// What an output gives in a block. A CV goes in `l`.
@@ -74,6 +75,8 @@ pub struct PlanClip {
     pub len: f64,
     pub cycle: Option<f64>,
     pub sound: Sound,
+    /// How somebody plays each of its notes, if somebody does.
+    pub hands: Vec<Option<Played>>,
 }
 
 pub struct Context<'a> {
@@ -478,6 +481,8 @@ struct Node {
     sample: Option<Arc<Take>>,
     zones: Vec<(Zone, Arc<Take>)>,
     held: Vec<Held>,
+    /// The step where the last block ended: if this one starts at another, somebody jumped.
+    reached: f64,
     notes: Vec<NoteEvent>,
     /// Pitch, blocks left, and whether it has to start.
     preview: Option<(u8, u32, bool)>,
@@ -497,7 +502,7 @@ impl Node {
         self.sing(at, pitch, vel, Sung::default(), None);
     }
 
-    fn sing(&mut self, at: usize, pitch: u8, vel: f64, word: Sung, hand: Option<Hand>) {
+    fn sing(&mut self, at: usize, pitch: u8, vel: f64, word: Sung, hand: Option<[Hand; 2]>) {
         if self.notes.len() < if vel > 0.0 { MAX_EVENTS } else { 2 * MAX_EVENTS } {
             self.notes.push(NoteEvent { at, pitch, vel, word, hand });
         }
@@ -510,7 +515,7 @@ impl Node {
     }
 
     /// Finds the notes of its track that start or end in the block.
-    fn sequence(&mut self, spans: &[Span], per_sample: f64, swing: f64) {
+    fn sequence(&mut self, spans: &[Span], per_sample: f64, swing: f64, looping: Loop) {
         // a note can be before its clip, but not far
         const EARLY: f64 = 1.5;
         let groove = self.groove;
@@ -534,6 +539,11 @@ impl Node {
             self.release(0);
         }
         for (n, span) in spans.iter().enumerate() {
+            // at first it is no number, and that is a jump too
+            let jumped = !((span.from - self.reached).abs() <= 1e-6);
+            self.reached = span.to;
+            // what comes early to the end of a loop is of what goes after it
+            let wrap = if looping.on && span.from < looping.end as f64 { looping.end as f64 - 1e-6 } else { f64::INFINITY };
             if n > 0 {
                 self.release(span.at);
             }
@@ -578,6 +588,19 @@ impl Node {
                             let beat = (sure - late - groove.late as f64 + 0.01).rem_euclid(4.0);
                             vel = (vel * (1.0 + groove.accent as f64 * if beat < 0.5 { 0.3 } else if (beat - 2.0).abs() < 0.5 { -0.15 } else { -0.45 })).clamp(0.02, 1.0);
                         }
+                        let played = clip.hands.get(which).copied().flatten();
+                        if let Some(p) = played {
+                            time += p.shift;
+                            if p.shift < 0.0 {
+                                if sure >= wrap && time < wrap {
+                                    continue;
+                                }
+                                // who starts here does not miss what was going to come a little before
+                                if jumped && time < span.from && sure >= span.from - 1e-6 {
+                                    time = span.from;
+                                }
+                            }
+                        }
                         // nothing sounds before the song
                         let time = time.max(0.0);
                         if time < span.from || time >= span.to || sure - groove.late as f64 >= clip.start + clip.len {
@@ -589,8 +612,8 @@ impl Node {
                             self.note(at, note.pitch, 0.0);
                         }
                         if self.held.len() < MAX_HELD {
-                            self.sing(at, note.pitch, vel, words.get(which).copied().unwrap_or_default(), note.hand);
-                            self.held.push(Held { pitch: note.pitch, until: (time + note.len as f64).min(clip.start + clip.len + groove.late.max(0.0) as f64).max(time + 0.01) });
+                            self.sing(at, note.pitch, vel, words.get(which).copied().unwrap_or_default(), played.map(|p| p.hands));
+                            self.held.push(Held { pitch: note.pitch, until: (time + played.map_or(note.len as f64, |p| p.len)).min(clip.start + clip.len + groove.late.max(0.0) as f64).max(time + 0.01) });
                         }
                     }
                 }
@@ -655,6 +678,26 @@ pub(crate) fn words(notes: &[Note]) -> Vec<Sung> {
     all
 }
 
+/// If somebody plays it, how: and no turn of what repeats is played as the one before.
+fn played(module: &Module, clips: &mut [PlanClip], time: &Time) {
+    if hand::asks(module)[0] <= 0.0 {
+        return;
+    }
+    let mut all = Vec::new();
+    for c in clips.iter_mut() {
+        let Sound::Notes(notes, words) = &mut c.sound else { return };
+        if let Some(cycle) = c.cycle.filter(|y| *y > 0.0 && words.is_empty() && notes.len() as f64 * c.len / y < 20_000.0) {
+            let turns = (c.len / cycle).ceil() as usize;
+            *notes = (0..turns).flat_map(|k| notes.iter().filter(|n| (n.step as f64) < cycle).map(move |n| Note { step: (n.step as f64 + k as f64 * cycle) as f32, ..*n })).filter(|n| (n.step as f64) < c.len).collect();
+            c.cycle = None;
+        }
+        all.push((c.start, notes.clone()));
+    }
+    for (c, hands) in clips.iter_mut().zip(hand::play(module, &all, time)) {
+        c.hands = hands;
+    }
+}
+
 /// A clip of who sings aside: the phrases that are ready, and the notes of the others
 /// to be sung as they are played.
 fn sung(project: &Project, module: &Module, c: &crate::project::Clip, sr: f64) -> Vec<PlanClip> {
@@ -672,7 +715,7 @@ fn sung(project: &Project, module: &Module, c: &crate::project::Clip, sr: f64) -
             notes.iter().zip(&mut left).filter(|(n, _)| (first..last + 0.05).contains(&n.step)).for_each(|(_, l)| *l = false);
         }
     }
-    let clip = |sound| PlanClip { start: c.start as f64, len: c.len as f64, cycle: c.cycle.map(f64::from), sound };
+    let clip = |sound| PlanClip { start: c.start as f64, len: c.len as f64, cycle: c.cycle.map(f64::from), sound, hands: Vec::new() };
     let mut all = Vec::new();
     if left.contains(&true) {
         let some = |i: &usize| left[*i];
@@ -699,7 +742,7 @@ pub(crate) fn sketch(p: &crate::sung::Phrase) -> Take {
     debug_assert!(done.is_ok(), "{done:?}");
     let mut plan = Plan::new(&project, &Takes::new(), SR, |_| Default::default());
     // a step is an eighth of a second
-    let notes = p.mouths.iter().zip(&p.notes).map(|((at, end, _), n)| Note { step: (at * 8.0) as f32, len: ((end - at) * 8.0) as f32, pitch: n.pitch, vel: n.vel, word: Default::default(), hand: None }).collect();
+    let notes = p.mouths.iter().zip(&p.notes).map(|((at, end, _), n)| Note { step: (at * 8.0) as f32, len: ((end - at) * 8.0) as f32, pitch: n.pitch, vel: n.vel, word: Default::default() }).collect();
     if let Some(clip) = plan.nodes.iter_mut().find(|n| n.id == "s").and_then(|n| n.clips.first_mut()) {
         clip.sound = Sound::Notes(notes, p.mouths.iter().map(|m| m.2).collect());
     }
@@ -755,6 +798,7 @@ impl Plan {
         let order = order(project);
         let place = |id: &str| order.iter().position(|&m| project.modules[m].id == id);
         let channels: Vec<usize> = (0..order.len()).filter(|&i| project.modules[order[i]].kind == "channel").collect();
+        let time = project.time();
         let mut nodes: Vec<Node> = order
             .iter()
             .map(|&m| {
@@ -775,7 +819,10 @@ impl Plan {
                         Content::Notes(notes) => Sound::Notes(notes.clone(), words(notes)),
                         Content::Audio(s) => Sound::Audio { take: takes.get(&s.take).map(|t| Take::at_rate(t, sr as f32)), offset: s.offset as f64, gain: crate::dsp::db(s.gain as f64), fades: (s.fade_in as f64, s.fade_out as f64) },
                     },
+                    hands: Vec::new(),
                 }] };
+                let mut clips: Vec<PlanClip> = module.clips.iter().filter(|c| !c.mute).flat_map(clip).collect();
+                played(module, &mut clips, &time);
                 Node {
                     id: module.id.clone(),
                     kind: spec.kind,
@@ -804,10 +851,11 @@ impl Plan {
                     sent: Vec::with_capacity(if spec.player() { 2 * MAX_EVENTS } else { 0 }),
                     bend: 0.0,
                     groove: module.groove,
-                    clips: module.clips.iter().filter(|c| !c.mute).flat_map(clip).collect(),
+                    clips,
                     sample: module.sample.as_ref().and_then(|s| takes.get(s)).inspect(|t| t.prepare()).cloned(),
                     zones: crate::library::zones(module).iter().filter_map(|z| Some((z.clone(), takes.get(&z.take)?.clone()))).inspect(|(z, t)| t.prepare_up_to(copies(project, module, z, t, sr))).collect(),
                     held: Vec::with_capacity(MAX_HELD),
+                    reached: f64::NAN,
                     notes: Vec::with_capacity(if spec.track == Track::Notes || spec.player() { 5 * MAX_EVENTS } else { 0 }),
                     preview: None,
                     keys: Vec::with_capacity(MAX_HELD),
@@ -858,7 +906,7 @@ impl Plan {
         };
         let tied = project.links.iter().filter_map(tie).collect();
         let needs = needs(&nodes);
-        Plan { nodes, needs, tied, out, time: project.time(), bars: project.bars(), swing: project.swing as f64, looping: project.looping, latency }
+        Plan { nodes, needs, tied, out, time, bars: project.bars(), swing: project.swing as f64, looping: project.looping, latency }
     }
 
     pub fn find(&self, id: &str) -> Option<usize> {
@@ -1463,6 +1511,7 @@ impl Engine {
                         std::mem::swap(&mut new.smooth, &mut old.smooth);
                         std::mem::swap(&mut new.outs, &mut old.outs);
                         std::mem::swap(&mut new.held, &mut old.held);
+                        new.reached = old.reached;
                         std::mem::swap(&mut new.keys, &mut old.keys);
                         new.down = old.down;
                         new.bend = old.bend;
@@ -1704,7 +1753,7 @@ impl Engine {
                 }
             }
             if node.notes.capacity() > 0 {
-                node.sequence(spans, per_sample, node.groove.swing.map_or(swing, |s| s as f64 * 0.5));
+                node.sequence(spans, per_sample, node.groove.swing.map_or(swing, |s| s as f64 * 0.5), looping);
             }
             node.bend *= 1.0 - self.glide;
         }

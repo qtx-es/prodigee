@@ -280,7 +280,7 @@ impl Melody {
             // 40 dB are all that a key has
             let vel = (1.0 + loud.max(1e-4).log10() / 2.0).clamp(0.1, 1.0);
             let start = step(p.start);
-            Some(Note { step: start, pitch, len: (step(p.end) - start).max(0.1), vel, word: Default::default(), hand: None })
+            Some(Note { step: start, pitch, len: (step(p.end) - start).max(0.1), vel, word: Default::default() })
         }).collect()
     }
 }

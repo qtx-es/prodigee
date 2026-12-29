@@ -46,34 +46,34 @@ Strings in chorus: model=strings chorus=0.6 hall=0.2 hard=0.45
 Bass of the clav: model=strings hard=0.6 bark=0.5 low=6 high=-4 drive=0.25 place=0.5
 # real_guitar
 = Heavy
-Drop riff: low=38 edge=0.6 strum=0.003 tight=0.65 palm=0.1 level=3.6
-Seventh string: low=35 edge=0.65 strum=0.004 tight=0.7 fresh=0.4
-As low as it goes: low=28 edge=0.6 tight=0.8 fresh=0.6 strum=0.003
-Machine of palms: palm=0.6 tight=0.95 edge=0.7 strum=0.002 loose=0.001 vel=0.4 level=6
-Gallop: under=0.75 palm=0.25 tight=0.85 edge=0.55 strum=0.002 level=6
-Loose wall: two=on loose=0.012 strum=0.008 tight=0.3 finger=1.4 ring=0.5
-Punk downstrokes: palm=0.15 tight=0.4 strum=0.006 edge=0.75 vel=0.3 ties=off
-Pinched ends: pinch=0.88 under=0.5 edge=0.7 vib=45 tight=0.6
-Doom: low=36 strum=0.012 tight=0.1 ring=0.6 sustain=0.5 fresh=-0.3 vib=35
+Drop riff: low=38 edge=0.6 strum=0.003 tight=0.65 palm=0.1 level=3.6 person=1
+Seventh string: low=35 edge=0.65 strum=0.004 tight=0.7 fresh=0.4 person=1
+As low as it goes: low=28 edge=0.6 tight=0.8 fresh=0.6 strum=0.003 person=1
+Machine of palms: palm=0.6 tight=0.95 edge=0.7 strum=0.002 loose=0.001 vel=0.4 level=6 person=1
+Gallop: under=0.75 palm=0.25 tight=0.85 edge=0.55 strum=0.002 level=6 person=1
+Loose wall: two=on loose=0.012 strum=0.008 tight=0.3 finger=1.4 ring=0.5 person=1
+Punk downstrokes: palm=0.15 tight=0.4 strum=0.006 edge=0.75 vel=0.3 ties=off person=1
+Pinched ends: pinch=0.88 under=0.5 edge=0.7 vib=45 tight=0.6 person=1
+Doom: low=36 strum=0.012 tight=0.1 ring=0.6 sustain=0.5 fresh=-0.3 vib=35 person=1
 = Lead
-Slow hand: pickup=neck vib=40 ties=by_strength slides=1.2 sustain=0.4 edge=0.25
-Cry: pickup=neck vib=60 ties=bends sustain=0.6 edge=0.4 finger=1.3
-Fast fingers: ties=hammers vib=10 edge=0.5 tight=0.6 vel=0.5
-One long note: sustain=1 feedback=0.4 vib=35 ties=slides
-Blues at closing time: pickup=neck ties=by_strength vib=35 finger=1.5 tone=0.75 vel=1 slides=1.3
-Thin and sharp: pickup=bridge fresh=0.8 edge=0.8 vib=20 ties=hammers
-Wide shake: vib=85 sustain=0.5 ties=bends pickup=both
+Slow hand: pickup=neck vib=40 ties=by_strength slides=1.2 sustain=0.4 edge=0.25 person=1
+Cry: pickup=neck vib=60 ties=bends sustain=0.6 edge=0.4 finger=1.3 person=1
+Fast fingers: ties=hammers vib=10 edge=0.5 tight=0.6 vel=0.5 person=1
+One long note: sustain=1 feedback=0.4 vib=35 ties=slides person=1
+Blues at closing time: pickup=neck ties=by_strength vib=35 finger=1.5 tone=0.75 vel=1 slides=1.3 person=1
+Thin and sharp: pickup=bridge fresh=0.8 edge=0.8 vib=20 ties=hammers person=1
+Wide shake: vib=85 sustain=0.5 ties=bends pickup=both person=1
 = Clean
-Jazz box: pickup=neck tone=0.3 edge=0.1 ties=slides vib=10 fresh=-0.5
-Both, and open: pickup=both strum=0.012 ring=0.8 fresh=0.5 edge=0.3
-Ringing strings: ring=1 strum=0.018 pickup=both edge=0.35 tight=0.1 ties=off level=-3.4
-Funk of the wrist: scratch=0.45 palm=0.1 strum=0.004 tight=0.9 edge=0.6 pickup=both ties=off
-Soft thumb: edge=0 fresh=-0.6 pickup=neck strum=0.02 vel=0.7 ring=0.5 level=4
-Morning strum: strum=0.03 ring=0.7 pickup=both fresh=0.3 ties=off edge=0.45 level=-3.5
-Muted and clean: palm=0.4 pickup=both edge=0.35 ring=0.1 strum=0.003 level=6
-Old strings: fresh=-1 pickup=neck finger=1.4 edge=0.3
-New strings: fresh=1 pickup=both edge=0.5 ring=0.5
-Nearly in tune: finger=2 loose=0.012 ring=0.6 strum=0.02
+Jazz box: pickup=neck tone=0.3 edge=0.1 ties=slides vib=10 fresh=-0.5 person=1
+Both, and open: pickup=both strum=0.012 ring=0.8 fresh=0.5 edge=0.3 person=1
+Ringing strings: ring=1 strum=0.018 pickup=both edge=0.35 tight=0.1 ties=off level=-3.4 person=1
+Funk of the wrist: scratch=0.45 palm=0.1 strum=0.004 tight=0.9 edge=0.6 pickup=both ties=off person=1
+Soft thumb: edge=0 fresh=-0.6 pickup=neck strum=0.02 vel=0.7 ring=0.5 level=4 person=1
+Morning strum: strum=0.03 ring=0.7 pickup=both fresh=0.3 ties=off edge=0.45 level=-3.5 person=1
+Muted and clean: palm=0.4 pickup=both edge=0.35 ring=0.1 strum=0.003 level=6 person=1
+Old strings: fresh=-1 pickup=neck finger=1.4 edge=0.3 person=1
+New strings: fresh=1 pickup=both edge=0.5 ring=0.5 person=1
+Nearly in tune: finger=2 loose=0.012 ring=0.6 strum=0.02 person=1
 # guitar
 = Heavy
 Short and dry riff: palm=0.4 under=0.6 noise=0.2 strum=0.002 level=5.4

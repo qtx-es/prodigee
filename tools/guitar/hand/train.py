@@ -7,7 +7,11 @@ likely they find what that player did (nats, of each number and of a whole note:
   today   the dice of `real_guitar.rs`, where they have one
   alone   dice as wide as people's, each one by itself
   note    a small network that only sees the note that it plays
-  net     the notes around, and what came out for those before"""
+  net     the notes around, and what came out for those before
+
+It is told which kind of music it is and who plays, and in a part of what it learns from it is not:
+so it can play as any of them, or as nobody in particular. With `all` as the player left out it
+learns from the six of them, for the program, and one piece of each ten says when to stop."""
 import json, os, sys, time
 import numpy as np
 import torch
@@ -21,6 +25,8 @@ STEP = dict(late=1, strum=1, force=.3, press=1, settle=1, depth=1, rate=.25, beg
 SEEN, D, MIX = 16, int(os.environ.get('WIDE', 192)), 6
 DROP = float(os.environ.get('DROP', .15))
 GPU = 'cuda'
+KINDS = ['BN', 'Funk', 'Jazz', 'Rock', 'SS']  # bossa, funk, jazz, rock, and who sings with a guitar
+HOW = len(KINDS) + 6
 
 
 def written(T, c, tempo=1.0, up=0):
@@ -48,6 +54,19 @@ def written(T, c, tempo=1.0, up=0):
     turn = lambda x: [np.sin(2 * np.pi * x), np.cos(2 * np.pi * x)]
     out = [v('string') == s for s in range(6)] + [fret / 10, fret == 0, log(v('length')), log(v('length') * second), log(since * second), log(after * second), log(same * second), jump / 5, leap / 12, v('many') / 3, v('place') / 3, v('many') == 1, v('place') == 0, v('grid') == 3, np.log(second), v('tied'), v('solo')] + turn(beat) + turn(beat * 2) + turn(beat / 4)
     return np.stack([np.asarray(o, np.float32) for o in out], 1)
+
+
+def how(name, player=True):
+    """Which music and who, as numbers: all of them 0 is anybody."""
+    v = np.zeros(HOW, np.float32)
+    v[next(i for i, k in enumerate(KINDS) if name.split('_')[1].startswith(k))] = 1
+    if player:
+        v[len(KINDS) + int(name[:2])] = 1
+    return v
+
+
+def with_how(x, v):
+    return np.concatenate([x, np.repeat(v[None], len(x), 0)], 1)
 
 
 def played(T, c):
@@ -84,13 +103,13 @@ class Dice(nn.Module):
             out.append(-torch.logsumexp(a - s - .5 * z * z - .918939, -1))
         return torch.stack(out, -1)
 
-    def throw(self, h):
+    def throw(self, h, ok):
+        # what a note does not have is not thrown, as when it was learnt
         y = h.new_zeros(*h.shape[:-1], len(PLAYED))
-        ok = torch.ones_like(y, dtype=torch.bool)
         for i in range(len(PLAYED)):
             a, m, s = self.one(i, h, y, ok)
             k = torch.distributions.Categorical(logits=a).sample()[..., None]
-            y[..., i] = (m.gather(-1, k) + torch.exp(s.gather(-1, k)) * torch.randn_like(k, dtype=h.dtype))[..., 0]
+            y[..., i] = (m.gather(-1, k) + torch.exp(s.gather(-1, k)) * torch.randn_like(k, dtype=h.dtype))[..., 0] * ok[..., i]
         return y
 
 
@@ -169,7 +188,7 @@ class Net(nn.Module):
         B, N = x.shape[:2]
         if self.kind != 'net':
             h = self.h.expand(B, N, -1) if self.kind == 'alone' else self.see(x)
-            return self.dice.throw(h)
+            return self.dice.throw(h, holes)
         y = x.new_zeros(B, N, len(PLAYED))
         h = self.heard(x, there)
         band, past, far = self.band, self.past, self.far
@@ -181,7 +200,7 @@ class Net(nn.Module):
             g = h[:, a:i + 1] + self.was(F.pad(was, (0, 0, 1, 0))[:, a:i + 1])
             for l in self.hand:
                 g = l(g, self.past, self.far)
-            y[:, i] = self.dice.throw(self.end(g[:, -1]))
+            y[:, i] = self.dice.throw(self.end(g[:, -1]), holes[:, i])
         return y
 
 
@@ -238,15 +257,21 @@ def ways(y, ok):
 
 
 def main(table, out, left=5, seconds=60):
-    left, seconds = int(left), float(seconds)
+    whole = left == 'all'
+    left, seconds = 9 if whole else int(left), float(seconds)
     os.makedirs(out, exist_ok=True)
     torch.manual_seed(left)
     dice = np.random.default_rng(left)
     z = np.load(table)
     T, c = z['table'], {k: i for i, k in enumerate(z['names'])}
     Y = played(T, c)
-    judge = (left - 1) % 6
-    who = T[:, c['player']]
+    judge = 8 if whole else (left - 1) % 6
+    who = T[:, c['player']].copy()
+    names = dict(zip(z['numbers'], z['pieces']))
+    if whole:
+        for i, p in enumerate(np.unique(T[:, 0])):
+            if i % 10 == 7:
+                who[T[:, 0] == p] = 9 if i % 20 == 7 else 8
     Y += dice.uniform(-.5, .5, Y.shape) * np.array([STEP[k] for k in PLAYED])
     learn = (who != left) & (who != judge)
     mid = np.nanmedian(Y[learn], 0)
@@ -254,10 +279,12 @@ def main(table, out, left=5, seconds=60):
     wide = np.maximum(wide, np.array([STEP[k] for k in PLAYED]))
     Y = np.clip((Y - mid) / wide, -6, 6).astype(np.float32)
     pieces = {k: [np.nonzero(T[:, 0] == p)[0] for p in np.unique(T[m, 0])] for k, m in (('learn', learn), ('judge', who == judge), ('test', who == left))}
-    X = {i[0]: written(T[i], c) for g in pieces.values() for i in g}
+    # who is not known is nobody in particular
+    X = {i[0]: with_how(written(T[i], c), how(names[T[i[0], 0]], whole)) for g in pieces.values() for i in g}
     sets = {k: batch([(X[i[0]], Y[i]) for i in g]) for k, g in pieces.items() if k != 'learn'}
     size = X[pieces['learn'][0][0]].shape[1]
     # the same music a little faster or slower, and the frets moved
+    hows = [how(names[T[i[0], 0]]) for i in pieces['learn']]
     more = [[(written(T[i], c, t, u), Y[i]) for t, u in ((1, 0), (.9, 1), (1.1, -1), (1.05, 2))] for i in pieces['learn']]
     said = dict(left=left, judge=judge, today=today(Y[who == left], T, c, mid, wide, dice))
     loss_of = lambda net, s: [float(v) for v in (lambda l, ok: (l * ok).sum((0, 1)) / ok.sum((0, 1)))(net(*s), s[2])]
@@ -271,7 +298,10 @@ def main(table, out, left=5, seconds=60):
             for i in dice.integers(0, len(more), 32):
                 x, y = more[i][dice.integers(0, 4)]
                 a = dice.integers(0, max(1, len(x) - 128))
-                some.append((x[a:a + 128], y[a:a + 128]))
+                v = hows[i].copy()
+                v[:len(KINDS)] *= dice.random() > .2
+                v[len(KINDS):] *= dice.random() > .35
+                some.append((with_how(x[a:a + 128], v), y[a:a + 128]))
             x, y, ok, there = batch(some)
             l = net(x, y, ok, there)
             loss = (l * ok).sum() / there.sum()
@@ -293,8 +323,8 @@ def main(table, out, left=5, seconds=60):
         net.eval()
         with torch.no_grad():
             x, y, ok, there = sets['test']
-            whole = float((net(x, y, ok, there) * ok).sum() / there.sum())
-            said[kind] = dict(zip(PLAYED, loss_of(net, sets['test'])), note=whole, judge=best, turns=turn, size=sum(p.numel() for p in net.parameters()), ended=bad >= 25)
+            note = float((net(x, y, ok, there) * ok).sum() / there.sum())
+            said[kind] = dict(zip(PLAYED, loss_of(net, sets['test'])), note=note, judge=best, turns=turn, size=sum(p.numel() for p in net.parameters()), ended=bad >= 25)
         x, y, ok, there = sets['test']
         made = net.play(x, there, ok).clamp(-6, 6)
         said[kind]['ways'] = ways(made, ok)

@@ -326,6 +326,9 @@ pub fn credits(project: &Project) -> Vec<String> {
     }
     if project.modules.iter().any(|m| m.kind == "real_guitar") {
         all.push("the EG-IPT Dataset by M. Fiorini, N. Brochec, J. Borg and R. Pasini (CC BY 4.0)".into());
+        if project.modules.iter().any(|m| crate::modules::hand::asks(m)[0] > 0.0) {
+            all.push("GuitarSet by Q. Xi, R. Bittner, J. Pauwels, X. Ye and J. P. Bello (CC BY 4.0)".into());
+        }
         all.push("Guitar-TECHS by H. Pedroza, T. Taheri, W. Abreu, R. Corey and I. Roman (CC BY 4.0)".into());
     }
     for m in project.modules.iter().filter(|m| m.kind == "singer") {

@@ -39,6 +39,7 @@ pub mod gate;
 pub mod graintable;
 pub mod guitar;
 pub mod real_guitar;
+pub mod hand;
 mod heads;
 pub mod heat;
 pub mod layers;
