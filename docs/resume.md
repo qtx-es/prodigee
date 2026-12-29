@@ -4,6 +4,7 @@ Where the project is and how to work on it, for whoever takes it up again: a per
 
 - `README.md`: how the program is used, how it is made and how a module is added.
 - `docs/plan.md`: the list of what a complete studio has, with what is done and what was never tried.
+- `docs/guitar-network.md`: the plan to teach a network how a guitar is played, in a computer with a graphics card.
 - This file: what is not in either of them.
 
 ## Where it is
