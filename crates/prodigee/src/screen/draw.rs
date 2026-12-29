@@ -2,7 +2,7 @@
 //! 64 bits, and what is drawn with 32.
 
 use prodigee_core::dsp;
-use prodigee_core::modules::{basil, comp, equalizer, filter, lightyear, reverb, skies, weather};
+use prodigee_core::modules::{amp, basil, comp, equalizer, filter, lightyear, reverb, skies, weather};
 use prodigee_core::ops::Op;
 use prodigee_core::tone;
 
@@ -31,6 +31,10 @@ pub fn fit(freqs: &[f32], want: &[f32], weight: &[f32], most: usize) -> Vec<Fitt
 pub fn ops_to_put(id: &str, bands: &[Fitted], places: impl IntoIterator<Item = usize>) -> Vec<Op> {
     let bands: Vec<_> = bands.iter().map(|b| b.map(f64::from)).collect();
     tone::ops_to_put(id, &bands, places)
+}
+/// What each microphone of an amplifier hears, and what both make, in dB.
+pub fn heard(values: &[f32], freqs: &[f32]) -> [Vec<f32>; 3] {
+    amp::heard(&up(values), &up(freqs)).map(down)
 }
 pub fn squash(values: &[f32], level: f32) -> f32 {
     comp::curve(&up(values), level as f64) as f32

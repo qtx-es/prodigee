@@ -78,6 +78,36 @@ struct Stage {
     at: usize,
     e: [f64; 2],
     f: [f64; 2],
+    end: End,
+}
+
+/// The last tubes of an amplifier that was not drawn: how much they bear against
+/// those that it had, and how cold or hot they rest.
+#[derive(Clone, Copy, PartialEq)]
+pub struct End {
+    room: f64,
+    hole: f64,
+    lean: f64,
+}
+
+/// How much bears each kind, in the order of the module.
+const ROOM: [f64; 6] = [1.0, 0.62, 1.2, 1.0, 0.5, 1.6];
+/// What is left of the gain with another first tube.
+pub const FIRST: [f64; 4] = [1.0, 0.62, 0.45, 0.2];
+
+impl End {
+    pub fn new(last: f64, hot: f64) -> End {
+        End { room: ROOM[(last as usize).min(ROOM.len() - 1)], hole: 0.2 * (-hot).clamp(0.0, 1.0), lean: 0.3 * hot.clamp(0.0, 1.0) }
+    }
+    pub fn enter(&self, x: f64) -> f64 {
+        let x = x / self.room;
+        // cold, there is a moment in which none of the two works; hot, both do always
+        let x = if self.hole > 0.0 { x - self.hole * (x / self.hole).tanh() * 0.85 } else { x };
+        if self.lean > 0.0 { x + self.lean * x * x / (1.0 + x * x) } else { x }
+    }
+    pub fn leave(&self, x: f64) -> f64 {
+        x * self.room
+    }
 }
 
 const TOP: f64 = 24.0;
@@ -89,7 +119,7 @@ impl Stage {
             let u = (i as f64 / STEPS as f64 * 2.0 - 1.0) * TOP;
             (0..10).map(|j| t.a[j] * ((u * t.b[j] + t.c[j]).tanh() - t.c[j].tanh())).sum()
         }).collect();
-        Stage { t, fast: Some(Fast::new(sr)), past: [0.0; OS], at: 0, fir: Fir::new(&t.h, sr), curve: Arc::new(curve), e: [0.01; 2], f: t.tau.map(|x| 1.0 - (-1.0 / (x * sr * OS as f64)).exp()) }
+        Stage { t, fast: Some(Fast::new(sr)), past: [0.0; OS], at: 0, fir: Fir::new(&t.h, sr), curve: Arc::new(curve), e: [0.01; 2], end: End::new(0.0, 0.0), f: t.tau.map(|x| 1.0 - (-1.0 / (x * sr * OS as f64)).exp()) }
     }
 
     fn run(&mut self, b: &mut [f64], sag: f64) {
@@ -105,11 +135,11 @@ impl Stage {
                 rest += t.k[i] * self.e[i] * sag;
                 give += t.q[i] * self.e[i];
             }
-            let u = ((x / give.max(0.05) - rest) / TOP * 0.5 + 0.5).clamp(0.0, 1.0) * STEPS as f64;
+            let u = ((self.end.enter(x / give.max(0.05)) - rest) / TOP * 0.5 + 0.5).clamp(0.0, 1.0) * STEPS as f64;
             let i = (u as usize).min(STEPS);
             self.past[self.at] = self.curve[i] + (self.curve[i + 1] - self.curve[i]) * (u - i as f64);
             self.at = (self.at + 1) % OS;
-            self.past.iter().sum::<f64>() / OS as f64
+            self.end.leave(self.past.iter().sum::<f64>() / OS as f64)
         });
         self.fast = Some(fast);
     }
@@ -162,13 +192,19 @@ impl Head {
 
     /// The knobs from 0 to 1, that have in the middle the place where each one
     /// was: gain, bass, middle, treble; how hard the power tubes are pushed, and
-    /// how much it gives way, with 1 for what it did.
-    pub fn turn(&mut self, [gain, bass, mid, treble, master, sag]: [f64; 6]) {
+    /// how much it gives way, with 1 for what it did. Then which is the first tube,
+    /// which are the last ones, and how hot these rest.
+    pub fn turn(&mut self, [gain, bass, mid, treble, master, sag, first, last, hot]: [f64; 9]) {
         // the pot is logarithmic
         let gain = ((gain - 0.5) * 4.6).exp();
         match &mut self.inside {
-            Inside::Circuit(v) => v.turn([gain, bass, mid, treble, master, sag]),
-            Inside::Measured(..) => (self.gain, self.sag) = (gain, sag),
+            Inside::Circuit(v) => v.turn([gain, bass, mid, treble, master, sag, first, last, hot]),
+            Inside::Measured(v, _) => {
+                (self.gain, self.sag) = (gain * FIRST[(first as usize).min(FIRST.len() - 1)], sag);
+                if let Some(t) = v.last_mut() {
+                    t.end = End::new(last, hot);
+                }
+            }
         }
     }
 
@@ -295,6 +331,23 @@ fn speakers(sr: f64) -> Responses {
     let all: Responses = Arc::new(all);
     made.push((sr, all.clone()));
     all
+}
+
+/// What one of them does to each frequency, in dB, as wide as the ear hears.
+pub fn answer(which: usize, freqs: &[f64]) -> Vec<f64> {
+    let all = speakers(48000.0);
+    let x = &all[which.min(all.len() - 1)];
+    let power = |f: f64| {
+        let (sin, cos) = (std::f64::consts::TAU * f / 48000.0).sin_cos();
+        // Goertzel
+        let (mut a, mut b) = (0.0, 0.0);
+        for x in x {
+            (a, b) = (x + 2.0 * cos * a - b, a);
+        }
+        let (re, im) = (a - b * cos, b * sin);
+        re * re + im * im
+    };
+    freqs.iter().map(|f| 10.0 * ((-4..=4).map(|k| power(f * (k as f64 / 28.0).exp2())).sum::<f64>() / 9.0).max(1e-12).log10()).collect()
 }
 
 /// A cabinet, for both sides.

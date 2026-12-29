@@ -331,6 +331,15 @@ impl Biquad {
         y
     }
 
+    /// What it does to a frequency, as a complex number.
+    pub fn turn(&self, freq: f64, sr: f64) -> [f64; 2] {
+        let (sin, cos) = (std::f64::consts::TAU * freq / sr).sin_cos();
+        let part = |[a, b, c]: [f64; 3]| [(a + c) * cos + b, (a - c) * sin];
+        let ([a, b], [c, d]) = (part(self.b), part([1.0, self.a[0], self.a[1]]));
+        let all = c * c + d * d;
+        [(a * c + b * d) / all, (b * c - a * d) / all]
+    }
+
     /// Gain at a frequency.
     pub fn gain(&self, freq: f64, sr: f64) -> f64 {
         let (sin, cos) = (std::f64::consts::TAU * freq / sr).sin_cos();

@@ -8,18 +8,30 @@ use std::f64::consts::PI;
 
 pub const OS: usize = 8;
 
-/// Current of a 12AX7 (A), from the voltages of grid and plate against the cathode (Koren).
-fn triode(vg: f64, vp: f64) -> f64 {
+/// The numbers of a tube in the equations of Koren: how much it amplifies, its
+/// exponent, and three of its shape.
+type Koren = [f64; 5];
+/// 12AX7, 12AT7, 12AY7 and 12AU7: from the most gain to the least.
+const FIRST: [Koren; 4] = [[100.0, 1.4, 1060.0, 600.0, 300.0], [60.0, 1.35, 460.0, 300.0, 300.0], [44.0, 1.113, 1192.4, 409.96, 300.0], [21.5, 1.3, 1180.0, 84.0, 300.0]];
+/// The one that was found, 6V6, 6L6, EL34, EL84 and 6550, and how many times the
+/// load of the first one each one wants.
+const LAST: [(Koren, f64); 6] = [
+    ([11.0, 1.35, 650.0, 60.0, 24.0], 1.0), ([10.7, 1.31, 1672.0, 41.16, 12.7], 2.4), ([8.7, 1.35, 1460.0, 48.0, 12.0], 1.5), ([11.0, 1.35, 650.0, 60.0, 24.0], 1.0),
+    ([21.29, 1.24, 401.7, 111.04, 17.9], 2.0), ([7.9, 1.35, 890.0, 60.0, 24.0], 0.85),
+];
+
+/// Current of a triode (A), from the voltages of grid and plate against the cathode.
+fn triode([mu, ex, kg, kp, kvb]: Koren, vg: f64, vp: f64) -> f64 {
     let vp = vp.max(0.0);
-    let x = 600.0 * (1.0 / 100.0 + vg / (300.0 + vp * vp).sqrt());
-    let e = vp / 600.0 * if x > 30.0 { x } else { x.exp().ln_1p() };
-    2.0 * e.powf(1.4) / 1060.0
+    let x = kp * (1.0 / mu + vg / (kvb + vp * vp).sqrt());
+    let e = vp / kp * if x > 30.0 { x } else { x.exp().ln_1p() };
+    2.0 * e.powf(ex) / kg
 }
 /// Current of a power pentode, with its screen at `vs`.
-fn pentode(vg: f64, vp: f64, vs: f64) -> f64 {
-    let x = 60.0 * (1.0 / 11.0 + vg / vs);
-    let e = vs / 60.0 * if x > 30.0 { x } else { x.exp().ln_1p() };
-    2.0 * e.powf(1.35) / 650.0 * (vp.max(0.0) / 24.0).atan()
+fn pentode([mu, ex, kg, kp, kvb]: Koren, vg: f64, vp: f64, vs: f64) -> f64 {
+    let x = kp * (1.0 / mu + vg / vs);
+    let e = vs / kp * if x > 30.0 { x } else { x.exp().ln_1p() };
+    2.0 * e.powf(ex) / kg * (vp.max(0.0) / kvb).atan()
 }
 /// Finds where `f`, that goes down, crosses zero.
 fn cross(mut a: f64, mut b: f64, f: impl Fn(f64) -> f64) -> f64 {
@@ -122,10 +134,10 @@ struct Stage {
 }
 impl Stage {
     /// `load`: ohms of what comes after.
-    fn new(p: Tri, load: f64, rate: f64) -> Self {
+    fn new(p: Tri, tube: Koren, load: f64, rate: f64) -> Self {
         // at rest nothing goes into the load, because of its capacitor
         let ip = |vg: f64, vk: f64, th: f64, r: f64| {
-            let v = cross(0.0, th, |v| (th - v) / r - triode(vg - vk, v - vk));
+            let v = cross(0.0, th, |v| (th - v) / r - triode(tube, vg - vk, v - vk));
             ((th - v) / r, v)
         };
         let vk = cross(0.0, 60.0, |vk| ip(0.0, vk, p.supply, p.plate).0 - vk / p.cathode);
@@ -257,23 +269,67 @@ pub struct Power {
 #[derive(Clone)]
 struct Push {
     p: Power,
+    /// The curves of each kind of tube, and where it rests.
+    kinds: std::sync::Arc<Vec<Kind>>,
+    kind: usize,
     out: Table,
     draw: Table,
+    /// Where it rests now, and where it is going to.
+    bias: f64,
+    to: f64,
     vc: [f64; 2],
     down: f64,
     idle: f64,
     k: f64,
     dt: f64,
 }
+/// One kind of power tube in that place.
+struct Kind {
+    out: Table,
+    draw: Table,
+    bias: f64,
+    load: f64,
+    /// Volts from nothing to a grid that shuts it.
+    shut: f64,
+}
+impl Kind {
+    fn new(p: &Power, i: usize) -> Self {
+        let (tube, times) = LAST[i];
+        let load = p.load * times;
+        let solve = |g: f64| cross(0.0, p.supply, |v| (p.supply - v) / load - pentode(tube, g, v, p.supply * 0.97));
+        let draw = Table::new(-110.0, 20.0, |g| (p.supply - solve(g)) / load);
+        // at rest, a tenth of what they give wide open, as a technician would leave
+        // them; the one that was found stays where it was
+        let bias = if i == 0 { p.bias } else { cross(-100.0, 0.0, |g| p.supply / load * 0.1 - draw.at(g)) };
+        Kind { out: Table::new(-110.0, 20.0, |g| p.supply - solve(g)), draw, bias, load, shut: p.supply * 0.97 / tube[0] }
+    }
+}
 impl Push {
     fn new(p: Power, rate: f64) -> Self {
-        let solve = |g: f64| cross(0.0, p.supply, |v| (p.supply - v) / p.load - pentode(g, v, p.supply * 0.97));
-        let draw = Table::new(-110.0, 20.0, |g| (p.supply - solve(g)) / p.load);
+        let kinds: Vec<Kind> = (0..LAST.len()).map(|i| Kind::new(&p, i)).collect();
+        let (out, draw) = (kinds[0].out.clone(), kinds[0].draw.clone());
         let idle = 2.0 * draw.at(p.bias);
-        Push { out: Table::new(-110.0, 20.0, |g| p.supply - solve(g)), draw, vc: [0.0; 2], down: 0.0, idle, k: 1.0 / (p.slow * rate), dt: 1.0 / rate, p }
+        Push { kinds: std::sync::Arc::new(kinds), kind: 0, out, draw, bias: p.bias, to: p.bias, vc: [0.0; 2], down: 0.0, idle, k: 1.0 / (p.slow * rate), dt: 1.0 / rate, p }
+    }
+    /// Other tubes, and how hot they rest: -1 almost shut, 0 as they should, 1 burning.
+    fn change(&mut self, kind: usize, hot: f64) {
+        let k = &self.kinds[kind.min(self.kinds.len() - 1)];
+        if kind != self.kind {
+            (self.out, self.draw, self.kind) = (k.out.clone(), k.draw.clone(), kind);
+        }
+        self.to = if hot < 0.0 { k.bias + hot * 0.16 * k.shut } else { k.bias * (1.0 - 0.3 * hot) };
+        if self.to != self.bias {
+            self.idle = 2.0 * k.draw.at(self.to);
+        }
     }
     #[inline]
     fn tick(&mut self, x: f64) -> f64 {
+        if self.bias != self.to {
+            self.bias += (self.to - self.bias) * self.k;
+            if (self.to - self.bias).abs() < 1e-6 {
+                self.bias = self.to;
+            }
+        }
         let mut v = [0.0; 2];
         let mut i = 0.0;
         for (j, s) in [x, -x].into_iter().enumerate() {
@@ -281,15 +337,15 @@ impl Push {
             let s = s * self.p.split;
             let s = s / (1.0 + (s / 95.0).powi(2)).sqrt();
             let open = s - self.vc[j];
-            let over = open + self.p.bias;
+            let over = open + self.bias;
             let ig = 0.5 * (over + (over * over + 1.0).sqrt()) / 90_000.0;
             self.vc[j] += (open / 220_000.0 + ig) / 47e-9 * self.dt;
             // less voltage in the screen is as more bias
-            let g = self.p.bias + open - ig * 82_000.0 - self.down * 0.11;
+            let g = self.bias + open - ig * 82_000.0 - self.down * 0.11;
             v[j] = self.out.at(g);
             i += self.draw.at(g);
         }
-        let full = (self.p.supply / self.p.load).max(1e-3);
+        let full = (self.p.supply / self.kinds[self.kind].load).max(1e-3);
         self.down += ((i - self.idle).max(0.0) / full * self.p.sag - self.down) * self.k;
         (v[0] - v[1]) * (1.0 - self.down / self.p.supply)
     }
@@ -392,6 +448,9 @@ impl Fast {
 pub struct Valves {
     d: Diagram,
     v: Vec<Stage>,
+    /// The first one with each kind of tube, warm.
+    first: std::sync::Arc<Vec<Stage>>,
+    which: usize,
     tone: Tone,
     push: Push,
     gain: f64,
@@ -406,14 +465,24 @@ pub struct Valves {
 impl Valves {
     pub fn new(d: &Diagram, sr: f64) -> Self {
         let rate = sr * OS as f64;
-        let v: Vec<Stage> = d.tubes.iter().enumerate().map(|(i, t)| Stage::new(*t, d.tubes.get(i + 1).map_or(470e3, |n| n.over + n.under), rate)).collect();
+        let make = |i: usize, tube: Koren| {
+            let mut stage = Stage::new(d.tubes[i], tube, d.tubes.get(i + 1).map_or(470e3, |n| n.over + n.under), rate);
+            // the heaters
+            stage.warm(rate);
+            stage
+        };
+        let (mut v, first): (Vec<Stage>, Vec<Stage>) = std::thread::scope(|s| {
+            let jobs: Vec<_> = (0..d.tubes.len()).map(|i| s.spawn(move || make(i, FIRST[0]))).collect();
+            let others: Vec<_> = FIRST.iter().map(|t| s.spawn(move || make(0, *t))).collect();
+            let end = |j: std::thread::ScopedJoinHandle<Stage>| j.join().unwrap_or_else(|e| std::panic::resume_unwind(e));
+            (jobs.into_iter().map(end).collect(), others.into_iter().map(end).collect())
+        });
+        v[0] = first[0].clone();
         let cone = [(Biquad::peak(105.0, 0.9, d.power.bump, sr), BiquadState::default()), (Biquad::shelf(-1.0, 2300.0, d.power.rise, sr), BiquadState::default())];
         let mut a = Valves {
-            v, tone: Tone::new(&d.stack, d.treble, d.mid, d.bass, rate), push: Push::new(d.power, rate), gain: log_pot(d.gain), bright: Pole::new(1400.0, rate), master: log_pot(d.master), cone, dc: Pole::new(12.0, rate),
+            v, first: std::sync::Arc::new(first), which: 0, tone: Tone::new(&d.stack, d.treble, d.mid, d.bass, rate), push: Push::new(d.power, rate), gain: log_pot(d.gain), bright: Pole::new(1400.0, rate), master: log_pot(d.master), cone, dc: Pole::new(12.0, rate),
             fast: Some(Fast::new(sr)), rate, d: d.clone(),
         };
-        // the heaters
-        a.v.iter_mut().for_each(|v| v.warm(rate));
         let mut z = vec![0.0; 480];
         for _ in 0..10 {
             z.fill(0.0);
@@ -433,8 +502,12 @@ impl Valves {
         for (a, b) in self.v.iter_mut().zip(&new.v) {
             (a.vk, a.vc, a.jump, a.miller) = (b.vk, b.vc, b.jump, b.miller);
         }
+        // the tables are shared, so nothing is asked for
+        (self.v[0], self.which) = (new.v[0].clone(), new.which);
         self.tone.z = new.tone.z;
         (self.push.vc, self.push.down) = (new.push.vc, new.push.down);
+        (self.push.out, self.push.draw, self.push.kind) = (new.push.out.clone(), new.push.draw.clone(), new.push.kind);
+        (self.push.bias, self.push.to, self.push.idle) = (new.push.bias, new.push.to, new.push.idle);
         (self.bright, self.dc, self.cone) = (new.bright, new.dc, new.cone);
         if let (Some(a), Some(b)) = (&mut self.fast, &new.fast) {
             a.rest(b);
@@ -443,8 +516,14 @@ impl Valves {
 
     /// The knobs, from 0 to 1 with the place where they were found in the
     /// middle: gain, bass, middle, treble, how hard the power tubes are pushed,
-    /// and how much the supply gives way against what it did.
-    pub fn turn(&mut self, [gain, bass, mid, treble, master, sag]: [f64; 6]) {
+    /// and how much the supply gives way against what it did. Then which is the
+    /// first tube, which are the last ones, and how hot these rest.
+    pub fn turn(&mut self, [gain, bass, mid, treble, master, sag, first, last, hot]: [f64; 9]) {
+        let first = (first as usize).min(FIRST.len() - 1);
+        if first != self.which {
+            (self.which, self.v[0]) = (first, self.first[first].clone());
+        }
+        self.push.change((last as usize).min(LAST.len() - 1), hot.clamp(-1.0, 1.0));
         let d = &self.d;
         self.tone.turn(&d.stack, knob(d.treble, treble), knob(d.mid, mid), knob(d.bass, bass), self.rate);
         self.master = log_pot(d.master) * master;

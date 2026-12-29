@@ -159,7 +159,7 @@ With a track chosen, an effect of **Add** goes into it already plugged in, and t
 | Quartet | four ways to make many out of one: chorus, old chips, partial by partial and grains |
 | Echo Machine | an echo to play with: diffusion, a filter inside the loop, and rolls |
 | Convolution Space | a place from its response: twelve that come with it, or any sample |
-| Amps and Cabinets | for guitar and bass. Seven of valves: four built from their circuit, valve by valve, and three measured in real ones, all at eight times the sample rate, with sixteen real loudspeakers; and six simpler ones with calculated cabinets and a microphone that moves |
+| Amps and Cabinets | for guitar and bass. Seven of valves: four built from their circuit, valve by valve, and three measured in real ones, all at eight times the sample rate, with sixteen real loudspeakers; and six simpler ones with calculated cabinets. The valves are changed, with their bias, there is an output transformer, and two microphones of four kinds are dragged before the cone while you see what both hear |
 | Vocoder, Pitch Corrector, Unison | the shape of a voice in another sound, a voice in tune, and up to sixteen copies |
 
 Those that work over a curve or a level have a screen where it is changed by hand, over the sound itself:

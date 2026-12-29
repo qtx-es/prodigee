@@ -2222,6 +2222,24 @@ fn a_voice_is_corrected_note_by_note() {
     assert!(h.state().project().modules.iter().all(|m| m.clips.is_empty()));
 }
 
+#[test]
+fn the_microphones_of_an_amplifier_are_dragged() {
+    let mut p = Project::default();
+    p.apply(&[Op::Add { id: "a".into(), kind: "amp".into(), params: Default::default() }, Op::set("a", "second", 0.45), Op::set("a", "cab", 8.0), Op::set("a", "amp", 8.0)]).unwrap();
+    let mut h = sized(p, MockHttpClient::new(), 900.0);
+    h.run_steps(2);
+    let get = |h: &Harness<App>, key: &str| h.state().project().module("a").unwrap().get(h.state().project().module("a").unwrap().spec().param(key).unwrap());
+    let at = rect(&h, "a microphone 1").center();
+    drag(&mut h, at, at + vec2(60.0, -30.0));
+    assert!(get(&h, "far") > 0.2 && get(&h, "place") > 0.6, "{} {}", get(&h, "far"), get(&h, "place"));
+    assert_eq!(get(&h, "far2"), 0.35);
+    // below the middle, down is to the edge
+    let at = rect(&h, "a microphone 2").center();
+    drag(&mut h, at, at + vec2(0.0, -20.0));
+    assert!(get(&h, "place2") < 0.7);
+    shot(&mut h, "amplifier");
+}
+
 /// Notes as those of a piano, some at once.
 fn plays(notes: &[(f32, f32, f32)], long: f32) -> Take {
     let mut x = vec![0f32; (long * 48000.0) as usize];

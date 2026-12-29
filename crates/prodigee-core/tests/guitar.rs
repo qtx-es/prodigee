@@ -132,3 +132,62 @@ fn sides_and_changes_of_amplifier() {
     assert!(l != r);
     assert!((rms(&l) / rms(&r)).log10().abs() < 0.2);
 }
+
+/// Every valve that can be put in, cold and hot: the level stays, nothing constant
+/// is left, and it does sound otherwise.
+#[test]
+fn the_valves_are_changed() {
+    let chord = [(0.0, 40, 7.0, 0.9), (0.0, 47, 7.0, 0.9)];
+    let one = |amp: &str, more: serde_json::Value| {
+        let mut p = json!({"amp": amp, "cab": "vintage 1", "room": 0, "gate": -90});
+        p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        let [x, _] = play(json!({}), Some(p), &chord, 8.0, SR);
+        assert!(x.iter().all(|x| x.is_finite() && x.abs() < 4.0), "{amp} {more}");
+        let mean = x.iter().sum::<f64>() / x.len() as f64;
+        assert!(mean.abs() < 0.01, "{amp} {more} leaves {mean}");
+        (20.0 * rms(&x[..40000]).log10(), x)
+    };
+    std::thread::scope(|s| {
+        for amp in ["lead", "clean", "round valves", "chime valves", "rock valves", "hot valves", "tight valves", "lead circuit", "modern circuit"] {
+            s.spawn(move || {
+                let (was, x) = one(amp, json!({}));
+                let mut all = Vec::new();
+                for more in [json!({"first": "12AT7"}), json!({"first": "12AY7"}), json!({"first": "12AU7"}), json!({"last": "6V6"}), json!({"last": "6L6"}), json!({"last": "EL84"}), json!({"last": "6550"}), json!({"bias": -1}), json!({"bias": 1}), json!({"iron": 1}), json!({"first": "12AU7", "last": "6V6", "bias": -1, "iron": 1})] {
+                    let (now, y) = one(amp, more.clone());
+                    let other = x.iter().zip(&y).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max);
+                    all.push((now - was, more.clone()));
+                    assert!(other > 1e-4, "{amp} {more} changes nothing");
+                }
+                println!("{amp}: {:?}", all.iter().map(|a| format!("{:.1}", a.0)).collect::<Vec<_>>());
+                assert!(all.iter().all(|a| a.0.abs() < 7.0), "{amp}: {all:?}");
+            });
+        }
+    });
+}
+
+/// A second microphone, further away, takes some frequencies out; in time it does
+/// not, and turned over it takes out the lows.
+#[test]
+fn two_microphones_hear_it() {
+    use prodigee_core::modules::amp::heard;
+    let spec = prodigee_core::catalog::spec("amp").unwrap();
+    let values = |some: &[(&str, f64)]| spec.params.iter().map(|p| some.iter().find(|s| s.0 == p.key).map_or(p.default as f64, |s| s.1)).collect::<Vec<f64>>();
+    let freqs: Vec<f64> = (0..200).map(|i| 60.0 * (i as f64 / 30.0).exp2()).collect();
+    let far = [("second", 0.5), ("place", 0.3), ("place2", 0.3), ("far", 0.0), ("far2", 0.6), ("mic2", 0.0)];
+    let holes = |p: &[f64]| {
+        let [a, b, both] = heard(p, &freqs);
+        (0..200).filter(|i| both[*i] < a[*i].max(b[*i]) - 9.0).count()
+    };
+    let (apart, together) = (holes(&values(&far)), holes(&values(&[&far[..], &[("aligned", 1.0)]].concat())));
+    println!("{apart} {together}");
+    assert!(apart > 10 && together < apart / 4);
+    let chord = [(0.0, 45, 7.0, 0.9)];
+    let level = |more: serde_json::Value| {
+        let mut p = json!({"amp": "clean", "cab": "vintage 1", "room": 0, "place": 0.3, "far": 0.1, "place2": 0.3, "far2": 0.1, "mic2": "as it was"});
+        p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        rms(&play(json!({}), Some(p), &chord, 8.0, SR)[0][..40000])
+    };
+    let one = level(json!({}));
+    assert!((level(json!({"second": 0.5})) / one).log10().abs() < 0.001, "two in the same place are one");
+    assert!(level(json!({"second": 0.5, "flip": "on"})) < one * 0.01, "and turned over they are nothing");
+}

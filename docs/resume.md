@@ -46,7 +46,7 @@ All that was asked for is done, tested and in `main`. There is nothing half made
 
 - They came from another program of the same person, where they were compared with recordings, and were compared here note by note with it. The numbers of `Phys`, of `heads/valves.rs` and of `heads/seen.rs` were fitted there: they are not to be changed by eye.
 - **No memory in the audio thread**: each string keeps room for all of its modes, and a chord presses one string in each block at most, because that is the slow part.
-- `LOUD` in `amp.rs` says how loud each amplifier comes out for each gain and master, so that the knobs only change the colour. After changing one: `cargo test --release -p prodigee-core --lib how_loud -- --ignored --nocapture` writes it again.
+- `LOUD` in `amp.rs` says how loud each amplifier comes out for each gain and master, so that the knobs only change the colour. After changing one: `cargo test --release -p prodigee-core --lib how_loud -- --ignored --nocapture` writes it again. It writes `SWAPPED` too, the same for each valve that can be put in; and `End` in `heads/mod.rs` is how the ones that were measured, and not drawn, change of valves.
 - What is at rest gives zero (`Stage::warm`): otherwise turning a knob in silence was a blow.
 
 ### The recorded guitar
