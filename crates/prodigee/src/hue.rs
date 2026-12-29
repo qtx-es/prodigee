@@ -3,7 +3,9 @@
 //! Those of the person are text files in the folder `themes` of the configuration.
 
 use eframe::egui::Color32;
-use std::cell::Cell;
+use crate::dress::Dress;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 /// How things are made.
@@ -14,10 +16,12 @@ pub enum Form {
     Solid,
     /// Panes of dark glass, thin lines, and light only where something is.
     Light,
+    /// Wood, metal and bakelite, and each module with its own dress.
+    Machine,
 }
 
 macro_rules! colors {
-    ($($(#[$about:meta])* $name:ident: $solid:expr, $light:expr;)*) => {
+    ($($(#[$about:meta])* $name:ident: $solid:expr, $light:expr, $machine:expr;)*) => {
         #[derive(Clone, PartialEq, Debug)]
         struct Colors { $($name: Color32,)* }
 
@@ -26,6 +30,7 @@ macro_rules! colors {
         impl Colors {
             const SOLID: Colors = Colors { $($name: hex($solid),)* };
             const LIGHT: Colors = Colors { $($name: hex($light),)* };
+            const MACHINE: Colors = Colors { $($name: hex($machine),)* };
 
             fn each(&self) -> Vec<(&'static str, Color32)> {
                 vec![$((stringify!($name), self.$name),)*]
@@ -42,48 +47,48 @@ macro_rules! colors {
     };
 }
 
-const fn hex(c: u32) -> Color32 {
+pub const fn hex(c: u32) -> Color32 {
     Color32::from_rgb((c >> 16) as u8, (c >> 8) as u8, c as u8)
 }
 
-// what it is, in Default and in Aphelion
+// what it is, in Default, in Aphelion and in Walnut
 colors! {
     /// The back of everything.
-    deep: 0x0F1012, 0x04060A;
+    deep: 0x0F1012, 0x04060A, 0x0F0C0A;
     /// Behind the controls and the screens.
-    pit: 0x131417, 0x070A10;
-    panel: 0x1A1B1E, 0x090C12;
+    pit: 0x131417, 0x070A10, 0x15110E;
+    panel: 0x1A1B1E, 0x090C12, 0x1D1814;
     /// Menus and windows.
-    window: 0x202125, 0x0E121A;
-    raised: 0x282A2E, 0x151A25;
-    hot: 0x383A40, 0x212938;
-    edge: 0x323439, 0x1D2431;
+    window: 0x202125, 0x0E121A, 0x27211B;
+    raised: 0x282A2E, 0x151A25, 0x342C24;
+    hot: 0x383A40, 0x212938, 0x473C31;
+    edge: 0x323439, 0x1D2431, 0x3D342A;
     /// The box of a module.
-    case: 0x1E1F22, 0x0C1017;
-    faint: 0x707278, 0x77839B;
-    dim: 0xA2A4AA, 0xA4AFC4;
-    ink: 0xECECE9, 0xE6ECF8;
+    case: 0x1E1F22, 0x0C1017, 0x282420;
+    faint: 0x707278, 0x77839B, 0x928573;
+    dim: 0xA2A4AA, 0xA4AFC4, 0xBBAE9A;
+    ink: 0xECECE9, 0xE6ECF8, 0xF3E9D6;
     /// The ink of what is under the pointer.
-    bright: 0xFFFFFF, 0xFFFFFF;
+    bright: 0xFFFFFF, 0xFFFFFF, 0xFFF8EA;
     /// What is on.
-    lit: 0xFFB02E, 0xBBCBFF;
+    lit: 0xFFB02E, 0xBBCBFF, 0xFFB757;
     /// What is on and is big, as a step or a bar.
-    full: 0xFFB02E, 0x7C93F2;
+    full: 0xFFB02E, 0x7C93F2, 0xE9A040;
     /// The light around what is on; only the form of light has it.
-    halo: 0xFFB02E, 0x5478FF;
+    halo: 0xFFB02E, 0x5478FF, 0xFF8A2A;
     /// Behind what is chosen.
-    glow: 0x4C391A, 0x182249;
+    glow: 0x4C391A, 0x182249, 0x4E3110;
     /// The cap of a knob, when it has no reason to be of another color.
-    cap: 0x3A3C41, 0x10151F;
-    red: 0xF04E40, 0xFF6478;
-    green: 0x60CE78, 0x72E8C0;
+    cap: 0x3A3C41, 0x10151F, 0x1D1916;
+    red: 0xF04E40, 0xFF6478, 0xF4654F;
+    green: 0x60CE78, 0x72E8C0, 0x93C878;
     /// The three parts of a meter.
-    fine: 0x54C46C, 0x6E90FF;
-    warm: 0xFFB02E, 0xDCE6FF;
-    loud: 0xF44E3E, 0xFF6478;
+    fine: 0x54C46C, 0x6E90FF, 0xA9C46C;
+    warm: 0xFFB02E, 0xDCE6FF, 0xFFB757;
+    loud: 0xF44E3E, 0xFF6478, 0xF0604A;
     /// The lines of a screen, and what sounds behind them.
-    grid: 0x282A2E, 0x151B27;
-    sound: 0x2E465A, 0x22306A;
+    grid: 0x282A2E, 0x151B27, 0x2C251F;
+    sound: 0x2E465A, 0x22306A, 0x57462F;
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -94,6 +99,8 @@ pub struct Theme {
     colors: Colors,
     /// The colors that are written where they are drawn stay as they are.
     still: bool,
+    /// What the module that is being drawn wears.
+    dress: Option<&'static Dress>,
 }
 
 impl Theme {
@@ -105,14 +112,14 @@ impl Theme {
     /// All of it as a file, to make another one from it.
     pub fn written(&self, name: &str) -> String {
         let colors: serde_json::Map<String, serde_json::Value> = self.colors.each().into_iter().map(|(name, c)| (name.into(), format!("#{:02X}{:02X}{:02X}", c.r(), c.g(), c.b()).into())).collect();
-        let form = if self.form == Form::Light { "light" } else { "solid" };
+        let form = match self.form { Form::Solid => "solid", Form::Light => "light", Form::Machine => "machine" };
         serde_json::to_string_pretty(&serde_json::json!({ "name": name, "about": format!("Made from {}", self.name), "form": form, "colors": colors })).unwrap_or_default()
     }
 }
 
 pub const DEFAULT: &str = "Default";
 
-static SOLID: Theme = Theme { name: String::new(), about: String::new(), form: Form::Solid, colors: Colors::SOLID, still: true };
+static SOLID: Theme = Theme { name: String::new(), about: String::new(), form: Form::Solid, colors: Colors::SOLID, still: true, dress: None };
 
 thread_local! {
     // the window is drawn by only one thread
@@ -121,6 +128,45 @@ thread_local! {
 
 pub fn light() -> bool {
     NOW.get().form == Form::Light
+}
+
+pub fn machine() -> bool {
+    NOW.get().form == Form::Machine
+}
+
+/// What the module that is being drawn wears.
+pub fn dress() -> Option<&'static Dress> {
+    NOW.get().dress
+}
+
+/// While it is kept, what is drawn belongs to a module; then all is as before.
+pub struct Worn(&'static Theme);
+
+impl Drop for Worn {
+    fn drop(&mut self) {
+        NOW.set(self.0);
+    }
+}
+
+/// In a theme of machines, the lights of a module are those of its lamp.
+pub fn put_on(kind: &str) -> Option<Worn> {
+    thread_local! {
+        static MADE: RefCell<HashMap<(usize, usize), &'static Theme>> = RefCell::default();
+    }
+    let now = NOW.get();
+    if now.form != Form::Machine {
+        return None;
+    }
+    let dress = crate::dress::of(kind);
+    let key = (std::ptr::from_ref(now) as usize, std::ptr::from_ref(dress) as usize);
+    let own = MADE.with(|m| *m.borrow_mut().entry(key).or_insert_with(|| {
+        let lamp = dress.lamp;
+        let dark = |k: f32| Color32::BLACK.lerp_to_gamma(lamp, k);
+        let colors = Colors { lit: lamp, full: dark(0.88), halo: lamp, glow: dark(0.3), sound: dark(0.36), warm: lamp, ..now.colors.clone() };
+        Box::leak(Box::new(Theme { colors, dress: Some(dress), ..now.clone() }))
+    }));
+    NOW.set(own);
+    Some(Worn(now))
 }
 
 /// From now on, everything is drawn with this one.
@@ -134,6 +180,7 @@ pub fn all(folder: Option<&Path>) -> (Vec<&'static Theme>, Vec<String>) {
     let mut themes = vec![
         own(DEFAULT, "Dark metal and amber", SOLID.clone()),
         own("Aphelion", "Far from the sun: dark glass, thin lines, and light only where something is", Theme { form: Form::Light, colors: Colors::LIGHT, still: false, ..SOLID.clone() }),
+        own("Walnut", "Machines of wood, metal and bakelite: each module has its own dress, its lamp and its sign", Theme { form: Form::Machine, colors: Colors::MACHINE, still: false, ..SOLID.clone() }),
     ];
     let mut wrong = Vec::new();
     let mut files: Vec<PathBuf> = folder.and_then(|f| std::fs::read_dir(f).ok()).into_iter().flatten().flatten().map(|f| f.path()).filter(|p| p.extension().is_some_and(|e| e == "json")).collect();
@@ -218,6 +265,10 @@ pub fn shadow() -> Color32 {
 
 /// The color of a thing: of a module, of a track. As a light, all are as bright.
 pub fn own(r: u8, g: u8, b: u8) -> Color32 {
+    if machine() {
+        // paint of those years: warm, and none too vivid
+        return Color32::from_rgb(r, g, b).lerp_to_gamma(hex(0xB08050), 0.16);
+    }
     if !light() {
         return Color32::from_rgb(r, g, b);
     }
@@ -238,6 +289,15 @@ pub fn veil(alpha: u8) -> Color32 {
     Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), alpha)
 }
 
+/// How far a color is from another one, from 0 to 441.
+pub fn apart(a: Color32, b: Color32) -> f32 {
+    let part = |a: u8, b: u8| (a as f32 - b as f32).powi(2);
+    (part(a.r(), b.r()) + part(a.g(), b.g()) + part(a.b(), b.b())).sqrt()
+}
+
+#[cfg(test)]
+pub use tests::contrast;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -248,7 +308,7 @@ mod tests {
     }
 
     /// As the guides of accessibility measure it.
-    fn contrast(a: Color32, b: Color32) -> f32 {
+    pub fn contrast(a: Color32, b: Color32) -> f32 {
         let (a, b) = (light_of(a), light_of(b));
         (a.max(b) + 0.05) / (a.min(b) + 0.05)
     }
@@ -280,8 +340,8 @@ mod tests {
         }
         let (themes, wrong) = all(Some(&folder));
         std::fs::remove_dir_all(&folder).unwrap();
-        assert_eq!(themes.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["Default", "Aphelion", "rose"]);
-        assert_eq!((themes[2].form, themes[2].colors.lit, themes[2].colors.ink), (Form::Light, hex(0xFFC0D0), themes[1].colors.ink));
+        assert_eq!(themes.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["Default", "Aphelion", "Walnut", "rose"]);
+        assert_eq!((themes[3].form, themes[3].colors.lit, themes[3].colors.ink), (Form::Light, hex(0xFFC0D0), themes[1].colors.ink));
         assert_eq!(wrong.len(), 3, "{wrong:?}");
     }
 

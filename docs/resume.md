@@ -80,6 +80,7 @@ All that was asked for is done, tested and in `main`. There is nothing half made
 
 ### The window
 
+- **In Walnut each module has its own dress** (`dress.rs`): `hue::put_on` changes the lights while a module is drawn. What is written on its plate asks `dress::printed` for its ink, because there are light plates; the screens are always dark, behind a glass.
 - **Every color comes from `hue.rs`**, by what it is for (`hue::lit()`, `hue::pit()`), or through `hue::rgb`, `hue::gray` and `hue::own` for those that belong to one drawing: a theme changes all of them. `hue::light()` says if things are drawn as light (Aphelion) or solid (Default). `PRODIGEE_THEME=Aphelion` makes the tests of the panel use another theme; the pictures of Default must not change. See `docs/themes.md`.
 - **`look.rs` has the letters and the icons**, and `widgets.rs` the knobs, faders and meters. What is on has the light of the theme and the rest is quiet: the colors left are those of the modules. No icon is a file: they are lines in a square of 16.
 - **`app/bar.rs`** has the bar, the browser of what can be added (`SHELVES`), the line of news and what is seen in an empty song. The bar drops things by their importance as the window gets narrower; the test `the_bar_fits` looks at it.

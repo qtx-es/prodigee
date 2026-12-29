@@ -2858,9 +2858,27 @@ fn a_theme_is_chosen() {
         h.run_steps(4);
         shot(&mut h, name);
     }
+    // the machines, from both sides
+    click_label(&mut h, "View");
+    h.run_steps(3);
+    click_label(&mut h, "Walnut");
+    h.run_steps(3);
+    let wood = fill(&h);
+    assert_ne!(wood, far);
+    shot(&mut h, "walnut_rack");
+    h.key_press(Key::F5);
+    h.run_steps(4);
+    shot(&mut h, "walnut_desk");
+    h.key_press(Key::F5);
+    h.run_steps(4);
+    h.key_press(Key::Tab);
+    h.run_steps(4);
+    shot(&mut h, "walnut_back");
+    h.key_press(Key::Tab);
+    h.run_steps(4);
     click_label(&mut h, "View");
     h.run_steps(3);
     click_label(&mut h, "Default");
     h.run_steps(3);
-    assert_ne!(fill(&h), far);
+    assert!(fill(&h) != far && fill(&h) != wood);
 }

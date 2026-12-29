@@ -1,6 +1,7 @@
 pub mod app;
 mod audio;
 pub mod desk;
+mod dress;
 pub mod export;
 mod grid;
 mod hand;

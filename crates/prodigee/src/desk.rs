@@ -1,6 +1,7 @@
 //! The mixing desk: a strip for each channel, with the order of the classic
 //! consoles, and the master at the right.
 
+use crate::dress;
 use crate::hue;
 use crate::hand::{self, Now};
 use crate::look;
@@ -466,6 +467,11 @@ impl Desk {
                 }
                 y += tall + 2.0;
             }
+        }
+        if master && hue::machine() && room::format(project) == 0 && rect.height() > 190.0 {
+            let glass = Rect::from_min_size(pos2(rect.left() + 3.0, y), vec2(rect.width() - 6.0, 62.0));
+            dress::dial(ui, glass, Id::unique("needle of the master"), controller.level(OUT));
+            y += 64.0;
         }
         let Some(p) = spec.param(if master { "volume" } else { "level" }) else { return };
         let handle = Id::unique(("fader", id));

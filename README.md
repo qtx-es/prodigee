@@ -39,7 +39,7 @@ Next to the meter of the master, **load** says how much of its time the sound ta
 
 ### Themes
 
-View, Theme: **Default**, dark metal and amber, or **Aphelion**, dark glass and thin lines with light only where something is. Others can be written in text files: [docs/themes.md](docs/themes.md).
+View, Theme: **Default**, dark metal and amber; **Aphelion**, dark glass and thin lines with light only where something is; or **Walnut**, machines of wood, metal and bakelite, where each module has its own plate, knobs, lamp and sign. Others can be written in text files: [docs/themes.md](docs/themes.md).
 
 ### Blocks
 

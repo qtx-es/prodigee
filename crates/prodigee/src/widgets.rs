@@ -1,3 +1,4 @@
+use crate::dress;
 use crate::hue;
 use crate::look;
 use crate::picture;
@@ -26,7 +27,8 @@ fn fitted(ui: &Ui, rect: Rect, word: &str, color: Color32) {
 
 /// The name under a knob, cut if it does not fit.
 fn label(ui: &Ui, cell: Rect, y: f32, name: &str, wide: f32) {
-    let mut job = epaint::text::LayoutJob::simple_singleline(name.into(), FontId::proportional(10.5), hue::rgb(214, 214, 212));
+    let color = hue::dress().map_or(hue::rgb(214, 214, 212), |d| dress::printed(d.plate));
+    let mut job = epaint::text::LayoutJob::simple_singleline(name.into(), FontId::proportional(10.5), color);
     job.wrap = epaint::text::TextWrapping::truncate_at_width(wide);
     let lines = ui.painter().layout_job(job);
     ui.painter().galley(pos2(cell.center().x - lines.size().x / 2.0, y), lines, hue::ink());
@@ -44,7 +46,7 @@ pub fn knob_as(ui: &mut Ui, cell: Rect, id: Id, name: &str, p: &Param, value: f3
     let (new, shown, hot) = dial(ui, cell, pos2(cell.center().x, cell.top() + 19.0 * k), k, id, name, p, value, cap);
     let y = cell.top() + 38.0 * k;
     if let Some(r) = hot {
-        text(ui, pos2(cell.center().x, y), Align2::CENTER_TOP, p.show(shown), 10.5, hue::lit());
+        text(ui, pos2(cell.center().x, y), Align2::CENTER_TOP, p.show(shown), 10.5, hue::dress().map_or(hue::lit(), |d| dress::printed(d.plate)));
         if let Some(about) = about {
             r.show_tooltip_text(about);
         }
@@ -88,6 +90,13 @@ fn dial(ui: &mut Ui, cell: Rect, center: Pos2, k: f32, id: Id, name: &str, p: &P
     let point = |at: f32, radius: f32| center + Vec2::angled(angle(at)) * radius * k;
     let arc = |from: f32, to: f32| -> Vec<Pos2> { (0..=32).map(|i| point(from + (to - from) * i as f32 / 32.0, 16.0)).collect() };
     let painter = ui.painter();
+    if hue::machine() {
+        dress::knob(painter, center, k, at, middle(p), hot, (cap != hue::cap()).then_some(cap));
+        if r.hovered() && !r.dragged() {
+            ui.ctx().set_cursor_icon(CursorIcon::ResizeVertical);
+        }
+        return ((new != Some(value)).then_some(new).flatten(), shown, hot.then_some(r));
+    }
     if hue::light() {
         // a ring that is lit up to where it is; those with a color of their own, with it
         let own = if cap == hue::cap() { hue::lit() } else { cap };
@@ -139,6 +148,15 @@ fn slide(ui: &Ui, center: Pos2, on: bool, hot: bool) {
             ui.painter().circle_filled(at, 7.5, hue::halo().gamma_multiply(0.3));
         }
         ui.painter().circle_filled(at, 3.4, if on { hue::lit() } else { hue::faint() });
+        return;
+    }
+    if hue::machine() {
+        // a lever in its slot, with a lamp behind
+        let slot = Rect::from_center_size(center, vec2(32.0, 13.0));
+        ui.painter().rect(slot, 6.5, if on { hue::lit() } else { hue::deep() }, Stroke::new(1.5, hue::hex(if hot { 0xFFF8EA } else { 0x8F887B })), StrokeKind::Outside);
+        let at = pos2(if on { slot.right() - 6.5 } else { slot.left() + 6.5 }, center.y);
+        ui.painter().circle_filled(at + vec2(0.0, 1.5), 7.6, Color32::from_black_alpha(110));
+        dress::turned(ui.painter(), at, 7.0);
         return;
     }
     let track = Rect::from_center_size(center, vec2(32.0, 16.0));
