@@ -177,3 +177,12 @@ The moved one won over ours in two of three, and the real one over both in two o
 - **`Playing`** is the way of playing, 29 of them, and both knobs can have a line of automation: the same guitar plays the verse in one way and the chorus in another.
 - **The ways are written by hand, not learnt** (`HOW`). It was tried to learn them: with the style of the music and the player told to the network, the error was the same (5.33) and what came out hardly changed (from 24.8 to 28.8 ms of looseness, against 20.6 to 31.7 in people). So the network puts what goes together in a person, and the table says how much of it, how far behind, and where it leans. They were not judged by ear yet.
 - Not in the program: when notes stop, and vibrato, which GuitarSet hardly has.
+
+### Step 2 (29 December 2026): tried, heard, and left out
+
+- **A network that makes the whole sound changes notes.** It went from ours to a person in a spectrum of 128 bands, and back to a wave with a decoder with the MIT license. The decoder alone kept a real guitar within some 3 dB after the amplifier, but in two pieces that were never seen the notes agreed with those of the person 0.67 and 0.27, where ours has 0.88 and 0.76. Those bands do not tell a semitone from the next in the lows.
+- **A small one that only moves the strength of each band** of our own recording cannot invent notes, and in numbers it went nearly half of the way to the person. Blind and with the same colour, the guitar that there is won over it, by a lot. So it is not in the program.
+- `beside.py` turns off ties, vibrato and the noise of the fingers, and the colour of the other guitar gives the person away: put the same colour in all of them before asking.
+- Piece 12 of `P3_music` has notes that are not those of its sound, and the person of piece 11 was heard as bad: they are no use as judges.
+- What it did find is a mistake of ours: a low note that is let ring was cut by the next one, taken for a slur (`Hand::rings`).
+- Not used: GOAT, that is for research only, and a set whose authors ask not to teach generators with it.
