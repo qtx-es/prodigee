@@ -236,3 +236,14 @@ fn open_strings_ring_with_the_others() {
     let (none, some) = (after(0.0), after(1.0));
     assert!(some > none * 2.0 && some < 0.1, "{none} and {some}");
 }
+
+#[test]
+fn a_low_note_goes_on_under_the_others() {
+    // it was taken for a slur: the finger left the low one to play the next
+    let low = |ties: &str| {
+        let x = dry(json!({"person": 1, "ties": ties, "vib": 0}), &[(0.0, 45, 16.0, 0.8), (4.0, 52, 2.0, 0.6), (8.0, 55, 2.0, 0.6)], 16.0);
+        tone(at(&x, 9.0, 15.0), 110.0, SR)
+    };
+    let (with, without) = (low("hammers"), low("off"));
+    assert!(with > without - 6.0, "{with} dB, and {without} without ties");
+}

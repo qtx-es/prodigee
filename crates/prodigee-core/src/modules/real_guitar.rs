@@ -309,7 +309,7 @@ impl Player {
         let mut held = self.s.iter().enumerate().filter(|(_, s)| s.held && !s.quiet());
         let one = held.next().filter(|_| held.next().is_none()).map(|(i, s)| (i, s.key));
         let alone = n == 1 && self.soon.is_empty();
-        let tie = one.filter(|&(i, key)| h.ties > 0 && alone && key != keys[0] && key.abs_diff(keys[0]) <= 12 && keys[0] as f64 >= self.open[i] && keys[0] as f64 - self.open[i] <= 22.0);
+        let tie = one.filter(|&(i, key)| h.ties > 0 && alone && !notes[0].2.is_some_and(|h| h.rings) && key != keys[0] && key.abs_diff(keys[0]) <= 12 && keys[0] as f64 >= self.open[i] && keys[0] as f64 - self.open[i] <= 22.0);
         let mut fingers = Fingers { open: self.open, hand: self.hand, home: h.home, held: std::array::from_fn(|i| Some(self.s[i].key).filter(|_| self.s[i].held)) };
         let put = match tie {
             Some((i, _)) => [i; 6],

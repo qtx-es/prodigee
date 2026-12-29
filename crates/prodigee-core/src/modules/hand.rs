@@ -94,6 +94,8 @@ pub struct Hand {
     pub cents: f32,
     /// The hand never strikes on its way up.
     pub down: bool,
+    /// The note before goes on under it: it is another finger in another string, and no tie.
+    pub rings: bool,
 }
 
 /// A note as it is played.
@@ -449,6 +451,9 @@ fn asked(net: &Net, notes: &[(f64, u8, f64, (usize, usize))], ways: &[(f64, usiz
     // of each one of those: its stroke, and which of its notes
     let mut who = Vec::with_capacity(notes.len());
     let mut last: Option<(f64, f64, u8, usize)> = None;
+    let mut ring = Vec::with_capacity(strokes.len());
+    // when the last of all that sounds ends
+    let mut until = f64::MIN;
     for (chord, stroke) in strokes.iter().enumerate() {
         let few = &stroke[..stroke.len().min(6)];
         let mut keys = [0; 6];
@@ -457,7 +462,11 @@ fn asked(net: &Net, notes: &[(f64, u8, f64, (usize, usize))], ways: &[(f64, usiz
         let mut fingers = Fingers { open, hand, home, held: [None; 6] };
         let mut put = fingers.choose(keys);
         let start = few[0].0;
-        let tied = last.filter(|l| ties > 0.0 && few.len() == 1 && l.1 > start + 0.05 && l.2 != keys[0] && l.2.abs_diff(keys[0]) <= 12 && l.3 < 6);
+        // a tie is a finger that arrives while another one leaves; what goes on for longer is let ring
+        let rings = until - start > (few[0].2 * 0.6).min(1.0);
+        ring.push(rings);
+        until = few.iter().fold(until, |m, n| m.max(start + n.2));
+        let tied = last.filter(|l| !rings && ties > 0.0 && few.len() == 1 && l.1 > start + 0.05 && l.2 != keys[0] && l.2.abs_diff(keys[0]) <= 12 && l.3 < 6);
         if let Some(l) = tied.filter(|l| (0.0..=22.0).contains(&(keys[0] as f64 - open[l.3]))) {
             put[0] = l.3;
         }
@@ -522,7 +531,7 @@ fn asked(net: &Net, notes: &[(f64, u8, f64, (usize, usize))], ways: &[(f64, usiz
             }
             let strum = if has[n][STRUM] { real(n, STRUM).max(0.0) } else { 0.0 };
             soonest[written[n].chord] = soonest[written[n].chord].min(strum);
-            hands[n][p] = Hand { wait: strum as f32, force: (((real(n, FORCE) - strong) * way.force + way.accents[place]) * much) as f32, cents: (real(n, SETTLE) * way.cents * much) as f32, down: way.down };
+            hands[n][p] = Hand { wait: strum as f32, force: (((real(n, FORCE) - strong) * way.force + way.accents[place]) * much) as f32, cents: (real(n, SETTLE) * way.cents * much) as f32, down: way.down, rings: ring[w.chord] };
         }
         for n in 0..written.len() {
             let (much, way) = ways[written[n].chord];
