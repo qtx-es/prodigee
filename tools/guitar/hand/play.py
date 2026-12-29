@@ -4,8 +4,9 @@ each one by itself, and the network. All of them through the module as it is.
     python -I tools/guitar/hand/play.py folder run_of_train player_left_out
 
 `folder` has the `notes.json` of the test `hand`; here `parts.json` is written for it. The module
-takes from outside only when a note starts and how strong it is, so that is what is compared: the
-crossing of the strings, the pitch and the stops go on being those of the module."""
+takes with each note how somebody played it (`Hand` in `project.rs`): when its stroke starts, how
+the strings are crossed, how strong and how out of tune. The stops go on being those of the module:
+those of an acoustic guitar are of no use here."""
 import importlib.util, json, os, sys
 import numpy as np
 import torch
@@ -93,6 +94,8 @@ def main(folder, run, left):
                 step = 60000 / tempo / 4
                 force = y[:, t.PLAYED.index('force')]
                 force = force - np.median(force)
+                strum = np.where(np.isfinite(y[:, 1]) & holes[:, 1], np.maximum(y[:, 1], 0), 0)
+                cents = y[:, t.PLAYED.index('settle')]
                 moves = {}
                 for k, i in enumerate(order):
                     moves[round(mine[i][0])] = (late[T[k, c['chord']]] - middle) * LATE / step
@@ -103,12 +106,11 @@ def main(folder, run, left):
                     near = min(moves, key=lambda m: abs(m - end))
                     # what was tied goes on being tied, and what had a hole keeps it
                     end += moves[near] if abs(near - end) < .7 else moves[at]
-                    loud = v + force[k] * FORCE / 25
-                    # muted ones stay muted, and scratches scratches
-                    lo, hi = (.02, .27) if v < .28 else (.3, .59) if v < .6 else (.62, 1.0)
-                    out.append([max(0, at + moves[at]), int(key), max(.1, end - at - moves[at]), float(np.clip(loud, lo, hi))])
+                    # the first string of a stroke is the one that starts it
+                    first = min(strum[T[:, c['chord']] == T[k, c['chord']]])
+                    out.append([max(0, at + moves[at]), int(key), max(.1, end - at - moves[at]), v, dict(strum=float(strum[k] - first) / 1000, force=float(force[k] * FORCE), cents=float(cents[k]))])
                 notes[g], sets[g] = out, dict(loose=0)
-                print(name, hand, g, len(out), 'notes; moved ms sd', np.std([m * step for m in moves.values()]).round(1), 'velocity sd over what is written', np.std([o[3] - mine[i][3] for o, i in zip(out, order)]).round(3))
+                print(name, hand, g, len(out), 'notes; moved ms sd', np.std([m * step for m in moves.values()]).round(1), {q: np.std([o[4][q] for o in out]).round(4) for q in ('strum', 'force', 'cents')})
             parts.append(dict(base, name=f'{name}_{hand}', notes=notes, set=sets))
     json.dump(parts, open(folder + '/parts.json', 'w'))
 

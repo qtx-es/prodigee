@@ -421,7 +421,7 @@ fn parts_choose_their_version() {
 /// A clip that starts later or sooner plays the same notes at the same moments.
 #[test]
 fn a_clip_starts_somewhere_else() {
-    let note = |step: f32, pitch: u8| Note { step, pitch, len: 1.0, vel: 0.8, word: Default::default() };
+    let note = |step: f32, pitch: u8| Note { step, pitch, len: 1.0, vel: 0.8, word: Default::default(), hand: None };
     let clip = |cycle: Option<f32>, len: f32| Clip { clip: 1, start: 16.0, len, cycle, name: None, color: None, mute: false, content: Content::Notes(vec![note(0.0, 40), note(3.0, 41), note(5.5, 42), note(14.0, 43)]) };
     let heard = |c: &Clip, from: f32| {
         let mut all: Vec<_> = prodigee_core::arrange::flat(c).iter().map(|n| (((n.step + c.start) * 100.0).round() as i32, n.pitch)).filter(|n| n.0 >= (from * 100.0) as i32).collect();

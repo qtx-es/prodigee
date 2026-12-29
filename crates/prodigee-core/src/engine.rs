@@ -10,7 +10,7 @@ use crate::crew::{Crew, Needs};
 use crate::dsp::{Delay, pole};
 use crate::modules::channel::{self, OUTS, SENDS, SOURCE};
 use crate::modules::output;
-use crate::project::{Content, Groove, Loop, Module, Note, OUT, Project, Zone};
+use crate::project::{Hand, Content, Groove, Loop, Module, Note, OUT, Project, Zone};
 use crate::time::{Bars, Time};
 use crate::take::{COPIES, Take, Takes};
 use crate::follow::{Follow, Turn};
@@ -34,6 +34,8 @@ pub struct NoteEvent {
     pub vel: f64,
     /// What it says, for what sings.
     pub word: Sung,
+    /// How somebody played it, for the recorded guitar.
+    pub hand: Option<Hand>,
 }
 
 /// What an output gives in a block. A CV goes in `l`.
@@ -492,12 +494,12 @@ struct Node {
 
 impl Node {
     fn note(&mut self, at: usize, pitch: u8, vel: f64) {
-        self.sing(at, pitch, vel, Sung::default());
+        self.sing(at, pitch, vel, Sung::default(), None);
     }
 
-    fn sing(&mut self, at: usize, pitch: u8, vel: f64, word: Sung) {
+    fn sing(&mut self, at: usize, pitch: u8, vel: f64, word: Sung, hand: Option<Hand>) {
         if self.notes.len() < if vel > 0.0 { MAX_EVENTS } else { 2 * MAX_EVENTS } {
-            self.notes.push(NoteEvent { at, pitch, vel, word });
+            self.notes.push(NoteEvent { at, pitch, vel, word, hand });
         }
     }
 
@@ -587,7 +589,7 @@ impl Node {
                             self.note(at, note.pitch, 0.0);
                         }
                         if self.held.len() < MAX_HELD {
-                            self.sing(at, note.pitch, vel, words.get(which).copied().unwrap_or_default());
+                            self.sing(at, note.pitch, vel, words.get(which).copied().unwrap_or_default(), note.hand);
                             self.held.push(Held { pitch: note.pitch, until: (time + note.len as f64).min(clip.start + clip.len + groove.late.max(0.0) as f64).max(time + 0.01) });
                         }
                     }
@@ -697,7 +699,7 @@ pub(crate) fn sketch(p: &crate::sung::Phrase) -> Take {
     debug_assert!(done.is_ok(), "{done:?}");
     let mut plan = Plan::new(&project, &Takes::new(), SR, |_| Default::default());
     // a step is an eighth of a second
-    let notes = p.mouths.iter().zip(&p.notes).map(|((at, end, _), n)| Note { step: (at * 8.0) as f32, len: ((end - at) * 8.0) as f32, pitch: n.pitch, vel: n.vel, word: Default::default() }).collect();
+    let notes = p.mouths.iter().zip(&p.notes).map(|((at, end, _), n)| Note { step: (at * 8.0) as f32, len: ((end - at) * 8.0) as f32, pitch: n.pitch, vel: n.vel, word: Default::default(), hand: None }).collect();
     if let Some(clip) = plan.nodes.iter_mut().find(|n| n.id == "s").and_then(|n| n.clips.first_mut()) {
         clip.sound = Sound::Notes(notes, p.mouths.iter().map(|m| m.2).collect());
     }

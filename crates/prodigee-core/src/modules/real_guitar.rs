@@ -9,6 +9,7 @@ use super::guitar::{Fingers, Rng, tuning};
 use crate::catalog::{Place, Preset, Spec, Track, audio, choice, cv, lin, notes, whole};
 use crate::dsp::*;
 use crate::engine::{BLOCK, Context, Inputs, Processor, Signal};
+use crate::project::Hand;
 use crate::recorded::*;
 use std::f64::consts::TAU;
 
@@ -114,6 +115,8 @@ struct Soon {
     alone: bool,
     tied: bool,
     gone: bool,
+    /// What somebody did with it: then there are no dice.
+    hand: Option<Hand>,
 }
 
 #[derive(Clone, Copy)]
@@ -281,7 +284,11 @@ impl Player {
     }
 
     /// No fret is in its place, and no finger pushes twice the same.
-    fn finger(&mut self, string: usize, fret: i32, much: f64) {
+    fn finger(&mut self, string: usize, fret: i32, much: f64, hand: Option<Hand>) {
+        if let Some(p) = hand {
+            self.s[string].press = (p.cents as f64).clamp(-30.0, 30.0) * much / 100.0;
+            return;
+        }
         let mut place = Rng(Noise::new((((self.which as i64 + 3) * 97 + string as i64 * 31 + fret as i64) as u32).wrapping_mul(2654435769)));
         (0..4).for_each(|_| {
             place.uni();
@@ -294,7 +301,7 @@ impl Player {
         Head { clip, at, rate: self.rate(clip, string, off), gain, part: 1.0, turn: 0.0 }
     }
 
-    fn chord(&mut self, notes: &[(u8, f64)], at: usize, beat: Option<f64>, h: &Hands) {
+    fn chord(&mut self, notes: &[(u8, f64, Option<Hand>)], at: usize, beat: Option<f64>, h: &Hands) {
         let n = notes.len().min(6);
         let mut keys = [0; 6];
         (0..n).for_each(|i| keys[i] = notes[i].0);
@@ -330,7 +337,9 @@ impl Player {
                 // the first strings of a stroke get more of it
                 let vel = notes[i].1 * (1.0 - turn as f64 * if self.up { 0.05 } else { 0.02 }) * (1.0 + self.rng.gauss() * 0.025);
                 let wait = at as f64 + late + turn as f64 * step * self.rng.range(0.8, 1.2);
-                self.soon.push(Soon { wait: wait as isize, string: put[i], key: keys[i], vel, squeals: h.pinch <= 1.0 && notes[i].1 >= h.pinch, alone: alone && one.is_none(), tied: tie.is_some(), gone: false });
+                let hand = notes[i].2;
+                let (vel, wait) = hand.map_or((vel, wait), |h| (notes[i].1, at as f64 + (h.strum as f64).clamp(0.0, 0.1) * self.sr));
+                self.soon.push(Soon { wait: wait as isize, string: put[i], key: keys[i], vel, squeals: h.pinch <= 1.0 && notes[i].1 >= h.pinch, alone: alone && one.is_none(), tied: tie.is_some(), gone: false, hand });
             }
         }
     }
@@ -386,7 +395,7 @@ impl Player {
             [0.0; 4]
         };
         if note.tied && sounds && self.s[i].held && fret != before {
-            self.tie(i, before, fret, note.key, vel, h);
+            self.tie(i, before, fret, &note, vel, h);
             if note.gone {
                 self.stop(i);
             }
@@ -405,7 +414,8 @@ impl Player {
         // what is written against a stroke like most of them, in dB
         let v = 1.0 - h.vel * (0.8 - force) / 0.8;
         let asked = ((v - 1.0) * 25.0 + self.rng.gauss() * 0.5).clamp(-26.0, 7.0);
-        self.finger(i, fret, h.finger);
+        let asked = note.hand.map_or(asked, |p| ((v - 1.0) * 25.0 + p.force as f64).clamp(-26.0, 7.0));
+        self.finger(i, fret, h.finger, note.hand);
         let found = self.pick(kind, i, fret, None, spread, Some(asked)).or_else(|| self.pick(STROKE, i, fret, None, 1, Some(asked)));
         let Some((clip, off)) = found else { return };
         let to = self.head(clip, i, off, 0.0, 1.0);
@@ -459,10 +469,11 @@ impl Player {
     }
 
     /// From one fret to another without the pick.
-    fn tie(&mut self, i: usize, before: i32, fret: i32, key: u8, vel: f64, h: &Hands) {
+    fn tie(&mut self, i: usize, before: i32, fret: i32, note: &Soon, vel: f64, h: &Hands) {
+        let key = note.key;
         let (all, sr) = (self.all.unwrap(), self.sr);
         let far = fret - before;
-        self.finger(i, fret, h.finger);
+        self.finger(i, fret, h.finger, note.hand);
         let now = self.s[i].now.unwrap();
         // which finger: the one that was asked for, or what the strength says
         let how = if h.ties == 4 { if vel < 0.65 { 1 } else if vel < 0.88 { 2 } else { 3 } } else { h.ties };
@@ -912,13 +923,13 @@ impl Processor for Real {
                     i += 1;
                     continue;
                 }
-                let mut chord = [(0, 0.0); 6];
+                let mut chord = [(0, 0.0, None); 6];
                 let mut n = 0;
                 while let Some(e) = cx.notes.get(i).filter(|x| x.vel > 0.0 && x.at == e.at) {
                     if (12..=20).contains(&e.pitch) {
                         player.scrape(e.pitch, e.vel);
                     } else if n < 6 && !chord[..n].iter().any(|c| c.0 == e.pitch) {
-                        chord[n] = (e.pitch, e.vel);
+                        chord[n] = (e.pitch, e.vel, e.hand);
                         n += 1;
                     }
                     i += 1;

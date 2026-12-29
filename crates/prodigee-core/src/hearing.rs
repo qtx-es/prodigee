@@ -395,7 +395,7 @@ impl Hearing {
             // the root below, and the rest around the middle C
             let low = 36 + c.root;
             let upper = KINDS[c.kind].1.iter().map(|n| 54 + (c.root + n + 6) % 12);
-            std::iter::once(low).chain(upper).map(move |pitch| Note { step: from, pitch, len: (to - from).max(0.5), vel: 0.7, word: Default::default() }).collect::<Vec<_>>()
+            std::iter::once(low).chain(upper).map(move |pitch| Note { step: from, pitch, len: (to - from).max(0.5), vel: 0.7, word: Default::default(), hand: None }).collect::<Vec<_>>()
         }).collect();
         let part = crate::smf::Part { name: "Chords".into(), channel: 0, notes };
         project.ops_to_import(&crate::smf::Song { tracks: vec![part], tempos: Vec::new(), meters: Vec::new(), markers: Vec::new() }, start)

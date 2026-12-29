@@ -4,7 +4,7 @@
 //!
 //! Without `parts.json` in the folder it writes `notes.json`, the notes of all of the guitars of
 //! the song. With it, that `tools/guitar/hand/play.py` writes, `[{"name", "from", "steps", "keep":
-//! [modules], "notes": {module: [[step, key, steps, velocity], ...]}, "set": {module: {knobs}}}]`,
+//! [modules], "notes": {module: [[step, key, steps, velocity, null or {"strum", "force", "cents"}], ...]}, "set": {module: {knobs}}}]`,
 //! it leaves `name.wav` with what those modules give, added.
 
 use prodigee_core::analysis::render;
@@ -46,7 +46,7 @@ fn another_hand() {
                     for c in &project.modules.iter().find(|m| m.id == *id).unwrap().clips {
                         ops.push(json!({"op": "remove_clip", "id": id, "clip": c.clip}));
                     }
-                    let notes: Vec<Value> = notes.as_array().unwrap().iter().map(|n| json!({"step": n[0], "pitch": n[1], "len": n[2], "vel": n[3]})).collect();
+                    let notes: Vec<Value> = notes.as_array().unwrap().iter().map(|n| json!({"step": n[0], "pitch": n[1], "len": n[2], "vel": n[3], "hand": n[4]})).collect();
                     ops.push(json!({"op": "clip", "id": id, "clip": 900, "start": 0, "len": 4096, "notes": notes}));
                 }
                 for (id, knobs) in part["set"].as_object().unwrap() {
