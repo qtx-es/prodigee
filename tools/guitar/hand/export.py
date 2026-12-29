@@ -1,6 +1,6 @@
 """Leaves the network as the program reads it, and some notes to see that both say the same.
 
-    WIDE=96 python -I tools/guitar/hand/export.py run/net_0.pt table.npz library/guitars/hand.net crates/prodigee-core/tests/hand.json
+    python -I tools/guitar/hand/export.py run/net_0.pt table.npz library/guitars/hand.net crates/prodigee-core/tests/hand.json
 
 `PRODHND1`, and then numbers of 32 bits, one after another: the middle and the width of what is
 played, and the weights in the order of `state_dict`. `crates/prodigee-core/src/modules/hand.rs`

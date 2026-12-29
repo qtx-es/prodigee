@@ -26,10 +26,62 @@ const HEADS: usize = 3;
 const EACH: usize = WIDE / HEADS;
 const INSIDE: usize = 96;
 const MIX: usize = 6;
-/// Those who were recorded played alone, and here there is a band: with all that they move it is
-/// too much. It was heard like this.
-const CALM_LATE: f64 = 0.6;
-const CALM_FORCE: f64 = 0.5;
+
+/// A way of playing: what is done with what the network says. The network does not know of ways:
+/// told which music it was and who played, the same notes came out the same, so these are written
+/// by hand.
+struct Way {
+    /// How much of what a person is early or late. Those who were recorded played alone, and with
+    /// a band all of it is too much.
+    late: f64,
+    /// Milliseconds behind the time, or in front of it, and those that sixteenths between eighths
+    /// are more behind.
+    lean: f64,
+    drag: f64,
+    force: f64,
+    /// dB more in the first and third of a bar, the second and fourth, between them, and in the
+    /// other sixteenths.
+    accents: [f64; 4],
+    strum: f64,
+    cents: f64,
+    /// The hand never strikes on its way up.
+    down: bool,
+}
+
+/// Their names, in the order of the table. New ones go at the end: songs keep the number.
+pub const WAYS: &[&str] = &["as it comes", "in the studio", "to the grid", "like a machine", "session player", "heavy riff", "heavy and dragging", "angry", "only downstrokes", "gallop", "wall of guitars", "rap and riff", "tight funk", "greasy funk", "behind the off beat", "soul", "shuffled", "laid back", "in front", "bossa", "by the fire", "slow strum", "ballad", "whisper", "on the stage", "one take", "nervous", "tired", "first day"];
+const HOW: &[Way] = &[
+    Way { late: 0.6, lean: 0.0, drag: 0.0, force: 0.5, accents: [0.0, 0.0, 0.0, 0.0], strum: 1.0, cents: 1.0, down: false },
+    Way { late: 0.35, lean: 0.0, drag: 0.0, force: 0.4, accents: [0.5, 0.5, 0.0, -0.3], strum: 0.8, cents: 0.7, down: false },
+    Way { late: 0.12, lean: 0.0, drag: 0.0, force: 0.25, accents: [0.3, 0.3, 0.0, 0.0], strum: 0.5, cents: 0.5, down: false },
+    Way { late: 0.03, lean: 0.0, drag: 0.0, force: 0.08, accents: [0.0, 0.0, 0.0, 0.0], strum: 0.2, cents: 0.2, down: false },
+    Way { late: 0.4, lean: 3.0, drag: 2.0, force: 0.45, accents: [1.0, 1.0, 0.0, -0.7], strum: 0.9, cents: 0.6, down: false },
+    Way { late: 0.4, lean: 4.0, drag: 0.0, force: 0.45, accents: [1.2, 0.6, -0.3, -1.2], strum: 0.6, cents: 0.8, down: false },
+    Way { late: 0.5, lean: 14.0, drag: 3.0, force: 0.5, accents: [1.5, 1.0, 0.0, -1.0], strum: 1.2, cents: 1.0, down: false },
+    Way { late: 0.5, lean: -7.0, drag: 0.0, force: 0.75, accents: [2.0, 2.0, 0.5, -1.0], strum: 0.6, cents: 1.4, down: false },
+    Way { late: 0.35, lean: -3.0, drag: 0.0, force: 0.3, accents: [1.0, 1.0, 0.6, 0.3], strum: 0.8, cents: 0.9, down: true },
+    Way { late: 0.25, lean: -2.0, drag: 0.0, force: 0.3, accents: [2.0, 1.6, -1.0, -1.8], strum: 0.5, cents: 0.8, down: false },
+    Way { late: 0.85, lean: 0.0, drag: 0.0, force: 0.6, accents: [0.5, 0.0, 0.0, 0.0], strum: 1.6, cents: 1.4, down: false },
+    Way { late: 0.35, lean: 7.0, drag: 5.0, force: 0.6, accents: [2.4, 1.0, -0.4, -1.5], strum: 0.7, cents: 0.9, down: false },
+    Way { late: 0.3, lean: 0.0, drag: 4.0, force: 0.8, accents: [2.0, 3.0, -1.0, -2.4], strum: 0.5, cents: 0.8, down: false },
+    Way { late: 0.5, lean: 9.0, drag: 10.0, force: 0.9, accents: [1.5, 3.0, -0.5, -1.8], strum: 0.8, cents: 1.1, down: false },
+    Way { late: 0.45, lean: 12.0, drag: 4.0, force: 0.5, accents: [-2.0, -2.0, 2.5, 0.0], strum: 0.9, cents: 0.9, down: false },
+    Way { late: 0.45, lean: 10.0, drag: 6.0, force: 0.6, accents: [0.0, 2.2, 0.0, -1.2], strum: 1.1, cents: 0.8, down: false },
+    Way { late: 0.4, lean: 4.0, drag: 22.0, force: 0.6, accents: [1.5, 1.5, 0.0, -2.0], strum: 0.8, cents: 0.9, down: false },
+    Way { late: 0.55, lean: 16.0, drag: 6.0, force: 0.6, accents: [0.0, 1.0, 0.0, -1.0], strum: 1.1, cents: 0.8, down: false },
+    Way { late: 0.4, lean: -10.0, drag: 0.0, force: 0.6, accents: [1.0, 1.5, 0.3, -0.6], strum: 0.7, cents: 1.0, down: false },
+    Way { late: 0.45, lean: 5.0, drag: 3.0, force: 0.6, accents: [-1.0, 0.0, 1.0, 0.4], strum: 0.6, cents: 0.7, down: false },
+    Way { late: 0.9, lean: 4.0, drag: 0.0, force: 0.8, accents: [1.0, 0.0, 0.0, -1.0], strum: 1.7, cents: 1.0, down: false },
+    Way { late: 0.6, lean: 0.0, drag: 0.0, force: 0.6, accents: [0.8, 0.0, 0.0, -0.8], strum: 3.0, cents: 0.8, down: false },
+    Way { late: 0.8, lean: 8.0, drag: 2.0, force: 0.9, accents: [1.2, 0.4, 0.0, -1.0], strum: 1.8, cents: 0.8, down: false },
+    Way { late: 0.7, lean: 6.0, drag: 0.0, force: 1.1, accents: [0.0, 0.0, -0.5, -1.2], strum: 1.5, cents: 0.6, down: false },
+    Way { late: 0.9, lean: -4.0, drag: 0.0, force: 0.9, accents: [1.5, 1.5, 0.0, -0.6], strum: 1.2, cents: 1.4, down: false },
+    Way { late: 1.0, lean: 0.0, drag: 0.0, force: 1.0, accents: [0.0, 0.0, 0.0, 0.0], strum: 1.0, cents: 1.2, down: false },
+    Way { late: 1.0, lean: -12.0, drag: -4.0, force: 0.9, accents: [0.0, 0.5, 0.5, 0.5], strum: 0.6, cents: 1.6, down: false },
+    Way { late: 1.1, lean: 18.0, drag: 4.0, force: 0.8, accents: [0.0, -0.5, -1.0, -1.5], strum: 1.8, cents: 1.4, down: false },
+    Way { late: 1.6, lean: 6.0, drag: 0.0, force: 1.3, accents: [0.5, 0.0, 0.0, 0.0], strum: 2.2, cents: 2.2, down: false },
+];
+const _: () = assert!(WAYS.len() == HOW.len());
 
 /// What a hand did with a note, over what is written.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -40,6 +92,8 @@ pub struct Hand {
     pub force: f32,
     /// How far from the exact pitch the finger leaves it.
     pub cents: f32,
+    /// The hand never strikes on its way up.
+    pub down: bool,
 }
 
 /// A note as it is played.
@@ -323,19 +377,20 @@ fn mixed(mut x: u64) -> u64 {
 }
 
 /// What of a module makes that its notes are played in another way.
-pub fn asks(module: &Module) -> [f32; 6] {
+pub fn asks(module: &Module) -> [f32; 7] {
     if module.kind != "real_guitar" {
-        return [0.0; 6];
+        return [0.0; 7];
     }
     let get = |key: &str| module.spec().param(key).map_or(0.0, |p| module.get(p));
-    let much = get("person");
-    if much <= 0.0 { [0.0; 6] } else { [much, get("take"), get("two"), get("low"), get("hand"), get("ties").min(1.0)] }
+    // somebody can start to play in the middle of the song
+    let much = module.lanes.get("person").and_then(|l| l.iter().map(|p| p.value).max_by(f32::total_cmp)).unwrap_or_else(|| get("person"));
+    if much <= 0.0 { [0.0; 7] } else { [much, get("take"), get("two"), get("low"), get("hand"), get("ties").min(1.0), get("style")] }
 }
 
 /// The notes of the clips of a guitar, each with where its clip starts, as somebody plays them.
 /// Empty if nobody does.
 pub fn play(module: &Module, clips: &[(f64, Vec<Note>)], time: &Time) -> Vec<Vec<Option<Played>>> {
-    let [much, take, two, low, home, ties] = asks(module);
+    let [much, take, two, low, home, ties, _] = asks(module);
     let none = Vec::new;
     if much <= 0.0 {
         return none();
@@ -347,9 +402,14 @@ pub fn play(module: &Module, clips: &[(f64, Vec<Note>)], time: &Time) -> Vec<Vec
         return none();
     }
     notes.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    // how much and which way, in each moment
+    let spec = module.spec();
+    let (Some(person), Some(style)) = (spec.param("person"), spec.param("style")) else { return none() };
+    let ways: Vec<(f64, usize)> = notes.iter().map(|n| (module.at(person, n.0 as f32) as f64, (module.at(style, n.0 as f32).max(0.0) as usize).min(HOW.len() - 1))).collect();
     let key = {
+        let said = ways.iter().flat_map(|w| [w.0.to_bits(), w.1 as u64]);
         let numbers = notes.iter().flat_map(|n| [n.0.to_bits(), n.1 as u64, n.2.to_bits(), time.bpm(n.0).to_bits(), (n.3.0 as u64) << 32 | n.3.1 as u64]);
-        numbers.chain([much, take, two, low, home, ties].map(|x| x.to_bits() as u64)).fold(0, |k, x| mixed(k ^ x).wrapping_add(0x9e37_79b9_7f4a_7c15))
+        numbers.chain(said).chain([take, two, low, home, ties].map(|x| x.to_bits() as u64)).fold(0, |k, x| mixed(k ^ x).wrapping_add(0x9e37_79b9_7f4a_7c15))
     };
     // a plan is made each time that something moves, and nearly always these are the same
     static KEPT: Mutex<Vec<(u64, Arc<Vec<Vec<Option<Played>>>>)>> = Mutex::new(Vec::new());
@@ -362,7 +422,7 @@ pub fn play(module: &Module, clips: &[(f64, Vec<Note>)], time: &Time) -> Vec<Vec
             return kept[kept.len() - 1].1.as_ref().clone();
         }
     }
-    let out = asked(net, &notes, clips, time, [much, take, two, low, home, ties].map(f64::from));
+    let out = asked(net, &notes, &ways, clips, time, [take, two, low, home, ties].map(f64::from));
     let mut kept = kept();
     if kept.len() >= 48 {
         kept.remove(0);
@@ -371,7 +431,7 @@ pub fn play(module: &Module, clips: &[(f64, Vec<Note>)], time: &Time) -> Vec<Vec
     out
 }
 
-fn asked(net: &Net, notes: &[(f64, u8, f64, (usize, usize))], clips: &[(f64, Vec<Note>)], time: &Time, [much, take, two, low, home, ties]: [f64; 6]) -> Vec<Vec<Option<Played>>> {
+fn asked(net: &Net, notes: &[(f64, u8, f64, (usize, usize))], ways: &[(f64, usize)], clips: &[(f64, Vec<Note>)], time: &Time, [take, two, low, home, ties]: [f64; 5]) -> Vec<Vec<Option<Played>>> {
     let mut out: Vec<Vec<Option<Played>>> = clips.iter().map(|c| vec![None; c.1.len()]).collect();
     // what is written on the grid of sixteenths or on that of triplets, whoever moved it a little
     let on = |step: f64, each: f64| (step - (step / each).round() * each).abs();
@@ -381,6 +441,8 @@ fn asked(net: &Net, notes: &[(f64, u8, f64, (usize, usize))], clips: &[(f64, Vec
     let alone = strokes.iter().filter(|s| s.len() == 1).count();
     let short = strokes.windows(2).filter(|w| w[0][0].0 + w[0][0].2 < w[1][0].0 + 1.0).count();
     let solo = alone * 10 > strokes.len() * 8 && short * 10 >= strokes.len().saturating_sub(1) * 7 && notes.iter().map(|n| n.1 as usize).sum::<usize>() > 57 * notes.len();
+    let mut at = 0;
+    let ways: Vec<(f64, &Way)> = strokes.iter().map(|s| { at += s.len(); (ways[at - s.len()].0, &HOW[ways[at - s.len()].1]) }).collect();
     let open = tuning(low);
     let mut hand = home;
     let mut written = Vec::with_capacity(notes.len());
@@ -413,7 +475,7 @@ fn asked(net: &Net, notes: &[(f64, u8, f64, (usize, usize))], clips: &[(f64, Vec
             tempo, chord, place, many, tied: tied.is_some(), triplets, solo,
         }, (chord, i))).collect();
         // it learnt them as they came: between the eighths the hand goes up
-        if (beat * 4.0).round().rem_euclid(2.0) == 1.0 {
+        if (beat * 4.0).round().rem_euclid(2.0) == 1.0 && !(ways[chord].0 > 0.0 && ways[chord].1.down) {
             mine.reverse();
         }
         mine.into_iter().for_each(|(w, k)| (written.push(w), who.push(k)).1);
@@ -450,15 +512,21 @@ fn asked(net: &Net, notes: &[(f64, u8, f64, (usize, usize))], clips: &[(f64, Vec
         let strong = middle((0..written.len()).map(|n| real(n, FORCE)).collect());
         let mut soonest = vec![f64::MAX; strokes.len()];
         for n in 0..written.len() {
+            let w = &written[n];
+            let (much, way) = ways[w.chord];
+            // where it falls: from the first of a bar of four, in sixteenths
+            let step = (w.beat * 4.0).rem_euclid(16.0);
+            let place = if on(step, 8.0) < 0.3 { 0 } else if on(step, 4.0) < 0.3 { 1 } else if on(step, 2.0) < 0.3 { 2 } else { 3 };
             if has[n][LATE] {
-                late[written[n].chord][p] = (real(n, LATE) - usual) * CALM_LATE * much / 1000.0;
+                late[w.chord][p] = ((real(n, LATE) - usual) * way.late + way.lean + if place == 3 { way.drag } else { 0.0 }) * much / 1000.0;
             }
             let strum = if has[n][STRUM] { real(n, STRUM).max(0.0) } else { 0.0 };
             soonest[written[n].chord] = soonest[written[n].chord].min(strum);
-            hands[n][p] = Hand { wait: strum as f32, force: ((real(n, FORCE) - strong) * CALM_FORCE * much) as f32, cents: (real(n, SETTLE) * much) as f32 };
+            hands[n][p] = Hand { wait: strum as f32, force: (((real(n, FORCE) - strong) * way.force + way.accents[place]) * much) as f32, cents: (real(n, SETTLE) * way.cents * much) as f32, down: way.down };
         }
         for n in 0..written.len() {
-            hands[n][p].wait = ((hands[n][p].wait as f64 - soonest[written[n].chord]) * much / 1000.0) as f32;
+            let (much, way) = ways[written[n].chord];
+            hands[n][p].wait = ((hands[n][p].wait as f64 - soonest[written[n].chord]) * way.strum * much / 1000.0) as f32;
         }
     }
     // the plan moves a stroke to when the first of both plays it, and the other waits
@@ -470,6 +538,10 @@ fn asked(net: &Net, notes: &[(f64, u8, f64, (usize, usize))], clips: &[(f64, Vec
     }).collect();
     let mut put = |chord: usize, i: usize, mut hands: [Hand; 2]| {
         let (start, _, len, (c, k)) = strokes[chord][i];
+        if ways[chord].0 <= 0.0 {
+            // here nobody plays it: the dice of always
+            return;
+        }
         hands.iter_mut().zip(late[chord]).for_each(|(h, l)| h.wait += l as f32);
         // what was tied to the next one goes on being it, and what had a hole keeps it
         let end = start + len;

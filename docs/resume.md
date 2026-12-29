@@ -65,6 +65,7 @@ All that was asked for is done, tested and in `main`. There is nothing half made
 - `LOUD` matters: it has to come out as strong as `guitar`, for which the amplifiers were adjusted. With 10 dB more nothing cleaned up when it was played softly.
 - A chug is what falls: through a lot of gain a muted note stays flat, so the palm closes it by itself (`tight`), the guitar goes softer into the amplifier (`input`, -12 dB in the presets `Tight riff`) and the amplifiers are `lead circuit` and `hot valves`. With `tight valves` and `modern circuit` nothing falls, whatever their gain is.
 - Dead strokes (`scratch`): the blow of a real stroke, closed in some milliseconds. In a song the hand is down in the eighths and up in the sixteenths between them.
+- **Somebody plays it** (`modules/hand.rs`): a network says of each note when it comes, how the chord is crossed, how strong and how in tune, and `HOW` has the ways of playing. New ways go at the end, because songs keep the number. What happened is in `docs/guitar-network.md`.
 - What is missing: a judge that is not a measurement.
 
 ### How much it costs, and how late it is

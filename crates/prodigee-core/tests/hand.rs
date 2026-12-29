@@ -4,7 +4,7 @@
 //! leaves parts of the demo songs, with the dice of always and with the network.
 
 use prodigee_core::analysis::render;
-use prodigee_core::modules::hand::{FILE, Net, SAID, SEEN, Written, asks, play, seen};
+use prodigee_core::modules::hand::{FILE, Net, SAID, SEEN, WAYS, Played, Written, asks, play, seen};
 use prodigee_core::ops::Op;
 use prodigee_core::project::{Content, Note, Project};
 use prodigee_core::songs::SONGS;
@@ -36,7 +36,7 @@ fn sound(p: &Project, from: f32, steps: f32) -> [Vec<f64>; 2] {
     render(p, &Takes::new(), 48000.0, from, steps, 0.0, &["g"]).tracks.remove("g").unwrap()
 }
 
-fn played(p: &Project) -> Vec<prodigee_core::modules::hand::Played> {
+fn played(p: &Project) -> Vec<Played> {
     let m = p.modules.iter().find(|m| m.id == "g").unwrap();
     let clips: Vec<(f64, Vec<Note>)> = m.clips.iter().map(|c| (c.start as f64, if let Content::Notes(n) = &c.content { n.clone() } else { Vec::new() })).collect();
     play(m, &clips, &p.time()).into_iter().flatten().flatten().collect()
@@ -121,6 +121,44 @@ fn what_repeats_is_not_played_twice_the_same() {
     let [l, _] = sound(&project(1.0, json!({}), true), 0.0, 128.0);
     let [w, _] = sound(&project(1.0, json!({}), false), 0.0, 128.0);
     assert!(l.iter().zip(&w).all(|(a, b)| (a - b).abs() < 1e-9), "a clip that repeats is as one that is written whole");
+}
+
+fn moves(p: &mut Project, param: &str, points: Value) {
+    p.apply(&ops(vec![json!({"op": "automate", "id": "g", "param": param, "points": points})])).unwrap();
+}
+
+#[test]
+fn it_changes_its_way_in_the_middle_of_the_song() {
+    // all of them can be asked for by their name, and no two play the same
+    let all: Vec<_> = WAYS.iter().map(|w| played(&project(1.0, json!({"style": w}), false))).collect();
+    for a in 0..all.len() {
+        for b in 0..a {
+            assert!(all[a].iter().zip(&all[b]).any(|(a, b)| a.shift != b.shift || a.hands != b.hands), "{} and {}", WAYS[a], WAYS[b]);
+        }
+    }
+    let wide = |n: &[Played]| (n.iter().map(|n| (n.shift * 125.0).powi(2)).sum::<f64>() / n.len() as f64).sqrt();
+    let way = |w: &str| &all[WAYS.iter().position(|x| *x == w).unwrap()];
+    assert!(wide(way("like a machine")) < 2.0 && wide(way("first day")) > 15.0, "{} {}", wide(way("like a machine")), wide(way("first day")));
+    let middle = |n: &[Played]| n.iter().map(|n| n.shift * 125.0).sum::<f64>() / n.len() as f64;
+    assert!(middle(way("laid back")) > middle(way("in front")) + 15.0);
+    // and with a line, each half is that of its way, as if it had always been that one
+    let mut p = project(1.0, json!({}), false);
+    moves(&mut p, "style", json!([{"step": 0, "value": "like a machine"}, {"step": 64, "value": "first day"}]));
+    let both = played(&p);
+    assert_eq!(both.len(), 96);
+    let same = |a: &Played, b: &Played| a.shift == b.shift && a.hands == b.hands;
+    assert!(both[..48].iter().zip(&way("like a machine")[..48]).all(|(a, b)| same(a, b)));
+    assert!(both[48..].iter().zip(&way("first day")[48..]).all(|(a, b)| same(a, b)));
+}
+
+#[test]
+fn somebody_starts_to_play_in_the_middle() {
+    let mut p = project(0.0, json!({}), false);
+    let [dice, _] = sound(&p, 0.0, 60.0);
+    moves(&mut p, "person", json!([{"step": 0, "value": 0}, {"step": 63.9, "value": 0}, {"step": 64, "value": 1}]));
+    assert_eq!(played(&p).len(), 48);
+    let [l, _] = sound(&p, 0.0, 60.0);
+    assert!(l.iter().zip(&dice).all(|(a, b)| a == b), "until there it is as if there was nobody");
 }
 
 /// How many strokes start, by the level.

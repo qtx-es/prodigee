@@ -22,8 +22,8 @@ import torch.nn.functional as F
 PLAYED = ['late', 'strum', 'force', 'press', 'settle', 'depth', 'stop', 'falls']
 # how finely each one was measured: without this, a number that repeats would be worth anything
 STEP = dict(late=1, strum=1, force=.3, press=1, settle=1, depth=1, rate=.25, begins=.02, stop=5, falls=20)
-SEEN, D, MIX = 16, int(os.environ.get('WIDE', 192)), 6
-DROP = float(os.environ.get('DROP', .15))
+SEEN, D, MIX = 16, int(os.environ.get('WIDE', 96)), 6
+DROP = float(os.environ.get('DROP', .2))
 GPU = 'cuda'
 KINDS = ['BN', 'Funk', 'Jazz', 'Rock', 'SS']  # bossa, funk, jazz, rock, and who sings with a guitar
 HOW = len(KINDS) + 6

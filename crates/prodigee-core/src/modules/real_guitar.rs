@@ -324,7 +324,7 @@ impl Player {
             Some((n, _)) => n.rem_euclid(2.0) == 1.0,
             None if self.gap > 0.045 => self.gap < 0.19 && !self.up,
             None => self.up,
-        };
+        } && !notes[..n].iter().any(|n| n.2.is_some_and(|h| h.down));
         self.gap = 0.0;
         // a hand is late and early around the time, and it can only be late here
         let late = h.loose * (1.0 + self.rng.gauss() * 0.45).clamp(0.0, 2.0) * self.sr;
@@ -846,32 +846,33 @@ crate::params! {
     ring: lin("Open strings", "Output", 0.0, 1.0, 0.3, ""),
     sustain: lin("Sustain", "Output", 0.0, 1.0, 0.0, ""),
     feedback: lin("Feedback", "Output", 0.0, 1.0, 0.0, ""),
-    person: lin("Hand", "Left hand", 0.0, 1.0, 0.0, ""),
+    person: lin("Hand", "Right hand", 0.0, 1.0, 0.0, ""),
+    style: choice("Playing", "Right hand", super::hand::WAYS, 0),
     level: lin("Level", "Output", -60.0, 6.0, 0.0, "dB"),
 }
 
 const PRESETS: &[Preset] = &[
-    Preset { name: "Riff", group: "Heavy", params: "edge=0.6 strum=0.003 tight=0.6 person=1" },
-    Preset { name: "Two of them", group: "Heavy", params: "two=on loose=0.007 edge=0.6 strum=0.003 tight=0.6 person=1" },
-    Preset { name: "Low wall", group: "Heavy", params: "low=35 two=on loose=0.007 edge=0.6 strum=0.003 tight=0.65 person=1" },
-    Preset { name: "All muted", group: "Heavy", params: "palm=1 tight=0.65 two=on loose=0.005 edge=0.6 strum=0.003 level=5 person=1" },
-    Preset { name: "Squeals", group: "Heavy", params: "pinch=0.95 person=1" },
-    Preset { name: "Singing", group: "Lead", params: "vib=42 hand=7 sustain=0.6 under=0 person=1" },
-    Preset { name: "Round lead", group: "Lead", params: "pickup=neck tone=0.7 vib=36 hand=9 sustain=0.5 under=0 person=1" },
-    Preset { name: "Slides", group: "Lead", params: "ties=slides vib=36 hand=5 sustain=0.3 under=0 person=1" },
-    Preset { name: "Bends", group: "Lead", params: "ties=bends vib=40 hand=7 sustain=0.5 under=0 person=1" },
+    Preset { name: "Riff", group: "Heavy", params: "edge=0.6 strum=0.003 tight=0.6 person=1 style=in_the_studio" },
+    Preset { name: "Two of them", group: "Heavy", params: "two=on loose=0.007 edge=0.6 strum=0.003 tight=0.6 person=1 style=in_the_studio" },
+    Preset { name: "Low wall", group: "Heavy", params: "low=35 two=on loose=0.007 edge=0.6 strum=0.003 tight=0.65 person=1 style=heavy_riff" },
+    Preset { name: "All muted", group: "Heavy", params: "palm=1 tight=0.65 two=on loose=0.005 edge=0.6 strum=0.003 level=5 person=1 style=to_the_grid" },
+    Preset { name: "Squeals", group: "Heavy", params: "pinch=0.95 person=1 style=angry" },
+    Preset { name: "Singing", group: "Lead", params: "vib=42 hand=7 sustain=0.6 under=0 person=1 style=ballad" },
+    Preset { name: "Round lead", group: "Lead", params: "pickup=neck tone=0.7 vib=36 hand=9 sustain=0.5 under=0 person=1 style=laid_back" },
+    Preset { name: "Slides", group: "Lead", params: "ties=slides vib=36 hand=5 sustain=0.3 under=0 person=1 style=soul" },
+    Preset { name: "Bends", group: "Lead", params: "ties=bends vib=40 hand=7 sustain=0.5 under=0 person=1 style=on_the_stage" },
     Preset { name: "By strength", group: "Lead", params: "ties=by_strength vib=38 hand=7 sustain=0.5 under=0 person=1" },
-    Preset { name: "In front of the amplifier", group: "Lead", params: "ties=bends vib=36 hand=5 sustain=0.6 feedback=0.8 under=0 person=1" },
-    Preset { name: "Clean arpeggio", group: "Clean", params: "pickup=both fresh=0.8 ties=off strum=0.012 under=0 vib=0 person=1" },
-    Preset { name: "Slow strum", group: "Clean", params: "pickup=both fresh=0.7 ties=off strum=0.028 under=0 vib=0 person=1" },
-    Preset { name: "Late at night", group: "Clean", params: "pickup=neck tone=0.45 under=0 vib=14 vel=0.9 person=1" },
-    Preset { name: "Scratching", group: "Clean", params: "pickup=both fresh=1 under=0 scratch=0.6 edge=0.6 strum=0.0045 vib=0 ties=off loose=0.003 person=1" },
+    Preset { name: "In front of the amplifier", group: "Lead", params: "ties=bends vib=36 hand=5 sustain=0.6 feedback=0.8 under=0 person=1 style=one_take" },
+    Preset { name: "Clean arpeggio", group: "Clean", params: "pickup=both fresh=0.8 ties=off strum=0.012 under=0 vib=0 person=1 style=by_the_fire" },
+    Preset { name: "Slow strum", group: "Clean", params: "pickup=both fresh=0.7 ties=off strum=0.028 under=0 vib=0 person=1 style=slow_strum" },
+    Preset { name: "Late at night", group: "Clean", params: "pickup=neck tone=0.45 under=0 vib=14 vel=0.9 person=1 style=laid_back" },
+    Preset { name: "Scratching", group: "Clean", params: "pickup=both fresh=1 under=0 scratch=0.6 edge=0.6 strum=0.0045 vib=0 ties=off loose=0.003 person=1 style=tight_funk" },
 ];
 
 pub static SPEC: Spec = Spec {
     kind: "real_guitar",
     title: "Real Guitar",
-    about: "An electric guitar of mahogany with two humbuckers, recorded string by string and fret by fret from its jack, and somebody who plays it: put `amp` after it. For riffs, the presets `Tight riff` of `amp`: with more `input` in it the palm loses its blow. The best one for anything that has to seem played by a person; `guitar` is the one by calculation. Each string goes from stroke to body, slur and stop through real recordings, and no stroke repeats. A hand chooses strings and frets, six notes at most, and up and down strokes. `fresh` goes from old strings to new ones, which clean sounds like. `low` is the lowest string (40 is E). `under` is the strength below which notes are muted with the palm: with 0.6, velocity 0.5 is muted and 0.9 open; `palm` mutes them all and `tight` makes them shorter. Under `scratch` there is no note at all, only the blow of the pick on strings that the fingers touch: funk is made of those between the chords, with the same notes as the chord, in all of the sixteenths. `edge` is how much the pick is heard. `finger` is how far from the exact pitch the fingers are, and `ring` how much the open strings that nobody touches ring with the others. What sounds as a machine is what is written as one: no two notes with the same velocity, and not all of them on the grid. In a song the hand goes down in the eighths and up between them, as a real one. Velocity over `pinch` gives artificial harmonics. A note that starts before the previous one ends is tied to it without the pick: `ties` says how: hammers, slides, bends (one to three semitones up are bent, and back down is let go; the rest, hammers), or by strength (velocity under 0.65 hammers, up to 0.88 slides, and over it bends). `feedback` makes the highest note, if it lasts, end up singing an octave or more above, as in front of a loud amplifier. Vibrato (`vib`) comes only in notes that last and are alone. `two` plays it with two guitars, one at each side, never the same; two modules with the same notes want another `take` each, or they would be the same one. `person` is how much the notes of the track are played as people do, by a network that learnt it from six of them: when each one comes, how the strings of a chord are crossed, how strong and how in tune, all of it together; then `loose` says nothing and `strum` only makes the slow ones slower, and with 0 all is thrown as dice. Notes 12 to 20 scrape the string with the edge of the pick. Write as a guitarist plays: fifths on low strings, muted notes between the open ones, rests, chords of notes that a hand reaches.",
+    about: "An electric guitar of mahogany with two humbuckers, recorded string by string and fret by fret from its jack, and somebody who plays it: put `amp` after it. For riffs, the presets `Tight riff` of `amp`: with more `input` in it the palm loses its blow. The best one for anything that has to seem played by a person; `guitar` is the one by calculation. Each string goes from stroke to body, slur and stop through real recordings, and no stroke repeats. A hand chooses strings and frets, six notes at most, and up and down strokes. `fresh` goes from old strings to new ones, which clean sounds like. `low` is the lowest string (40 is E). `under` is the strength below which notes are muted with the palm: with 0.6, velocity 0.5 is muted and 0.9 open; `palm` mutes them all and `tight` makes them shorter. Under `scratch` there is no note at all, only the blow of the pick on strings that the fingers touch: funk is made of those between the chords, with the same notes as the chord, in all of the sixteenths. `edge` is how much the pick is heard. `finger` is how far from the exact pitch the fingers are, and `ring` how much the open strings that nobody touches ring with the others. What sounds as a machine is what is written as one: no two notes with the same velocity, and not all of them on the grid. In a song the hand goes down in the eighths and up between them, as a real one. Velocity over `pinch` gives artificial harmonics. A note that starts before the previous one ends is tied to it without the pick: `ties` says how: hammers, slides, bends (one to three semitones up are bent, and back down is let go; the rest, hammers), or by strength (velocity under 0.65 hammers, up to 0.88 slides, and over it bends). `feedback` makes the highest note, if it lasts, end up singing an octave or more above, as in front of a loud amplifier. Vibrato (`vib`) comes only in notes that last and are alone. `two` plays it with two guitars, one at each side, never the same; two modules with the same notes want another `take` each, or they would be the same one. `person` is how much the notes of the track are played as people do, by a network that learnt it from six of them: when each one comes, how the strings of a chord are crossed, how strong and how in tune, all of it together; then `loose` says nothing and `strum` only makes the slow ones slower, and with 0 all is thrown as dice. `style` is the way in which it is played: how loose, in front of the time or behind it, where it leans, how chords are crossed. Both can have a line of automation, so that the same guitar plays the verse in one way and the chorus in another. Notes 12 to 20 scrape the string with the edge of the pick. Write as a guitarist plays: fifths on low strings, muted notes between the open ones, rests, chords of notes that a hand reaches.",
     color: [112, 38, 34],
     params: PARAMS,
     inputs: &[cv("pitch_cv"), notes("notes")],

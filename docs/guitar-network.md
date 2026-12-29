@@ -167,5 +167,13 @@ The moved one won over ours in two of three, and the real one over both in two o
 - `train.py`, with each player left out in turn and another one to say when to stop. Nats for each note, less is better: dice by themselves 7.09, a network that only sees its note 5.63, **the network 5.33**, better than both with all six players. 0.4 million numbers were better than 1.4. It takes less than 7 minutes for each player.
 - Against dice it wins by a lot, and against the one that sees only its note by little (0.10 to 0.51): most of what is won is knowing string, fret, length and place in the chord. In the pitch the small one is even better.
 - How strong a note is goes with the one before: 0.42 in people, 0.54 in the network, 0.14 in the small one and 0 in dice.
-- To be heard: `play.py`, the test `hand` and `blind.py hands`, three parts of `Ten feet of wire`. Each note takes how it is played, `Hand` in `project.rs`: the crossing of the strings, the strength in dB and the cents; when its stroke starts goes in its step. Lateness is at 0.6 and strength at 0.5 of what people do, numbers chosen by hand. Notes without it sound the same as before, bit by bit. Stops go on being those of the module.
-- Not made yet: the small network (`note`) was not heard, and the network is not in the program: the hands are written in the notes from outside. Reading its weights in Rust when the plan is made, the knob `Hand` and its test against PyTorch wait for the ear.
+- Heard blind, in three parts of `Ten feet of wire`: in the riff the network won over the dice of the module, in the arpeggio too, and the lead was too low to say.
+
+### In the program (29 December 2026)
+
+- `modules/hand.rs` reads the weights (`library/guitars/hand.net`, 1.6 MB) and plays all of the notes of a track when the plan is made, never in the audio thread: 726 notes take 27 ms, and they are kept while nothing changes. It gives the same as PyTorch, within 0.00002 (`tests/hand.json`).
+- **`Hand`** says how much. New guitars and all of the presets have it in 1; songs of before do not have it, and sound the same, bit by bit (five parts of four songs, compared with `main`).
+- `Two guitars` are two people. What repeats is not played twice in the same way, and `Take` is another time that it is played.
+- **`Playing`** is the way of playing, 29 of them, and both knobs can have a line of automation: the same guitar plays the verse in one way and the chorus in another.
+- **The ways are written by hand, not learnt** (`HOW`). It was tried to learn them: with the style of the music and the player told to the network, the error was the same (5.33) and what came out hardly changed (from 24.8 to 28.8 ms of looseness, against 20.6 to 31.7 in people). So the network puts what goes together in a person, and the table says how much of it, how far behind, and where it leans. They were not judged by ear yet.
+- Not in the program: when notes stop, and vibrato, which GuitarSet hardly has.
