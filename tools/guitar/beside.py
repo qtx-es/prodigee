@@ -15,7 +15,7 @@ GUITAR = dict(vib=0, loose=0, under=0, scratch=0, ties='off', strum=0)
 
 
 def notes_of(path):
-    """(start, end, key, velocity from 0 to 127), in seconds."""
+    """(start, end, key, velocity from 0 to 127, channel), in seconds."""
     d = open(path, 'rb').read()
     div, at, notes, tempos = struct.unpack('>H', d[12:14])[0], 14, [], [(0, 500000)]
     while at < len(d):
@@ -58,7 +58,7 @@ def notes_of(path):
                     on.setdefault(who, []).append((time, v))
                 elif status & 240 in (0x80, 0x90) and on.get(who):
                     start, force = on[who].pop(0)
-                    notes.append((start, time, a, force))
+                    notes.append((start, time, a, force, who[0]))
     tempos.sort()
 
     def seconds(x):
@@ -70,7 +70,7 @@ def notes_of(path):
             p, q = a, b
         return s + (x - p) * q / 1e6 / div
 
-    return sorted((seconds(a), seconds(b), k, v) for a, b, k, v in notes)
+    return sorted((seconds(a), seconds(b), *rest) for a, b, *rest in notes)
 
 
 def main(folder, out):
@@ -86,7 +86,7 @@ def main(folder, out):
         x = x[:, 0] / np.abs(x[:, 0]).max() * 0.5
         # very short and very weak ones are mistakes of who wrote them down
         notes = [n for n in notes_of(f) if n[1] - n[0] > 0.05 or n[3] > 20]
-        notes = [[round(a, 4), k, round(max(b - a, 0.05), 4), round(0.35 + 0.6 * v / 127, 3)] for a, b, k, v in notes]
+        notes = [[round(a, 4), k, round(max(b - a, 0.05), 4), round(0.35 + 0.6 * v / 127, 3)] for a, b, k, v, _ in notes]
         # the MIDI of some pieces ends after their sound
         long = max(len(x) / sr, max(n[0] + n[2] for n in notes))
         json.dump(dict(len=long, guitar=GUITAR, notes=notes), open(f'{out}/{name}.json', 'w'))
@@ -94,4 +94,5 @@ def main(folder, out):
         print(f'{name}: {len(notes)} notes, {len(x) / sr:.0f} s')
 
 
-main(*sys.argv[1:3])
+if __name__ == '__main__':
+    main(*sys.argv[1:3])

@@ -127,3 +127,23 @@ In a branch, `guitar-hand`:
 - A folder out of the repository with what is to be heard: `piece_1_a.wav`, `piece_1_b.wav`…, all at the same loudness, and which is which in a file apart.
 
 Before giving it as finished: `cargo test --release -p prodigee-core --test real_guitar --test guitar --test cost`, with `cost` alone, because it measures time.
+
+## What happened
+
+### Step 0 (29 December 2026): made, and waiting for the ear
+
+A card with 16 GB (RTX 5080), 62 GB of memory, 32 threads, and 18 GB of disk left after the environment, which takes 6 GB: little for GuitarSet with each string apart. Look at the disk before step 1.
+
+- `tools/guitar/hand/moved.py` makes the third version, `check.py` says if its measures are to be trusted, and `blind.py` leaves what is to be heard, equally loud, with the key apart. Each one takes less than half a minute for nine pieces.
+- The three pieces are 02, 03 and 06: those that are measured best. The three versions go through `round valves` with the same strength at its input.
+- **The MIDI of `P3_music` has a channel for each string**, from 0, the high one. So it is known where each note was played, and the third version uses the same strings.
+- The player in Python is like the module: with notes that only one string has, within 1 dB in nearly all of the bands up to 7 kHz.
+- When a hand that is known plays those pieces, what is measured is wrong by (median) 0.4 to 1.4 ms in the start, 1.5 to 2.1 dB in the strength, 2 to 3 cents in the pitch and 10 to 15 ms in the stop. **The stop is the weakest one**: it was found in 265 of 576 notes, and in the others it is that of the MIDI. The start was found in 456, and the pitch in 440.
+- Strength cannot be measured note by note in chords: the partials are shared. All of the notes together have to give the spectrum that is heard (`strengths`).
+
+What has to be kept in mind when judging:
+
+- **Ours already has part of the hand**: `beside.py` gives it the times and velocities of the MIDI of the person. The experiment only says what is missing over that, and not how far the dice of the module are from a person in a song that is written.
+- Slides, hammers and bends that the MIDI wrote as separate notes are plucked in both of ours.
+- The other guitar has another colour, and it was not equalled: the direct signal of the person has some 10 dB more over 4 kHz, and sharper edges. That is of the sound and not of the hand.
+- The person plays around frets 9 and 10 in pieces 03 and 06, where the module, with `Position` in 2, stays low.
