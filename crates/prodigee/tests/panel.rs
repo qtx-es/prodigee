@@ -1881,6 +1881,22 @@ fn the_demo_songs_open() {
     assert!(h.get_all_by_label_contains("load ").count() > 0);
 }
 
+/// All of them can be reached from the empty song, also in the smallest window.
+#[test]
+fn the_demo_songs_fit_in_the_window() {
+    for wide in [900.0, 1440.0] {
+        let h = {
+            let mut h = Harness::builder().with_size(vec2(wide, 700.0)).with_step_dt(1.0 / 60.0).build_eframe(|cx| App::plain(&cx.egui_ctx, Project::default()));
+            h.run_steps(3);
+            h
+        };
+        for song in prodigee_core::songs::SONGS {
+            let at = h.get_by_label(&format!("Open {}", song.name)).rect();
+            assert!(at.left() >= 0.0 && at.right() <= wide && at.bottom() <= 700.0, "{} at {at:?} of {wide}", song.name);
+        }
+    }
+}
+
 /// Clips go to other tracks, leave copies, start later, and several are cut at once.
 #[test]
 fn clips_change_track_and_go_together() {

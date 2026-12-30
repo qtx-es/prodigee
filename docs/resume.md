@@ -102,6 +102,7 @@ All that was asked for is done, tested and in `main`. There is nothing half made
 - **To rap** there is `talk` in `sung::Way`, that is read along the automation where each phrase starts, as `force` and the others.
 - **One phrase is one take.** Takes laid one over another, with pitch and without it, and noise added, sounded as ghosts to a person, while the recognizer was happy.
 - **The plan has the phrases as clips** (`Sound::Sung`): no delay in the engine, and nothing to calculate.
+- **`Cum Dederit` is a project saved in the window** (`songs/cum.json`), and not code: to change it, open it, save it and put its `project.json` there, with the phrases that it sings now in `library/sung`.
 - **After changing the words or the melody of a demo song** its phrases have to be sung again: `PRODIGEE_VOICES=folder SONG=light cargo test --release -p prodigee-voice --test demos -- --ignored --nocapture`, and the old files erased. A test says if one is missing.
 - **The language is that of the words** (`lyrics::guess`) and not that of who sings. While a phrase is not sung there is a sketch of it (`sung::draw`), made aside by the live engine in some hundredths of a second; if the person is from another country, somebody from the country of the words does it.
 - Spanish was taught here. How, and what went wrong on the way, is in `tools/voices/studio/README.md`.

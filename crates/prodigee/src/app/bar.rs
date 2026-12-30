@@ -570,7 +570,7 @@ impl App {
         let all = ui.available_rect_before_wrap();
         let mut child = ui.new_child(UiBuilder::new().max_rect(all).layout(Layout::top_down(Align::Center)));
         let ui = &mut child;
-        let tall = 330.0;
+        let tall = 360.0;
         ui.add_space(((all.height() - tall) / 2.0).max(12.0));
         ui.label(RichText::new("What do you want to start with?").font(strong(20.0)).color(hue::ink()));
         ui.add_space(4.0);
@@ -613,17 +613,32 @@ impl App {
         ui.add_space(18.0);
         ui.label(RichText::new("or listen to a song that is made").color(hue::dim()));
         ui.add_space(6.0);
-        let width: f32 = SONGS.iter().map(|s| ui.painter().layout_no_wrap(s.name.into(), FontId::proportional(12.5), hue::ink()).size().x + 26.0).sum();
-        ui.horizontal(|ui| {
-            ui.add_space(((all.width() - width) / 2.0).max(8.0));
-            for song in SONGS {
-                let r = ui.button(song.name).on_hover_text(song.about);
-                r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("Open {}", song.name)));
-                if r.clicked() && self.can_leave() {
-                    self.open_demo(song);
-                }
+        let wide = |s: &DemoSong| ui.painter().layout_no_wrap(s.name.into(), FontId::proportional(12.5), hue::ink()).size().x + 26.0;
+        // as many lines as they need, none much shorter than the others
+        let widths: Vec<f32> = SONGS.iter().map(wide).collect();
+        let whole: f32 = widths.iter().sum();
+        let lines = (whole / (all.width() - 120.0).clamp(200.0, 900.0)).ceil().max(1.0);
+        let mut rows: Vec<(f32, Vec<&DemoSong>)> = vec![Default::default()];
+        for (song, width) in SONGS.iter().zip(widths) {
+            if rows[rows.len() - 1].0 + width / 2.0 > whole / lines {
+                rows.push(Default::default());
             }
-        });
+            let row = rows.last_mut().expect("it has one");
+            row.0 += width;
+            row.1.push(song);
+        }
+        for (width, songs) in rows {
+            ui.horizontal(|ui| {
+                ui.add_space(((all.width() - width) / 2.0).max(8.0));
+                for song in songs {
+                    let r = ui.button(song.name).on_hover_text(song.about);
+                    r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("Open {}", song.name)));
+                    if r.clicked() && self.can_leave() {
+                        self.open_demo(song);
+                    }
+                }
+            });
+        }
     }
 }
 

@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Arc;
 
+mod cum;
 mod cure;
 mod glass;
 mod lanterns;
@@ -38,6 +39,7 @@ pub const SONGS: &[DemoSong] = &[
     DemoSong { name: "Teeth of gold", about: "Fast and broken, 174 bpm: basses that talk and bite, a kit in pieces, somebody who shows their gold, and three distortions at once", make: teeth::song },
     DemoSong { name: "The weight of snow", about: "Without drums and in 7.1.4: 256 sines, a cello alone, a horizon without walls, and one wave that rises and goes", make: snow::song },
     DemoSong { name: "How I Could just Cure a Man", about: "Rap and riffs, 92 bpm: one guitar that changes its way of playing in each part, a bass with teeth, a dry kit, a switch and two pedals for a solo, and somebody who shouts what a cure is worth", make: cure::song },
+    DemoSong { name: "Cum Dederit", about: "Baroque, slow and in 12/8: the aria of the Nisi Dominus by Vivaldi, with a contralto who sings it in Latin, recorded strings, a small organ and a church", make: cum::song },
 ];
 
 /// Step, key, length and velocity.
