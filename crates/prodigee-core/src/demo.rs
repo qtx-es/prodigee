@@ -1,4 +1,5 @@
-//! What sounds the first time that the program is opened.
+//! A small song with a little of everything, for the tests. What opens with the program
+//! is the first of `songs`.
 
 use crate::ops::Op;
 use crate::project::{OUT, Project};

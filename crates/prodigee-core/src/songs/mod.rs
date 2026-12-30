@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Arc;
 
+mod chip;
 mod cum;
 mod cure;
 mod lightning;
@@ -22,7 +23,9 @@ pub struct DemoSong {
     pub make: fn() -> (Project, Takes),
 }
 
+/// The first one is what opens when nothing else is asked for.
 pub const SONGS: &[DemoSong] = &[
+    DemoSong { name: "Last Continue", about: "160 bpm: a console of four sounds, two pulses, a triangle and noise, that plays until its song does not fit in it, and a whole band has to come", make: chip::song },
     DemoSong { name: "Neon weather", about: "Electronic, 126 bpm: somebody who sings it, big saws, a voice in pieces, a vocoder, and everything that breathes with the kick", make: neon::song },
     DemoSong { name: "Slow lightning", about: "Late and slow, 82 bpm: a kit in a small room, an old bass, an electric piano through two microphones, strings, and somebody who sings it in English", make: lightning::song },
     DemoSong { name: "The weight of snow", about: "Without drums and in 7.1.4: 256 sines, a cello alone, an orchestra that was recorded, a horizon without walls, and one wave that rises and goes", make: snow::song },

@@ -1,15 +1,15 @@
 use prodigee::app::{App, load};
 use prodigee_core::take::Takes;
-use prodigee_core::{demo, project::Project, songs::{DemoSong, SONGS}};
+use prodigee_core::{project::Project, songs::{DemoSong, SONGS}};
 use std::path::PathBuf;
 
-const HELP: &str = "prodigee                             opens the demo
+const HELP: &str = "prodigee                             opens the first demo song, Last Continue
 prodigee song.prodigee                opens a project
 prodigee drums.wav voice.flac tune.mid
                                       starts a song with them, each in its track
 prodigee --render song.prodigee out.wav [bars]
                                       writes the song in a WAV or a FLAC, without a window or a sound card
-prodigee --demo name                 opens one of the demo songs: neon, snow, lightning, cure...
+prodigee --demo name                 opens one of the demo songs: continue, neon, snow, lightning, cure...
 prodigee --render-demo out.wav [bars] [name]
 prodigee --mcp                       lets other programs work in the window that is open, by the Model Context Protocol
 prodigee --mcp song.prodigee         the same with a song, without a window
@@ -61,12 +61,18 @@ fn main() -> Result<(), String> {
             let (project, takes) = load(song.as_ref())?;
             return render(&project, &takes, out, args.get(3));
         },
-        ["--render-demo", out] => return render(&demo::project(), &Takes::new(), out, None),
+        ["--render-demo", out] => {
+            let (project, takes) = (SONGS[0].make)();
+            return render(&project, &takes, out, None);
+        }
         ["--render-demo", out, name] if name.parse::<f32>().is_err() => {
             let (project, takes) = demo_song(name)?;
             return render(&project, &takes, out, None);
         }
-        ["--render-demo", out, _] => return render(&demo::project(), &Takes::new(), out, args.get(2)),
+        ["--render-demo", out, _] => {
+            let (project, takes) = (SONGS[0].make)();
+            return render(&project, &takes, out, args.get(2));
+        }
         ["--render-demo", out, _, name] => {
             let (project, takes) = demo_song(name)?;
             return render(&project, &takes, out, args.get(2));
@@ -77,8 +83,8 @@ fn main() -> Result<(), String> {
             ((song.make)(), None)
         }
         [] => {
-            called = Some("First steps".into());
-            ((demo::project(), Takes::new()), None)
+            called = Some(SONGS[0].name.into());
+            ((SONGS[0].make)(), None)
         }
         [song] if song.ends_with(".json") || song.ends_with(".prodigee") => (load(song.as_ref())?, Some(PathBuf::from(song))),
         // sounds, MIDI and patches start a new song
