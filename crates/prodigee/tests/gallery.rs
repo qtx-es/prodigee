@@ -188,3 +188,28 @@ macro_rules! parts {
     ($($name:ident $first:literal)*) => { $(#[test] #[ignore = "takes the pictures of the site"] fn $name() { part($first, 6); })* };
 }
 parts! { one 0 two 1 three 2 four 3 five 4 six 5 }
+
+/// The whole window while it plays, for `www/hero.sh`: the same moment in two themes.
+#[test]
+#[ignore = "takes the pictures of the site"]
+fn window() {
+    let dir = std::env::var("PRODIGEE_SHOTS").expect("PRODIGEE_SHOTS says where they go");
+    let (mut project, takes) = (SONGS.iter().find(|s| s.name == "Slow lightning").unwrap().make)();
+    // what moves goes at the top of the rack
+    for id in ["drops", "organ_turns"] {
+        let at = project.modules.iter().position(|m| m.id == id).expect("in the song");
+        let module = project.modules.remove(at);
+        project.modules.insert(0, module);
+    }
+    let mut h = Harness::builder().with_size(vec2(1300.0, 900.0)).with_pixels_per_point(FINE).with_step_dt(1.0 / 30.0).build_eframe(move |cx| App::plays(&cx.egui_ctx, project, takes, 24.0 * BAR));
+    for (theme, long) in [("Walnut", 6.0), ("Aphelion", 0.1)] {
+        let ctx = h.ctx.clone();
+        h.state_mut().wear(&ctx, theme);
+        let start = Instant::now();
+        while start.elapsed().as_secs_f32() < long {
+            h.step();
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        h.render().expect("a renderer").save(format!("{dir}/window_{}.png", theme.to_lowercase())).expect("the folder exists");
+    }
+}

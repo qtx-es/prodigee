@@ -110,7 +110,7 @@ def main():
 <meta property="og:description" content="What changed in each version of {NAME}.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="{SITE}changelog.html">
-<meta property="og:image" content="{SITE}img/og.png">
+<meta property="og:image" content="{SITE}img/og.png?v=2">
 <meta name="twitter:card" content="summary_large_image">
 {icons}
 {style}

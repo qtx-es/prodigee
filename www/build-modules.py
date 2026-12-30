@@ -124,7 +124,7 @@ def main():
 <meta property="og:description" content="{count} instruments and effects, in wood and in dark glass.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="{SITE}modules.html">
-<meta property="og:image" content="{SITE}img/og.png">
+<meta property="og:image" content="{SITE}img/og.png?v=2">
 <meta name="twitter:card" content="summary_large_image">
 {icons}
 {style}

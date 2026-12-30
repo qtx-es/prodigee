@@ -274,6 +274,7 @@ impl App {
     /// The same, with the recordings of the song, and already playing from there.
     pub fn plays(ctx: &Context, project: Project, takes: Takes, from: f32) -> Self {
         let mut app = Self::with(ctx, project, takes, None);
+        app.notice = None;
         app.audio.controller.seek(from);
         app.audio.controller.play();
         app
