@@ -490,7 +490,9 @@ impl Player {
                 let to = self.head(c, i, off, (all.clips[c].mark as f64 - 160.0).max(0.0), now.gain);
                 self.s[i].go(all, to, 0.006, sr, true, true);
             } else {
-                self.s[i].glide = (far as f64, 0.07 / far.abs() as f64 + 0.03, 0.0);
+                let each = 0.07 / far.abs() as f64 + 0.03;
+                self.lasts(i, each * far.abs() as f64);
+                self.s[i].glide = (far as f64, each, 0.0);
                 self.s[i].smooth = true;
             }
             let s = &mut self.s[i];
@@ -516,6 +518,7 @@ impl Player {
         } else {
             // a longer way: the finger goes over all of the frets
             let each = (0.10 / far.abs() as f64).clamp(0.009, 0.03);
+            self.lasts(i, each * far.abs() as f64);
             self.s[i].glide = (far as f64, each, 0.0);
             self.s[i].next = Next::Body;
             if i < 3 && self.noise.is_none() {
@@ -769,6 +772,18 @@ impl Player {
         }
         self.moves = more.iter().fold(self.moves * 0.999, |m, x| m.max(x.abs()));
         out.iter_mut().zip(&more).for_each(|(o, x)| *o += x);
+    }
+
+    /// A finger is on its way for this long. If the stroke ended before, there would be nothing
+    /// to take to the new fret: the body of the note comes now.
+    fn lasts(&mut self, i: usize, seconds: f64) {
+        let all = self.all.unwrap();
+        let s = &self.s[i];
+        let Some(now) = s.now.filter(|_| s.next == Next::Body) else { return };
+        // up there it is read faster, and the hand can be stretching all of the strings
+        if (all.clips[now.clip].len as f64 - now.at) / now.rate < self.sr * (seconds * 1.3 + 0.04) {
+            self.body(all, i, 0.012);
+        }
     }
 
     /// The end of a long slide: the body of the new fret.
