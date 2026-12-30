@@ -299,16 +299,17 @@ fn voices(s: &mut Song) {
     s.add("singer", "voice", "Knox, raps angry", json!({"semi": 7, "level": 2}));
     s.turns("voice", "force", &[(0.0, 0.95), (QUIET - 2.0, 0.3), (BUILD - 2.0, 0.9)]);
     s.turns("voice", "talk", &[(0.0, 0.75), (QUIET - 2.0, 0.45), (BUILD - 2.0, 0.75)]);
+    s.add("mic", "voice_mic", "Through a bullet", json!({}));
     s.add("preamp", "voice_iron", "Voice in front", json!({"drive": 4}));
     s.add("comp", "voice_rap", "Rap", json!({}));
     s.add("saturator", "voice_hot", "Hot tube", json!({"drive": 8}));
     s.add("deesser", "voice_ess", "Voice", json!({}));
     s.add("channel", "voice_ch", "", json!({"level": 0, "send1": -26, "send2": -24, "send3": -60, "hpf_on": "on", "hpf": 120, "lmf": -3, "lmf_freq": 350, "hmf": 5, "hmf_freq": 2900, "hf": 3, "hf_freq": 9000}));
-    s.chain("voice voice_iron voice_rap voice_hot voice_ess voice_ch");
+    s.chain("voice voice_mic voice_iron voice_rap voice_hot voice_ess voice_ch");
     // the echo only takes the last word of what matters
     let throws = [CHORUS - 6.0, CHORUS + 12.0, CHORUS + 44.0, CHORUS + 76.0, CHORUS + 108.0, CHORUS2 - 6.0, CHORUS2 + 12.0, CHORUS2 + 44.0, CHORUS2 + 76.0, CHORUS2 + 108.0, STOP + 28.0];
     s.moves("voice_ch", "send3", &std::iter::once((0.0, -60.0)).chain(throws.into_iter().flat_map(|x| [(x - 0.1, -60.0), (x, -9.0), (x + 3.5, -9.0), (x + 3.6, -60.0)])).collect::<Vec<_>>());
-    s.moves("voice_ch", "level", &[(0.0, 1.6), (CHORUS - 2.1, 1.6), (CHORUS - 2.0, 2.3), (VERSE2 - 2.1, 2.3), (VERSE2 - 2.0, 1.6), (CHORUS2 - 2.1, 1.6), (CHORUS2 - 2.0, 2.3), (QUIET - 2.1, 2.3), (QUIET - 2.0, 3.8), (BUILD - 2.1, 3.8), (BUILD - 2.0, 1.6), (LAST - 2.0, 2.3)]);
+    s.moves("voice_ch", "level", &[(0.0, -0.1), (CHORUS - 2.1, -0.1), (CHORUS - 2.0, 0.6), (VERSE2 - 2.1, 0.6), (VERSE2 - 2.0, -0.1), (CHORUS2 - 2.1, -0.1), (CHORUS2 - 2.0, 0.6), (QUIET - 2.1, 0.6), (QUIET - 2.0, 2.1), (BUILD - 2.1, 2.1), (BUILD - 2.0, -0.1), (LAST - 2.0, 0.6)]);
 
     const EVEN: &str = ".oX.ooX.ooX.ooX...";
     const PUSH: &str = ".oXo.oXo.oXoo.X...";
@@ -390,7 +391,7 @@ fn desk(s: &mut Song) {
         ("echo", "throw", "Worn tape", json!({"mix": 1, "time": "1/4", "back": 0.35})),
     ]);
     s.finish(json!({"glue": 0.4, "even": 0.3, "color": 0.3, "shine": 0.2, "mono": 110, "low": -0.5, "warm": -1.2, "clear": 1.5, "air": -3, "dense": 0.4, "gain": 5.3}));
-    s.moves("out", "volume", &[(0.0, -2.1), (VERSE - 0.1, -1.6), (VERSE, -2.3), (CHORUS - 0.1, -2.1), (CHORUS, -1.1), (VERSE2 - 0.1, -1.4), (VERSE2, -2.1), (CHORUS2 - 0.1, -1.9), (CHORUS2, -1.1), (QUIET - 0.1, -1.1), (QUIET, -2.1), (LAST - 0.1, -1.6), (LAST, -1.7), (LAST + 8.0 * BAR, -1.3), (STOP, -0.7), (END - 8.0, -0.7), (END - 0.5, -50.0)]);
+    s.moves("out", "volume", &[(0.0, -2.1), (VERSE - 0.1, -1.6), (VERSE, -2.3), (CHORUS - 0.1, -2.1), (CHORUS, -1.5), (VERSE2 - 0.1, -1.4), (VERSE2, -2.1), (CHORUS2 - 0.1, -1.9), (CHORUS2, -1.5), (QUIET - 0.1, -1.5), (QUIET, -2.1), (LAST - 0.1, -1.6), (LAST, -2.1), (LAST + 8.0 * BAR, -1.7), (STOP, -1.1), (END - 8.0, -1.1), (END - 0.5, -50.0)]);
     s.color(1, "drums");
     s.color(3, "bass");
     s.color(5, "left right lead clean");

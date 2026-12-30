@@ -234,7 +234,14 @@ fn voices(s: &mut Song) {
     s.add("comp", "voice_light", "Voice, by light", json!({}));
     s.add("exciter", "voice_air", "Voice, nearer", json!({"air": 0.25}));
     s.add("channel", "voice_ch", "", json!({"level": 0, "send1": -22, "send2": -17, "send3": -20, "hpf_on": "on", "hpf": 130}));
-    s.chain("voice voice_iron voice_light voice_air voice_ch");
+    // in what she asks for, others sing the chords with her words
+    s.add("harmony", "backing", "", json!({"way": "the notes as written", "key": "G", "scale": "minor", "people": 3, "human": 0.7, "spread": 1}));
+    for at in [CHORUS, AGAIN, LAST] {
+        s.clip("backing", "Stay", at, 8.0 * BAR, 0.0, &chords(BAR, 0.8, &OPEN));
+    }
+    // softer where the second voice sings too
+    s.moves("backing", "voices", &[(0.0, -5.0), (AGAIN - 1.1, -5.0), (AGAIN - 1.0, -8.0), (LAST - 1.1, -8.0), (LAST - 1.0, -9.0)]);
+    s.chain("voice voice_iron voice_light backing voice_air voice_ch");
     let verses = [
         (VERSE, "Slow lightning", &LINES, "I left the kitchen light on, in case you lose the road. The rain is slow and patient, it knows the long way home."),
         (SECOND, "The doorway", &OTHERS, "Your coat is on the old chair, it still remembers you. I talk to it at midnight, and sometimes it talks too."),
@@ -277,7 +284,7 @@ fn desk(s: &mut Song) {
         ("echo", "buckets", "Buckets", json!({"mix": 1, "time": "1/4", "back": 0.4})),
     ]);
     s.finish(json!({"glue": 0.45, "even": 0.3, "color": 0.25, "shine": 0.3, "mono": 110, "low": -0.5, "air": -3, "dense": 0.35, "gain": 5}));
-    s.moves("out", "volume", &[(0.0, -2.5), (VERSE, -1.5), (CHORUS - 1.0, -1.5), (CHORUS, 0.0), (BETWEEN, -1.5), (AGAIN, 0.0), (BRIDGE, -1.5), (LAST, 0.5), (OUT, -1.0), (END - 40.0, -2.0), (END - 1.0, -50.0)]);
+    s.moves("out", "volume", &[(0.0, -2.5), (VERSE, -1.5), (CHORUS - 1.0, -1.5), (CHORUS, 0.0), (BETWEEN, -1.5), (AGAIN, 0.0), (BRIDGE, -1.5), (LAST, 0.1), (OUT, -1.0), (END - 40.0, -2.0), (END - 1.0, -50.0)]);
     s.color(1, "drums");
     s.color(3, "bass");
     s.color(6, "keys organ guitar");
