@@ -13,7 +13,8 @@ prodigee --demo name                 opens one of the demo songs: continue, neon
 prodigee --render-demo out.wav [bars] [name]
 prodigee --mcp                       lets other programs work in the window that is open, by the Model Context Protocol
 prodigee --mcp song.prodigee         the same with a song, without a window
-prodigee --look format file           tells what is in a plugin: clap, vst3, vst2, lv2 or ladspa";
+prodigee --look format file           tells what is in a plugin: clap, vst3, vst2, lv2 or ladspa
+prodigee --version                   tells which one this is";
 
 fn render(project: &Project, takes: &Takes, out: &str, bars: Option<&String>) -> Result<(), String> {
     let bars = bars.map(|b| b.parse().ok().filter(|b| (0.25..=5000.0).contains(b)).ok_or(format!("`{b}` is not a number of bars from 0.25 to 5000"))).transpose()?;
@@ -53,6 +54,10 @@ fn main() -> Result<(), String> {
     let ((project, takes), path) = match list[..] {
         ["--help" | "-h"] => {
             println!("{HELP}");
+            return Ok(());
+        }
+        ["--version"] => {
+            println!("prodigee {}", env!("CARGO_PKG_VERSION"));
             return Ok(());
         }
         ["--mcp"] => return prodigee::mcp::window(),

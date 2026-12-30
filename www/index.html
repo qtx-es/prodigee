@@ -20,7 +20,7 @@
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preload" href="fonts/jetbrains-mono-bold.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=1">
+<link rel="stylesheet" href="style.css?v=2">
 <script src="player.js?v=1" defer></script>
 </head>
 <body>
@@ -33,6 +33,7 @@
       <a href="#features">Features</a>
       <a href="#looks">Looks</a>
       <a href="#install">Install</a>
+      <a href="changelog.html">Changelog</a>
     </nav>
     <a class="gh" href="https://github.com/qtx-es/prodigee">GitHub</a>
   </div>
@@ -44,13 +45,13 @@
   <div class="glow" aria-hidden="true"></div>
   <div class="wrap hero-in tall">
     <div class="hero-copy">
-      <p class="pill"><span class="dot" aria-hidden="true"></span>Free and open source · native, in Rust</p>
+      <p class="pill"><span class="dot" aria-hidden="true"></span>v0.1.0 · Free and open source · native, in Rust</p>
       <h1>A whole studio, <span class="accent">in one rack</span>.</h1>
       <p class="lead">Synthesizers, drums, a guitar with hands, voices that sing your words, cables at the back, one sequencer
         and a classic mixing desk. Everything you hear on this page was made with it.</p>
       <div class="cta">
         <a class="btn primary" href="#listen">Listen to it</a>
-        <a class="btn" href="#install">Install</a>
+        <a class="btn" href="https://github.com/qtx-es/prodigee/releases/download/v0.1.0/prodigee-0.1.0-linux-x86_64.tar.gz">Download for Linux</a>
         <a class="btn" href="https://github.com/qtx-es/prodigee">Source on GitHub</a>
       </div>
     </div>
@@ -163,13 +164,18 @@
 <section id="install" class="section alt">
   <div class="wrap">
     <p class="kicker">Install</p>
-    <h2>Build it in two lines.</h2>
-    <p class="sub">There are no packages yet. With <a href="https://rustup.rs/">Rust</a> installed, it builds from the source. It is made and tested on Linux, where it
-      needs the ALSA headers: <code>alsa-lib</code> in Arch, <code>libasound2-dev</code> in Debian and Ubuntu.</p>
+    <h2>Unpack it and play.</h2>
+    <p class="sub"><a href="https://github.com/qtx-es/prodigee/releases/download/v0.1.0/prodigee-0.1.0-linux-x86_64.tar.gz">prodigee 0.1.0 for Linux</a> (205 MB, 64-bit PC) has everything inside, the recorded instruments too.
+      It runs on Ubuntu 22.04, Debian 12, Fedora 36 or newer, with ALSA and a graphics card with Vulkan or OpenGL.</p>
+    <pre><code>tar -xzf prodigee-0.1.0-linux-x86_64.tar.gz
+cd prodigee-0.1.0-linux-x86_64 && ./bin/prodigee   <span class="c"># opens a song: press space</span>
+cp -r bin share ~/.local/                          <span class="c"># to have it in your menu</span></code></pre>
+    <h3 class="or">Or build it from the source</h3>
+    <p class="sub">With <a href="https://rustup.rs/">Rust</a> and the ALSA headers: <code>alsa-lib</code> in Arch, <code>libasound2-dev</code> in Debian and Ubuntu.</p>
     <pre><code>git clone https://github.com/qtx-es/prodigee
-cd prodigee && cargo run --release   <span class="c"># opens a song: press space</span></code></pre>
-    <p class="fine">The recorded instruments come in the repository, so the download takes some hundreds of megabytes. The network that sings
-      new words is downloaded only if you ask for it.</p>
+cd prodigee && cargo run --release</code></pre>
+    <p class="fine">The network that sings new words is not in the package: it is downloaded only if you ask for it.
+      <a href="https://github.com/qtx-es/prodigee/releases">All the versions, and their checksums</a>.</p>
   </div>
 </section>
 </main>
@@ -178,7 +184,7 @@ cd prodigee && cargo run --release   <span class="c"># opens a song: press space
   <div class="wrap foot-in">
     <span class="brand">prodigee</span>
     <p>by <a href="https://qtx.es/">qtx</a> · MIT or Apache-2.0 · <a href="https://github.com/qtx-es/prodigee">GitHub</a> ·
-      <a href="https://github.com/qtx-es/prodigee/issues">Issues</a></p>
+      <a href="changelog.html">Changelog</a> · <a href="https://github.com/qtx-es/prodigee/issues">Issues</a></p>
     <p class="fine">Recordings and voices come from people who gave them away: <a href="https://github.com/qtx-es/prodigee/blob/main/library/CREDITS.md">instruments</a>,
       <a href="https://github.com/qtx-es/prodigee/blob/main/library/guitars/CREDITS.md">guitar</a> and <a href="https://github.com/qtx-es/prodigee/blob/main/library/voices/CREDITS.md">voices</a>, some under
       <a href="https://creativecommons.org/licenses/by/4.0/">CC BY</a>. The names of the singers are invented. prodigee has been developed with the help of AI. Text in

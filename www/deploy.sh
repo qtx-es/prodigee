@@ -6,4 +6,5 @@ cd "$(dirname "$0")"
 . "$HOME/.config/prodigee/deploy.env"
 : "${WEB:?}"
 [ -f songs/continue.mp3 ] || { echo "The songs are missing: run ./songs.sh first" >&2; exit 1; }
-rsync -rltvz --delete --chmod=D755,F644 "$@" --exclude '*.sh' --exclude 'apache.conf' --exclude '.well-known' ./ "$WEB"
+./build-changelog.py
+rsync -rltvz --delete --chmod=D755,F644 "$@" --exclude '*.sh' --exclude '*.py' --exclude 'apache.conf' --exclude '.well-known' ./ "$WEB"
