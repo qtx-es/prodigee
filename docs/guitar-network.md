@@ -6,9 +6,6 @@ Read before: this file whole, `docs/resume.md` (above all *What was decided, and
 
 ## Rules
 
-- The person speaks Spanish: answer in Spanish, short.
-- Never `git push` without being told so in that same request. Local commits are fine, in English, as those that there are.
-- Never `Co-Authored-By` nor any other line that says who helped, in commits or anywhere.
 - Only data and weights with a license that lets us use them in a program that is given away and may be sold: public domain, CC BY, or free software. Not "research only", not "non commercial", not "unknown". **Read the license at its source before downloading**, and write the credit down when it is used.
 - No brands of guitars, amplifiers or programs in the interface or in the documents. No known riffs or songs in what is made to listen to.
 - Downloaded files are not trusted: each one in its own folder, Python with `-I`, and weights only as `safetensors` or with `torch.load(..., weights_only=True)`.

@@ -1,6 +1,32 @@
-# prodigee
+<p align="center"><a href="https://prodigee.qtx.es/"><img src="www/favicon.svg" alt="" width="96"></a></p>
 
-A rack of synthesizers, drums and effects in the spirit of Reason, with one sequencer for the whole song, a classic mixing desk, audio recording, surround up to 7.1.4 and the plugins of Linux. Other programs can work in it too, by the Model Context Protocol. Native, in Rust: its sounds are computed, and Prism can also play your samples.
+<h1 align="center">prodigee</h1>
+
+<h3 align="center">A whole studio, in one rack.</h3>
+
+<p align="center">Synthesizers, drums, a guitar with hands, voices that sing your words, cables at the back, one sequencer for the
+whole song and a classic mixing desk. Native, in Rust.</p>
+
+<p align="center"><a href="https://prodigee.qtx.es/#listen"><b>▶ Listen to the demo songs</b></a> · <a href="https://prodigee.qtx.es/"><b>prodigee.qtx.es</b></a></p>
+
+<p align="center"><sub>More than 90 modules · 77 recorded instruments · 64 bits · up to 7.1.4 · CLAP, VST3, VST2, LV2 and LADSPA · MIT or Apache-2.0</sub><br>
+<a href="#-build-it">Build it</a> · <a href="#using-it">Using it</a> · <a href="#singer">Singer</a> · <a href="#real-guitar">Real Guitar</a> · <a href="#how-it-is-made">How it is made</a> · <a href="#%EF%B8%8F-licence">Licence</a></p>
+
+<p align="center"><a href="https://prodigee.qtx.es/"><img src="www/img/walnut_rack.webp" alt="prodigee with a drum kit in the rack and a blues in the sequencer" width="860"></a></p>
+
+<div align="center">
+
+| The cables | The desk | Another theme |
+|:-:|:-:|:-:|
+| <img src="www/img/default_cables.webp" alt="The back of the rack, with its cables" width="280"> | <img src="www/img/default_desk.webp" alt="The mixing desk" width="280"> | <img src="www/img/aphelion_rack.webp" alt="The rack in the theme Aphelion" width="280"> |
+
+</div>
+
+## 🎛️ Build it
+
+A rack of synthesizers, drums and effects, with one sequencer for the whole song, a classic mixing desk, audio recording, surround up to 7.1.4 and the plugins of Linux. Other programs can work in it too, by the Model Context Protocol. Its sounds are computed, and Prism can also play your samples.
+
+With [Rust](https://rustup.rs/) installed:
 
     cargo run --release                          # opens Last Continue, a chiptune that grows: press space
     cargo run --release -- --demo neon           # or lightning, snow, cure, cum or armadillo: whole songs, also in File > Demo songs
@@ -310,3 +336,11 @@ To take up the work again: `docs/resume.md`.
 They play the engine, use the panel as a person would and hold a whole conversation with a pretend API: they need neither sound, nor screen, nor credentials. `PRODIGEE_SHOTS=dir cargo test -p prodigee --test look -- --ignored` leaves pictures of each view in the sizes of real screens. `PRODIGEE_SHOTS=dir` leaves pictures of the panel in `dir`.
 
 The letters are [Inter](https://github.com/rsms/inter) and [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono), with the SIL Open Font License; their licenses are in `crates/prodigee/fonts`.
+
+## 🤖 Use of AI
+
+prodigee has been developed with the help of AI.
+
+## ⚖️ Licence
+
+The program is [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), whichever suits you. The recordings, the voices and what was learnt from them keep the licenses of those who made them, all of them free, and some ask to be named: [instruments](library/CREDITS.md), [guitar](library/guitars/CREDITS.md) and [voices](library/voices/CREDITS.md). The web site is in `www/`.

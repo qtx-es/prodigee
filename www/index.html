@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>prodigee · a studio in a rack</title>
+<meta name="description" content="prodigee is a free, open-source music studio: a rack of synthesizers, drums, recorded instruments, singers and effects with cables, one sequencer and a classic mixing desk. Native, in Rust. Listen to what it does.">
+<link rel="canonical" href="https://prodigee.qtx.es/">
+<meta name="theme-color" content="#0b0e14">
+<meta name="color-scheme" content="dark">
+<meta property="og:site_name" content="prodigee">
+<meta property="og:title" content="prodigee · a studio in a rack">
+<meta property="og:description" content="Synthesizers, drums, a guitar with hands, voices that sing your words, cables and a desk. Free and open source.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://prodigee.qtx.es/">
+<meta property="og:image" content="https://prodigee.qtx.es/img/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preload" href="fonts/jetbrains-mono-bold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css?v=1">
+<script src="player.js?v=1" defer></script>
+</head>
+<body>
+
+<header class="nav">
+  <div class="wrap nav-in">
+    <a class="brand" href="#top" aria-label="prodigee, home"><img src="favicon.svg" alt="" width="26" height="26">prodigee</a>
+    <nav aria-label="Sections">
+      <a href="#listen">Listen</a>
+      <a href="#features">Features</a>
+      <a href="#looks">Looks</a>
+      <a href="#install">Install</a>
+    </nav>
+    <a class="gh" href="https://github.com/qtx-es/prodigee">GitHub</a>
+  </div>
+</header>
+
+<main id="top">
+
+<section class="hero">
+  <div class="glow" aria-hidden="true"></div>
+  <div class="wrap hero-in tall">
+    <div class="hero-copy">
+      <p class="pill"><span class="dot" aria-hidden="true"></span>Free and open source · native, in Rust</p>
+      <h1>A whole studio, <span class="accent">in one rack</span>.</h1>
+      <p class="lead">Synthesizers, drums, a guitar with hands, voices that sing your words, cables at the back, one sequencer
+        and a classic mixing desk. Everything you hear on this page was made with it.</p>
+      <div class="cta">
+        <a class="btn primary" href="#listen">Listen to it</a>
+        <a class="btn" href="#install">Install</a>
+        <a class="btn" href="https://github.com/qtx-es/prodigee">Source on GitHub</a>
+      </div>
+    </div>
+    <figure><div class="window"><img src="img/walnut_rack.webp" width="2160" height="1350" alt="prodigee with a drum kit in the rack and a blues in the sequencer, in the theme Walnut"></div></figure>
+  </div>
+</section>
+
+<section class="strip" aria-label="In short">
+  <div class="wrap strip-in">
+    <div><b>90+</b><span>modules</span></div>
+    <div><b>77</b><span>recorded instruments</span></div>
+    <div><b>64</b><span>bits in all of the sound</span></div>
+    <div><b>7.1.4</b><span>surround</span></div>
+  </div>
+</section>
+
+<section id="listen" class="section">
+  <div class="wrap">
+    <p class="kicker">Listen</p>
+    <h2>Seven songs, all from inside.</h2>
+    <p class="sub">They come with the program, in <b>File, Demo songs</b>: open one and see how each sound is made, or change it.</p>
+    <ul class="songs">
+      <li class="song" data-src="songs/continue.mp3">
+        <button class="play" type="button" aria-label="Play Last Continue"><svg class="go" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 2.500v15l12-7.500z"/></svg><svg class="stop" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3h4v14H4zM12 3h4v14h-4z"/></svg></button>
+        <div><h3>Last Continue</h3><p>A chiptune of two pulses, a triangle and noise, until its song does not fit in the console and a whole band has to come.</p></div>
+        <time>2:11</time>
+        <input class="seek" type="range" min="0" max="1000" value="0" aria-label="Position in Last Continue">
+      </li>
+      <li class="song" data-src="songs/armadillo.mp3">
+        <button class="play" type="button" aria-label="Play The Armadillo Has the Right of Way"><svg class="go" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 2.500v15l12-7.500z"/></svg><svg class="stop" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3h4v14H4zM12 3h4v14h-4z"/></svg></button>
+        <div><h3>The Armadillo Has the Right of Way</h3><p>Texas blues in E flat. A guitar that talks, chops and runs, a harmonica, an organ, a truck, and somebody small who crosses the road.</p></div>
+        <time>3:29</time>
+        <input class="seek" type="range" min="0" max="1000" value="0" aria-label="Position in The Armadillo Has the Right of Way">
+      </li>
+      <li class="song" data-src="songs/neon.mp3">
+        <button class="play" type="button" aria-label="Play Neon weather"><svg class="go" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 2.500v15l12-7.500z"/></svg><svg class="stop" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3h4v14H4zM12 3h4v14h-4z"/></svg></button>
+        <div><h3>Neon weather</h3><p>Electronic, 126 bpm: somebody who sings it, big saws, a vocoder, and everything that breathes with the kick.</p></div>
+        <time>3:05</time>
+        <input class="seek" type="range" min="0" max="1000" value="0" aria-label="Position in Neon weather">
+      </li>
+      <li class="song" data-src="songs/lightning.mp3">
+        <button class="play" type="button" aria-label="Play Slow lightning"><svg class="go" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 2.500v15l12-7.500z"/></svg><svg class="stop" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3h4v14H4zM12 3h4v14h-4z"/></svg></button>
+        <div><h3>Slow lightning</h3><p>Late and slow: a kit in a small room, an old bass, an electric piano, strings, and a voice in English.</p></div>
+        <time>3:33</time>
+        <input class="seek" type="range" min="0" max="1000" value="0" aria-label="Position in Slow lightning">
+      </li>
+      <li class="song" data-src="songs/snow.mp3">
+        <button class="play" type="button" aria-label="Play The weight of snow"><svg class="go" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 2.500v15l12-7.500z"/></svg><svg class="stop" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3h4v14H4zM12 3h4v14h-4z"/></svg></button>
+        <div><h3>The weight of snow</h3><p>No drums, in 7.1.4: a cello alone, a recorded orchestra, and one wave that rises and goes.</p></div>
+        <time>3:46</time>
+        <input class="seek" type="range" min="0" max="1000" value="0" aria-label="Position in The weight of snow">
+      </li>
+      <li class="song" data-src="songs/cure.mp3">
+        <button class="play" type="button" aria-label="Play How I Could just Cure a Man"><svg class="go" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 2.500v15l12-7.500z"/></svg><svg class="stop" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3h4v14H4zM12 3h4v14h-4z"/></svg></button>
+        <div><h3>How I Could just Cure a Man</h3><p>Rap and riffs, 92 bpm: one guitar that changes its way of playing in each part, and somebody who shouts.</p></div>
+        <time>4:02</time>
+        <input class="seek" type="range" min="0" max="1000" value="0" aria-label="Position in How I Could just Cure a Man">
+      </li>
+      <li class="song" data-src="songs/cum.mp3">
+        <button class="play" type="button" aria-label="Play Cum Dederit"><svg class="go" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 2.500v15l12-7.500z"/></svg><svg class="stop" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3h4v14H4zM12 3h4v14h-4z"/></svg></button>
+        <div><h3>Cum Dederit</h3><p>Vivaldi, slow and in 12/8: a contralto who sings in Latin, strings, a small organ and a church.</p></div>
+        <time>5:10</time>
+        <input class="seek" type="range" min="0" max="1000" value="0" aria-label="Position in Cum Dederit">
+      </li>
+    </ul>
+  </div>
+</section>
+
+<section id="features" class="section alt">
+  <div class="wrap">
+    <p class="kicker">Features</p>
+    <h2>From the first note to the master.</h2>
+    <div class="grid">
+      <article class="card"><h3>Over ninety modules</h3>
+        <p>Synthesizers, drum machines, samplers, organs, basses, effects and players of notes. Plug anything into anything, at the front with knobs or at the back with cables.</p></article>
+      <article class="card"><h3>A guitar with hands</h3>
+        <p>Recorded string by string, and played by a small network that learnt from six people when each note comes, how hard and how in tune. Twenty-nine ways of playing, that can change in the middle of a song.</p></article>
+      <article class="card"><h3>Voices that sing your words</h3>
+        <p>Write the words and the melody, and a singer sings them, in English or in Spanish. Twelve voices with invented names, and choirs that follow the chords.</p></article>
+      <article class="card"><h3>77 recorded instruments</h3>
+        <p>Strings, winds, brass, pianos, percussion and kits, all with free licenses, that come with the program.</p></article>
+      <article class="card"><h3>A classic desk</h3>
+        <p>A channel strip for each track with its dynamics and its equalizer, sends, a bus compressor, and a room to place each sound in.</p></article>
+      <article class="card"><h3>Up to 7.1.4</h3>
+        <p>Stereo, 5.1, 7.1 or with loudspeakers above, a monitor for headphones, and ADM BWF export.</p></article>
+      <article class="card"><h3>Your recordings as notes</h3>
+        <p>Open a recording and move the notes that are in it: their pitch, their time, their vibrato. Record in turns and keep the best of each.</p></article>
+      <article class="card"><h3>Your plugins too</h3>
+        <p>CLAP, VST3, VST2, LV2 and LADSPA, instruments and effects, with their own windows on Linux.</p></article>
+      <article class="card"><h3>Open to other programs</h3>
+        <p>It speaks the Model Context Protocol, so an assistant can work in the song that you have open. Only if you turn it on, and only inside of your computer.</p></article>
+    </div>
+  </div>
+</section>
+
+<section id="looks" class="section">
+  <div class="wrap">
+    <p class="kicker">Looks</p>
+    <h2>Turn it around.</h2>
+    <p class="sub">The rack, its cables and the desk, in the three themes that come with it. You can also write your own.</p>
+    <div class="themes">
+      <figure><div class="window"><img loading="lazy" src="img/default_cables.webp" width="2160" height="1350" alt="The back of the rack, with cables between the modules"></div><figcaption>The cables · Default</figcaption></figure>
+      <figure><div class="window"><img loading="lazy" src="img/default_desk.webp" width="2160" height="1350" alt="The mixing desk with fourteen channels"></div><figcaption>The desk · Default</figcaption></figure>
+      <figure><div class="window"><img loading="lazy" src="img/aphelion_rack.webp" width="2160" height="1350" alt="The rack in dark glass and thin lines"></div><figcaption>The rack · Aphelion</figcaption></figure>
+      <figure><div class="window"><img loading="lazy" src="img/walnut_desk.webp" width="2160" height="1350" alt="The desk in wood, with a needle meter"></div><figcaption>The desk · Walnut</figcaption></figure>
+    </div>
+  </div>
+</section>
+
+<section id="install" class="section alt">
+  <div class="wrap">
+    <p class="kicker">Install</p>
+    <h2>Build it in two lines.</h2>
+    <p class="sub">There are no packages yet. With <a href="https://rustup.rs/">Rust</a> installed, it builds from the source. It is made and tested on Linux, where it
+      needs the ALSA headers: <code>alsa-lib</code> in Arch, <code>libasound2-dev</code> in Debian and Ubuntu.</p>
+    <pre><code>git clone https://github.com/qtx-es/prodigee
+cd prodigee && cargo run --release   <span class="c"># opens a song: press space</span></code></pre>
+    <p class="fine">The recorded instruments come in the repository, so the download takes some hundreds of megabytes. The network that sings
+      new words is downloaded only if you ask for it.</p>
+  </div>
+</section>
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-in">
+    <span class="brand">prodigee</span>
+    <p>by <a href="https://qtx.es/">qtx</a> · MIT or Apache-2.0 · <a href="https://github.com/qtx-es/prodigee">GitHub</a> ·
+      <a href="https://github.com/qtx-es/prodigee/issues">Issues</a></p>
+    <p class="fine">Recordings and voices come from people who gave them away: <a href="https://github.com/qtx-es/prodigee/blob/main/library/CREDITS.md">instruments</a>,
+      <a href="https://github.com/qtx-es/prodigee/blob/main/library/guitars/CREDITS.md">guitar</a> and <a href="https://github.com/qtx-es/prodigee/blob/main/library/voices/CREDITS.md">voices</a>, some under
+      <a href="https://creativecommons.org/licenses/by/4.0/">CC BY</a>. The names of the singers are invented. prodigee has been developed with the help of AI. Text in
+      <a href="https://www.jetbrains.com/lp/mono/">JetBrains Mono</a> (<a href="fonts/OFL.txt">SIL Open Font License</a>).</p>
+  </div>
+</footer>
+
+</body>
+</html>
