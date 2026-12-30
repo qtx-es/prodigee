@@ -5,4 +5,5 @@ Comment=A whole studio in one rack
 Exec=prodigee %F
 Icon=prodigee
 Categories=AudioVideo;Audio;Midi;Sequencer;
+StartupWMClass=prodigee
 Terminal=false

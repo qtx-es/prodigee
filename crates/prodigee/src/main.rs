@@ -103,7 +103,9 @@ fn main() -> Result<(), String> {
         _ => return Err(format!("I do not understand that.\n{HELP}")),
     };
     let options = eframe::NativeOptions {
-        viewport: eframe::egui::ViewportBuilder::default().with_inner_size([1440.0, 900.0]).with_min_inner_size([900.0, 480.0]),
+        viewport: eframe::egui::ViewportBuilder::default().with_inner_size([1440.0, 900.0]).with_min_inner_size([900.0, 480.0])
+            // Wayland takes the icon from `prodigee.desktop`, that it finds by this name
+            .with_app_id("prodigee").with_icon(prodigee::icon()),
         ..Default::default()
     };
     eframe::run_native("prodigee", options, Box::new(|cx| {
