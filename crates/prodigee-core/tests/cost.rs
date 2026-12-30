@@ -14,7 +14,7 @@ const SR: f64 = 48000.0;
 fn what_it_costs() {
     let wanted = std::env::var("SONG").unwrap_or_default().to_lowercase();
     let mut kinds: BTreeMap<&str, (f64, usize, f64)> = BTreeMap::new();
-    for (song, loudest) in SONGS.iter().zip(["It does not fit", "Storm", "Everybody stays", "The weight of snow", "Just cure a man", "Última vez"]).filter(|(s, _)| s.name.to_lowercase().contains(&wanted)) {
+    for (song, loudest) in SONGS.iter().zip(["It does not fit", "Storm", "Everybody stays", "The weight of snow", "Just cure a man", "Última vez", "It runs"]).filter(|(s, _)| s.name.to_lowercase().contains(&wanted)) {
         let (p, takes) = (song.make)();
         let mut meters: HashMap<String, Meter> = HashMap::new();
         let plan = Plan::new(&p, &takes, SR, |id| meters.entry(id.into()).or_default().clone());

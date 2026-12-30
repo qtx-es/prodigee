@@ -3,7 +3,7 @@
 A rack of synthesizers, drums and effects in the spirit of Reason, with one sequencer for the whole song, a classic mixing desk, audio recording, surround up to 7.1.4 and the plugins of Linux. Other programs can work in it too, by the Model Context Protocol. Native, in Rust: its sounds are computed, and Prism can also play your samples.
 
     cargo run --release                          # opens Last Continue, a chiptune that grows: press space
-    cargo run --release -- --demo neon           # or lightning, snow, cure or cum: whole songs, also in File > Demo songs
+    cargo run --release -- --demo neon           # or lightning, snow, cure, cum or armadillo: whole songs, also in File > Demo songs
     cargo run --release -- song.prodigee
     cargo run --release -- --render song.prodigee out.flac  # or .wav: the whole song, without a window or a sound card
 

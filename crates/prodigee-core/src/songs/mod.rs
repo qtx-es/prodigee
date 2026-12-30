@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 mod chip;
 mod cum;
+mod dillo;
 mod cure;
 mod lightning;
 mod neon;
@@ -31,6 +32,7 @@ pub const SONGS: &[DemoSong] = &[
     DemoSong { name: "The weight of snow", about: "Without drums and in 7.1.4: 256 sines, a cello alone, an orchestra that was recorded, a horizon without walls, and one wave that rises and goes", make: snow::song },
     DemoSong { name: "How I Could just Cure a Man", about: "Rap and riffs, 92 bpm: one guitar that changes its way of playing in each part, a bass with teeth, a dry kit, a switch and two pedals for a solo, and somebody who shouts what a cure is worth", make: cure::song },
     DemoSong { name: "Cum Dederit", about: "Baroque, slow and in 12/8: the aria of the Nisi Dominus by Vivaldi, with a contralto who sings it in Latin, recorded strings, a small organ and a church", make: cum::song },
+    DemoSong { name: "The Armadillo Has the Right of Way", about: "Texas blues without a singer, a shuffle of 124 bpm in E flat: a guitar that talks, chops, runs and sinks its last chord, a harmonica in a small amplifier, an organ, a truck, and somebody small who crosses the road", make: dillo::song },
 ];
 
 /// Step, key, length and velocity.

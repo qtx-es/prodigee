@@ -57,7 +57,7 @@ fn how_they_sound() {
 /// read again, and a moment of the loudest part is loud, and not broken.
 #[test]
 fn they_are_whole() {
-    for (song, loudest) in SONGS.iter().zip(["It does not fit", "Storm", "Everybody stays", "The weight of snow", "Just cure a man", "Última vez"]) {
+    for (song, loudest) in SONGS.iter().zip(["It does not fit", "Storm", "Everybody stays", "The weight of snow", "Just cure a man", "Última vez", "It runs"]) {
         let (p, takes) = (song.make)();
         for m in &p.modules {
             let silent = m.spec().track == prodigee_core::catalog::Track::Notes && m.clips.is_empty();
@@ -77,7 +77,7 @@ fn they_are_whole() {
 #[test]
 fn many_threads_sound_the_same_as_one() {
     let helpers: usize = std::env::var("CREW").ok().and_then(|c| c.parse().ok()).unwrap_or(3);
-    for (song, part) in SONGS.iter().zip(["It does not fit", "Storm", "Everybody stays", "The weight of snow", "Just cure a man", "Última vez"]) {
+    for (song, part) in SONGS.iter().zip(["It does not fit", "Storm", "Everybody stays", "The weight of snow", "Just cure a man", "Última vez", "It runs"]) {
         let (p, takes) = (song.make)();
         let at = p.markers.iter().find(|m| m.name == part).unwrap().step;
         let play = |helpers: usize| {
