@@ -10,7 +10,7 @@ whole song and a classic mixing desk. Native, in Rust.</p>
 <p align="center"><a href="https://prodigee.qtx.es/#listen"><b>▶ Listen to the demo songs</b></a> · <a href="https://prodigee.qtx.es/"><b>prodigee.qtx.es</b></a> · <a href="https://github.com/qtx-es/prodigee/releases/download/v0.1.0/prodigee-0.1.0-linux-x86_64.tar.gz"><b>⬇ Download 0.1.0 for Linux</b></a></p>
 
 <p align="center"><sub>Version 0.1.0 · more than 90 modules · 77 recorded instruments · 64 bits · up to 7.1.4 · CLAP, VST3, VST2, LV2 and LADSPA · MIT or Apache-2.0</sub><br>
-<a href="https://github.com/qtx-es/prodigee/releases/latest">Releases</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="#%EF%B8%8F-some-of-its-modules">Modules</a> · <a href="#-build-it">Build it</a> · <a href="#using-it">Using it</a> · <a href="#singer">Singer</a> · <a href="#real-guitar">Real Guitar</a> · <a href="#how-it-is-made">How it is made</a> · <a href="#%EF%B8%8F-licence">Licence</a></p>
+<a href="https://github.com/qtx-es/prodigee/releases/latest">Releases</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="#%EF%B8%8F-some-of-its-modules">Modules</a> · <a href="#%EF%B8%8F-build-it">Build it</a> · <a href="#using-it">Using it</a> · <a href="#singer">Singer</a> · <a href="#real-guitar">Real Guitar</a> · <a href="#how-it-is-made">How it is made</a> · <a href="#%EF%B8%8F-licence">Licence</a></p>
 
 <p align="center"><a href="https://prodigee.qtx.es/"><img src="www/img/walnut_rack.webp" alt="prodigee with a drum kit in the rack and a blues in the sequencer" width="860"></a></p>
 
