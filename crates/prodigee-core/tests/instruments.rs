@@ -36,7 +36,7 @@ fn play(kind: &str, preset: Option<&str>, params: Value, notes: Value, steps: f3
 /// All of them, or those of `PRODIGEE_ONLY`, while one is being made.
 fn instruments() -> impl Iterator<Item = &'static Spec> {
     let only = std::env::var("PRODIGEE_ONLY").unwrap_or_default();
-    CATALOG.iter().copied().filter(move |s| s.track == Track::Notes && !["tuner", "midi_out"].contains(&s.kind) && (only.is_empty() || only.split(' ').any(|o| o == s.kind)))
+    CATALOG.iter().copied().filter(move |s| s.track == Track::Notes && !["tuner", "harmony", "midi_out"].contains(&s.kind) && (only.is_empty() || only.split(' ').any(|o| o == s.kind)))
 }
 
 fn level(x: &[f64]) -> f64 {

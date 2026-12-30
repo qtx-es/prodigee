@@ -144,6 +144,7 @@ With a track chosen, an effect of **Add** goes into it already plugged in, and t
 | Limiter | sees what comes and measures the peaks between samples and the loudness of the song in LUFS; the master has one too |
 | Transients | the hit and the tail, apart, also in two bands |
 | Iron Ship | the preamplifier of a desk of the seventies: two transformers, transistors in class A and an equalizer of coils |
+| Voice Booth | the microphone that a voice is sung to, of nine families, and who sings before it: how near, with the lows that come with it, how much to a side, how much the body moves and what the walls give back. It can take away the color of the microphone that a recording had |
 | Room Heater | two valves with a supply that sinks, and two knobs of tone |
 | Goosebumps | highs where there are none, made from those that there are, and lows that last a little more |
 | Saturator | a 12AX7 stage from Koren's equations, a transformer with the memory of its iron, or a desk |
@@ -165,6 +166,7 @@ With a track chosen, an effect of **Add** goes into it already plugged in, and t
 | Echo Machine | an echo to play with: diffusion, a filter inside the loop, and rolls |
 | Convolution Space | a place from its response: twelve that come with it, or any sample |
 | Amps and Cabinets | for guitar and bass. Seven of valves: four built from their circuit, valve by valve, and three measured in real ones, all at eight times the sample rate, with sixteen real loudspeakers; and six simpler ones with calculated cabinets. The valves are changed, with their bias, there is an output transformer, and two microphones of four kinds are dragged before the cone while you see what both hear |
+| Harmonizer | up to four voices more with the same words, each one sung by up to three people: by steps of a key and its scale, around a chord written in its track, or the notes as they are written. The players that make chords go before it. Added with a voice chosen, it is already plugged to it, with its own channel |
 | Vocoder, Pitch Corrector, Unison | the shape of a voice in another sound, a voice in tune, and up to sixteen copies |
 
 Those that work over a curve or a level have a screen where it is changed by hand, over the sound itself:

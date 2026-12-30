@@ -77,6 +77,7 @@ fn the_engine_makes_up_for_what_each_effect_takes() {
         ("filter", json!({"mix": 0})),
         ("transient", json!({"mix": 0})),
         ("preamp", json!({"mix": 0})),
+        ("mic", json!({"mix": 0})),
         ("heater", json!({"mix": 0})),
         ("exciter", json!({"mix": 0})),
         ("drum_bus", json!({"mix": 0})),
@@ -112,6 +113,7 @@ fn the_engine_makes_up_for_what_each_effect_takes() {
         ("limiter", json!({})),
         ("multiband", json!({})),
         ("preamp", json!({"drive": 0})),
+        ("mic", json!({"mic": "clear condenser", "near": 30, "moves": 0, "walls": 0})),
         ("heater", json!({"heat": 0.25, "high": 1})),
         ("exciter", json!({})),
         ("density", json!({"amount": 0.1})),
@@ -422,7 +424,7 @@ fn presets_keep_the_level() {
     let before = loud(&x);
     // the vocoder and the corrector need a voice, the pump and the gates are to
     // take something away, and the rolls are to be played
-    let jobs: Vec<_> = CATALOG.iter().filter(|s| s.inputs.first().is_some_and(|p| p.key == "in") && !["vocoder", "tuner", "pump", "trigate"].contains(&s.kind)).flat_map(|s| s.presets().iter().map(move |p| (*s, p))).collect();
+    let jobs: Vec<_> = CATALOG.iter().filter(|s| s.inputs.first().is_some_and(|p| p.key == "in") && !["vocoder", "tuner", "harmony", "pump", "trigate"].contains(&s.kind)).flat_map(|s| s.presets().iter().map(move |p| (*s, p))).collect();
     let next = std::sync::atomic::AtomicUsize::new(0);
     let wrong = std::sync::Mutex::new(Vec::new());
     std::thread::scope(|scope| {
@@ -726,6 +728,7 @@ fn the_new_dirt_does_not_alias() {
     let x = sine(5000.0, 0.5, 1.5);
     for (kind, params) in [
         ("preamp", json!({"drive": 15})),
+        ("mic", json!({"mic": "bullet", "push": 20, "moves": 0})),
         ("heater", json!({"heat": 0.8})),
         ("density", json!({"amount": 1, "curve": 0})),
         ("exciter", json!({"air": 1})),
@@ -947,4 +950,37 @@ fn bad_weather_does_not_get_out_of_hand() {
             });
         }
     });
+}
+
+/// Near it there are more lows, and more with one that hears both sides; turned
+/// away it loses highs; and one takes away the color of another.
+#[test]
+fn a_microphone_hears_from_where_it_is() {
+    let at = |freq: f64, params: &[(&str, serde_json::Value)]| {
+        let mut all = json!({"moves": 0, "walls": 0, "mic": "studio condenser", "near": 30});
+        params.iter().for_each(|(k, v)| all[k] = v.clone());
+        let x = sine(freq, 0.05, 1.5);
+        tone(&through("mic", all, &x, &x, 0.0)[0][20000..68000], freq) - tone(&x[20000..68000], freq)
+    };
+    let lows = |shape: &str| at(100.0, &[("near", json!(3)), ("shape", json!(shape))]) - at(100.0, &[("shape", json!(shape))]);
+    let (round, front, both) = (lows("all around"), lows("the front"), lows("both sides"));
+    println!("near, at 100 Hz: {round:.1} {front:.1} {both:.1} dB");
+    assert!(round.abs() < 0.5 && (5.0..14.0).contains(&front) && both > front + 1.5);
+    assert!((at(4000.0, &[("near", json!(3))]) - at(4000.0, &[])).abs() < 1.0, "only the lows");
+    let turned = [200.0, 1000.0, 5000.0, 10000.0, 15000.0].map(|f| at(f, &[("angle", json!(70))]) - at(f, &[]));
+    println!("turned: {turned:.1?}");
+    for name in ["clear condenser", "old valve", "bright valve", "studio condenser", "ribbon", "stage dynamic", "radio dynamic", "bullet", "telephone"] {
+        let of = |f: f64| at(f, &[("mic", json!(name))]);
+        println!("{name:17} {}", [60.0, 120.0, 250.0, 500.0, 1000.0, 2000.0, 3000.0, 5000.0, 8000.0, 10000.0, 14000.0].map(|f| format!("{:6.1}", of(f))).join(""));
+    }
+    assert!(turned[1].abs() < 1.0 && turned[3] < -3.0);
+    let same = |f: f64| at(f, &[("mic", json!("stage dynamic")), ("from", json!("stage dynamic"))]);
+    assert!((same(5000.0) - same(1000.0)).abs() < 1.0 && at(5000.0, &[("mic", json!("stage dynamic"))]) - at(1000.0, &[("mic", json!("stage dynamic"))]) > 3.0);
+    // who moves is heard to move, and always in the same way
+    let x = sine(1000.0, 0.05, 8.0);
+    let moved = |much: f64| through("mic", json!({"moves": much, "walls": 0}), &x, &x, 0.0)[0].clone();
+    let swing = |y: &[f64]| { let l: Vec<f64> = y[24000..].chunks(12000).filter(|c| c.len() == 12000).map(level).collect(); l.iter().cloned().fold(f64::MIN, f64::max) - l.iter().cloned().fold(f64::MAX, f64::min) };
+    let (still, some, much) = (swing(&moved(0.0)), swing(&moved(0.15)), swing(&moved(1.0)));
+    println!("moves: {still:.2} {some:.2} {much:.2} dB");
+    assert!(still < 0.05 && (0.2..3.0).contains(&some) && much > 3.0 && moved(1.0) == moved(1.0));
 }

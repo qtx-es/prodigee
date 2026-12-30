@@ -75,7 +75,7 @@ fn how_loud_they_are() {
     let by_itself = measure(&[x.clone(), x.clone()], SR).loudness_lufs;
     let x = std::sync::Arc::new(Take::of(SR, &x, &x));
     let only = std::env::var("PRODIGEE_ONLY").unwrap_or_default();
-    let jobs: Vec<(&Spec, &str)> = CATALOG.iter().filter(|s| (s.track == Track::Notes && s.kind != "midi_out" && s.kind != "tuner") || (s.track == Track::None && s.inputs.first().is_some_and(|p| p.key == "in"))).filter(|s| only.is_empty() || only.split(' ').any(|o| o == s.kind)).flat_map(|s| s.presets().iter().map(move |p| (*s, p.name))).collect();
+    let jobs: Vec<(&Spec, &str)> = CATALOG.iter().filter(|s| (s.track == Track::Notes && !["midi_out", "tuner", "harmony"].contains(&s.kind)) || (s.track == Track::None && s.inputs.first().is_some_and(|p| p.key == "in"))).filter(|s| only.is_empty() || only.split(' ').any(|o| o == s.kind)).flat_map(|s| s.presets().iter().map(move |p| (*s, p.name))).collect();
     let next = AtomicUsize::new(0);
     let lines = Mutex::new(Vec::new());
     std::thread::scope(|scope| {

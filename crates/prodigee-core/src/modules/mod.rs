@@ -26,6 +26,8 @@ pub mod drum_bus;
 pub mod exciter;
 pub mod heater;
 pub mod preamp;
+pub mod mic;
+pub mod harmony;
 pub mod deesser;
 pub mod delay;
 pub mod drive;

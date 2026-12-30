@@ -1369,6 +1369,18 @@ impl App {
         if let Some(Op::Add { id, .. }) = ops.first().filter(|_| spec.is_some_and(|s| s.plugin.is_some())) {
             self.new_plugin = Some(id.clone());
         }
+        // the voices that it makes are those of the track that is chosen, and they
+        // have a channel of their own
+        if kind == "harmony"
+            && let Some(Op::Add { id, .. }) = ops.first()
+            && let Some(channel) = self.target().filter(|t| t != OUT).and_then(|t| self.project().channel_of(&t).map(|c| c.id.clone()))
+            && let Some(from) = self.project().cable_to(&channel, "in").map(|c| c.from.clone())
+        {
+            let id = id.clone();
+            self.notice = Some(format!("{id} sings with {}, and has its own channel. Its chords are written in its track", from.module));
+            ops.push(Op::connect(from, prodigee_core::project::PortRef::new(&id, "in")));
+            ops.push(Op::set(&id, "dry", -60.0));
+        }
         // what comes next is for it: its notes, its effects
         if let Some(Op::Add { id, .. }) = ops.first() {
             self.rack.bring = Some(id.clone());

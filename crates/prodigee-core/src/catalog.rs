@@ -442,6 +442,8 @@ pub static CATALOG: &[&Spec] = &[
     &modules::skies::SPEC,
     &modules::stereo::SPEC,
     &modules::output::SPEC,
+    &modules::mic::SPEC,
+    &modules::harmony::SPEC,
 ];
 
 pub fn spec(kind: &str) -> Option<&'static Spec> {

@@ -165,6 +165,7 @@ static ALL: &[Dress] = wardrobe! {
     "amp"         Hide 0x2A2320 0xB88A48 Metal Beak       Ticks AMBER Grid   Rule    Slanted "l2,2-14,2-14,14-2,14-2,2 l2,5-14,5 c8,9.7,3 d8,9.7,1";
     "grinder"     Hide 0xECCB3C 0x2A2118 Lines Bakelite Ticks AMBER Peaks   Corners Heavy   "c8,8,4 l8,1-8,4 l8,12-8,15 l1,8-4,8 l12,8-15,8 l3,3-5,5 l11,11-13,13 l13,3-11,5 l5,11-3,13";
     "preamp"      Hide 0x18406A 0xE9E2D0 Lines Spun       Ticks BULB  None   Well    Heavy   "l1,10-3,14-13,14-15,10-1,10 l8,10-8,2 l8,3-13,8-8,8 l7,4-3,8-7,8";
+    "mic"         Hide 0xA9B5AE 0x3A2A33 Metal Dome        Dots  ROSE  Grid   Line    Slanted "l5,8-5,4-6,2-10,2-11,4-11,8-10,10-6,10-5,8 l5,5-11,5 l5,7.5-11,7.5 l8,10-8,15 l5,15-11,15";
     "heater"      Hide 0x5E2013 0xFFB26B Plain Beak       Arc   AMBER Pins   Well    Small   "l4,15-3,11-5,8-4,4-7,6-8,1-12,6-11,8-13,11-12,15 l7,15-7,12-8.5,10-10,12-10,15";
     "saturator"   Hide 0xE39A45 0x6B3414 Plain Bakelite Dots  AMBER Sun     Line    Wide    "l1,13-4,13-6,10-8,6-10,3-12,3-15,3 l1,8-15,8";
     "tape"        Hide 0xBFB6A4 0x7A3B2A Band  Skirt      Dots  BULB  Rings  Rule    Machine "c4.5,6,3.5 c11.5,6,3.5 d4.5,6,1 d11.5,6,1 l2,9-5,13-11,13-14,9";
@@ -212,6 +213,7 @@ static ALL: &[Dress] = wardrobe! {
     "quartet"     Paint 0xAEB6E8 0x232A66 Band  Bakelite  Arc   SKY   Dots   Rule    Slanted "d3,12,1.8 l4.6,12-4.6,4 d7,10,1.8 l8.6,10-8.6,2 d11,13,1.8 l12.6,13-12.6,5 l4.6,4-8.6,2-12.6,5";
     "vocoder"     Paint 0x3A2542 0xE6B64C Lines Spun      Arc   LEMON Grid   Corners Heavy   "l3,14-3,6-6,2-10,2-13,6-13,14 l5,8-7,8 l9,8-11,8 l5,11-11,11 l5,13-11,13";
     "tuner"       Paint 0x173A3C 0xE9E3CF Metal Spun      Dots  LEAF  None   Rule    Small   "l5,1-5,7-8,9-11,7-11,1 l8,9-8,15";
+    "harmony"     Paint 0xE4D7B2 0x7B3A5C Band  Cream     Arc   PLUM  Pins   Line    Wide    "l3,13-3,3-7,2-7,11 l11,14-11,5-14,4-14,12 d2,13,1.4 d6,11,1.4 d10,14,1.4 d13,12,1.4";
     "filter"      Paint 0x5FB3BF 0x0E2F36 Plain Skirt     Arc   SEA   Waves  Well    Wide    "l1,5-7,5-9,2-11,5-15,14";
     "modulation"  Paint 0x44225F 0x8FE0C8 Metal Beak      Arc   PLUM  Rings  Line    Slanted "c6,8,4.5 c10,8,4.5 d8,8,1";
     "ladders"     Paint 0x2B2560 0xF4C95D Band  Skirt     Arc   LEMON Pins   Well    Machine "l2,15-4,1 l6,15-6.5,1 l3,11-6,11 l3.4,7-6.2,7 l3.8,3-6.4,3 l10,1-9.5,15 l12,1-14,15 l9.6,3-12.3,3 l9.7,7-12.9,7 l9.6,11-13.5,11";

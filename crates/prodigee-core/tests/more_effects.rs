@@ -258,3 +258,54 @@ fn silence_goes_through_as_silence() {
     }
     assert!(bad.is_empty(), "{bad:#?}");
 }
+
+/// The third of each note is that of the key; a chord is sung only while it is
+/// there; and the players that make chords go before it.
+#[test]
+fn a_harmony_goes_with_the_key_or_with_the_chord() {
+    let hz = |note: f64| 440.0 * ((note - 69.0) / 12.0).exp2();
+    let alone = |more: Value| {
+        let mut all = json!({"dry": -60, "human": 0, "count": 1, "spread": 0, "voices": 0});
+        more.as_object().unwrap().iter().for_each(|(k, v)| all[k] = v.clone());
+        all
+    };
+    // over the notes of C major, and of A minor pentatonic
+    for (sung, step, scale, key, want) in [(60.0, 2, "major", "C", 64.0), (64.0, 2, "major", "C", 67.0), (59.0, 2, "major", "C", 62.0), (60.0, -3, "major", "C", 55.0), (60.0, 7, "major", "C", 72.0), (57.0, 1, "minor pentatonic", "A", 60.0), (62.3, 2, "minor", "D", 65.0)] {
+        let x = saw(hz(sung), 2.5);
+        let [l, _] = through("harmony", alone(json!({"s1": step, "scale": scale, "key": key})), &x, None, json!([]), "out");
+        let far = cents(&l[48000..], hz(want));
+        assert!(far.abs() < 8.0, "{sung} and {step} in {key} {scale}: {far:.0} cents from {want}");
+        assert!((level(&l[48000..]) - level(&x)).abs() < 4.0, "{} {}", level(&l[48000..]), level(&x));
+    }
+    let clip = |notes: Value| json!([{"op": "clip", "id": "fx", "clip": 1, "start": 0, "len": 24, "notes": notes}]);
+    // C E G while a D is sung, until the middle
+    let x = saw(hz(62.0), 3.0);
+    let chord = json!([{"step": 0, "pitch": 48, "len": 12}, {"step": 0, "pitch": 52, "len": 12}, {"step": 0, "pitch": 55, "len": 12}]);
+    for (step, want) in [(2, 64.0), (-2, 60.0)] {
+        let [l, _] = through("harmony", alone(json!({"way": "chord, around the voice", "s1": step})), &x, None, clip(chord.clone()), "out");
+        assert!(cents(&l[24000..66000], hz(want)).abs() < 8.0, "{step}: {}", cents(&l[24000..66000], hz(want)));
+        assert!(level(&l[90000..]) < level(&l[24000..66000]) - 50.0, "without a chord there is nobody");
+    }
+    // as they are written, the three of them
+    let [l, _] = through("harmony", alone(json!({"way": "the notes as written"})), &x, None, clip(chord.clone()), "out");
+    for note in [48.0, 52.0, 55.0] {
+        assert!(between(&l[24000..66000], hz(note) * 0.98, hz(note) * 1.02) > level(&l[24000..66000]) - 25.0, "{note}");
+    }
+    // one key makes the chord of the scale
+    let player = json!([
+        {"op": "add", "kind": "chords", "id": "maker", "params": {"key": "C", "scale": "major"}},
+        {"op": "connect", "from": "maker.notes", "to": "fx.notes"},
+        {"op": "clip", "id": "fx", "clip": 1, "start": 0, "len": 24, "notes": [{"step": 0, "pitch": 50, "len": 24}]}
+    ]);
+    let [l, _] = through("harmony", alone(json!({"way": "the notes as written"})), &x, None, player, "out");
+    for note in [50.0, 53.0, 57.0] {
+        assert!(between(&l[48000..], hz(note) * 0.98, hz(note) * 1.02) > level(&l[48000..]) - 25.0, "{note} of D minor");
+    }
+    // the voice itself passes as it was, and many people are not much louder
+    let [l, _] = through("harmony", json!({"voices": -60}), &x, None, json!([]), "out");
+    assert!(l.iter().zip(&x).skip(4000).take(90000).all(|(a, b)| (a - b).abs() < 1e-4));
+    let of = |people: u32| level(&through("harmony", alone(json!({"people": people, "human": 0.6})), &x, None, json!([]), "out")[0][48000..]);
+    let (one, three) = (of(1), of(3));
+    println!("one {one:.1}, three {three:.1} dB");
+    assert!((one - three).abs() < 4.0);
+}

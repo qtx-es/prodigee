@@ -6,7 +6,7 @@ use std::f64::consts::PI;
 
 /// Samples kept, and how late it comes out: two turns of the lowest note.
 const SIZE: usize = 8192;
-const LATE: usize = 1536;
+pub(super) const LATE: usize = 1536;
 const LOWEST: f64 = 70.0;
 const HIGHEST: f64 = 1000.0;
 const VOICES: usize = 4;
@@ -52,13 +52,7 @@ pub static SPEC: Spec = Spec {
     plugin: None,
     build: |_| {
         Box::new(Tuner {
-            data: vec![[0.0; 2]; SIZE],
-            at: 0,
-            marks: [0.0; 64],
-            marked: 0,
-            period: 0.0,
-            sure: 0.0,
-            since: 0,
+            ear: Ear::new(),
             smooth: 0.0,
             target: 0.0,
             now: 0.0,
@@ -91,17 +85,22 @@ struct Grain {
     on: bool,
 }
 
-struct Tuner {
+/// What is known of a voice while it sings: where each of its turns is.
+pub(super) struct Ear {
     data: Vec<[f64; 2]>,
     /// Samples since the start.
-    at: usize,
+    pub at: usize,
     /// The last marks, one in each turn of the voice.
     marks: [f64; 64],
     marked: usize,
     /// In samples; 0 when it has no pitch.
-    period: f64,
+    pub period: f64,
     sure: f64,
     since: usize,
+}
+
+struct Tuner {
+    ear: Ear,
     /// The pitch that is sung, without its vibrato.
     smooth: f64,
     target: f64,
@@ -111,7 +110,49 @@ struct Tuner {
     level: Ramp,
 }
 
-impl Tuner {
+impl Ear {
+    pub fn new() -> Ear {
+        Ear { data: vec![[0.0; 2]; SIZE], at: 0, marks: [0.0; 64], marked: 0, period: 0.0, sure: 0.0, since: 0 }
+    }
+
+    /// Takes a block and says when it started, and how long is a turn: that of
+    /// the voice, or any if it has none.
+    pub fn listen(&mut self, l: &[f64; BLOCK], r: &[f64; BLOCK], sr: f64) -> (usize, f64) {
+        for i in 0..BLOCK {
+            self.data[(self.at + i) % SIZE] = [l[i], r[i]];
+        }
+        let start = self.at;
+        self.at += BLOCK;
+        self.since += BLOCK;
+        if self.since >= 256 {
+            self.since = 0;
+            self.hear(sr);
+        }
+        // a mark in each turn, where the voice is the loudest near where it should be
+        let period = if self.period > 0.0 { self.period } else { sr / 150.0 };
+        while self.marks[self.marked] + period * 1.5 < self.at as f64 {
+            let next = (self.marks[self.marked] + period).max(self.at as f64 - 3.0 * period);
+            let wide = if self.period > 0.0 { period * 0.2 } else { 0.0 };
+            let from = (next - wide).max(0.0) as usize;
+            let mark = (from..=(next + wide) as usize).max_by(|a, b| self.mono(*a).total_cmp(&self.mono(*b))).unwrap_or(next as usize) as f64;
+            // it does not jump: half of the way
+            let mark = if self.period > 0.0 { next + (mark - next) * 0.5 } else { next };
+            self.marked = (self.marked + 1) % self.marks.len();
+            self.marks[self.marked] = mark;
+        }
+        (start, period)
+    }
+
+    /// The pitch that is sung, as a note.
+    pub fn sung(&self, sr: f64) -> f64 {
+        if self.period > 0.0 { 69.0 + 12.0 * (sr / self.period / 440.0).log2() } else { 0.0 }
+    }
+
+    /// What came in some samples ago.
+    pub fn ago(&self, at: usize) -> [f64; 2] {
+        self.data[(at + SIZE - LATE) % SIZE]
+    }
+
     fn mono(&self, at: usize) -> f64 {
         let x = self.data[at % SIZE];
         x[0] + x[1]
@@ -173,11 +214,11 @@ impl Tuner {
     }
 
     /// The mark that is nearest to a place.
-    fn near(&self, at: f64) -> f64 {
+    pub fn near(&self, at: f64) -> f64 {
         self.marks.iter().copied().min_by(|a, b| (a - at).abs().total_cmp(&(b - at).abs())).unwrap_or(at)
     }
 
-    fn read(&self, at: f64) -> [f64; 2] {
+    pub fn read(&self, at: f64) -> [f64; 2] {
         if at < 2.0 {
             return [0.0; 2];
         }
@@ -186,14 +227,14 @@ impl Tuner {
         let (a, b, c, d) = (get(i - 1), get(i), get(i + 1), get(i + 2));
         [0, 1].map(|s| b[s] + 0.5 * t * (c[s] - a[s] + t * (2.0 * a[s] - 5.0 * b[s] + 4.0 * c[s] - d[s] + t * (3.0 * (b[s] - c[s]) + d[s] - a[s]))))
     }
+}
 
-    /// The nearest note of the scale.
-    fn nearest(&self, pitch: f64, root: usize, scale: usize) -> f64 {
-        // the one that has no notes of its own has them all
-        let mask = MASKS.get(scale).copied().unwrap_or(0xfff);
-        let middle = pitch.round() as i32;
-        (middle - 6..=middle + 6).filter(|n| mask >> (n - root as i32).rem_euclid(12) & 1 == 1).map(|n| n as f64).min_by(|a, b| (a - pitch).abs().total_cmp(&(b - pitch).abs())).unwrap_or(middle as f64)
-    }
+/// The nearest note of the scale.
+pub(super) fn nearest(pitch: f64, root: usize, scale: usize) -> f64 {
+    // the one that has no notes of its own has them all
+    let mask = MASKS.get(scale).copied().unwrap_or(0xfff);
+    let middle = pitch.round() as i32;
+    (middle - 6..=middle + 6).filter(|n| mask >> (n - root as i32).rem_euclid(12) & 1 == 1).map(|n| n as f64).min_by(|a, b| (a - pitch).abs().total_cmp(&(b - pitch).abs())).unwrap_or(middle as f64)
 }
 
 impl Processor for Tuner {
@@ -214,32 +255,11 @@ impl Processor for Tuner {
                 singers.iter_mut().filter(|s| s.key == e.pitch).for_each(|s| s.on = false);
             }
         }
-        for i in 0..BLOCK {
-            self.data[(self.at + i) % SIZE] = [l[i], r[i]];
-        }
-        let start = self.at;
-        self.at += BLOCK;
-        self.since += BLOCK;
-        if self.since >= 256 {
-            self.since = 0;
-            self.hear(cx.sr);
-        }
-        // a mark in each turn, where the voice is the loudest near where it should be
-        let period = if self.period > 0.0 { self.period } else { cx.sr / 150.0 };
-        while self.marks[self.marked] + period * 1.5 < self.at as f64 {
-            let next = (self.marks[self.marked] + period).max(self.at as f64 - 3.0 * period);
-            let wide = if self.period > 0.0 { period * 0.2 } else { 0.0 };
-            let from = (next - wide).max(0.0) as usize;
-            let mark = (from..=(next + wide) as usize).max_by(|a, b| self.mono(*a).total_cmp(&self.mono(*b))).unwrap_or(next as usize) as f64;
-            // it does not jump: half of the way
-            let mark = if self.period > 0.0 { next + (mark - next) * 0.5 } else { next };
-            self.marked = (self.marked + 1) % self.marks.len();
-            self.marks[self.marked] = mark;
-        }
+        let (start, period) = self.ear.listen(l, r, cx.sr);
         let block = BLOCK as f64 / cx.sr;
         let mut sung = 0.0;
-        if self.period > 0.0 {
-            sung = 69.0 + 12.0 * (cx.sr / self.period / 440.0).log2();
+        if self.ear.period > 0.0 {
+            sung = self.ear.sung(cx.sr);
             if (sung - self.smooth).abs() > 1.0 {
                 self.smooth = sung;
             }
@@ -248,7 +268,7 @@ impl Processor for Tuner {
                 Some(key) if g(P::notes) < 0.5 => *key as f64,
                 _ => {
                     // it does not doubt between two notes
-                    let new = self.nearest(self.smooth, g(P::root) as usize, g(P::scale) as usize);
+                    let new = nearest(self.smooth, g(P::root) as usize, g(P::scale) as usize);
                     if (new - self.smooth).abs() + 0.15 < (self.target - self.smooth).abs() { new } else { self.target }
                 }
             };
@@ -266,8 +286,8 @@ impl Processor for Tuner {
         for n in 0..self.singers.len() {
             let mut s = self.singers[n];
             let up = if n == 0 { shift } else { s.key as f64 - sung + cx.bend };
-            let ratio = if self.period > 0.0 { (up / 12.0).exp2().clamp(0.2, 5.0) } else { 1.0 };
-            let goal = if n == 0 { loud(main) } else if adding && s.on && self.period > 0.0 { loud(voices) } else { 0.0 };
+            let ratio = if self.ear.period > 0.0 { (up / 12.0).exp2().clamp(0.2, 5.0) } else { 1.0 };
+            let goal = if n == 0 { loud(main) } else if adding && s.on && self.ear.period > 0.0 { loud(voices) } else { 0.0 };
             if n > 0 && goal == 0.0 && s.level < 1e-4 {
                 continue;
             }
@@ -280,14 +300,14 @@ impl Processor for Tuner {
                     s.wait += every.max(8.0);
                     let slot = s.grains.iter().position(|g| !g.on).unwrap_or(0);
                     // the one that goes through the exit at this moment
-                    let middle = self.near((start + i) as f64 - LATE as f64);
+                    let middle = self.ear.near((start + i) as f64 - LATE as f64);
                     let half = period.min(LATE as f64 * 0.62 / formant.max(1.0));
                     s.grains[slot] = Grain { middle, half, turn: -1.0, by: 1.0 / half, on: true };
                 }
                 let mut sum = [0.0; 2];
                 for grain in s.grains.iter_mut().filter(|g| g.on) {
                     let w = 0.5 + 0.5 * (grain.turn * PI).cos();
-                    let x = self.read(grain.middle + grain.turn * grain.half * formant);
+                    let x = self.ear.read(grain.middle + grain.turn * grain.half * formant);
                     sum = [sum[0] + x[0] * w, sum[1] + x[1] * w];
                     grain.turn += grain.by;
                     grain.on = grain.turn < 1.0;
@@ -300,17 +320,17 @@ impl Processor for Tuner {
             self.singers[n] = s;
         }
         for (i, dry) in self.level.to(loud(dry), BLOCK).enumerate() {
-            let own = self.data[(start + i + SIZE - LATE) % SIZE];
+            let own = self.ear.ago(start + i);
             (out[0].l[i], out[0].r[i]) = (y[0][i] + own[0] * dry, y[1][i] + own[1] * dry);
         }
-        let cv = if self.period > 0.0 { sung - 60.0 } else { 0.0 };
+        let cv = if self.ear.period > 0.0 { sung - 60.0 } else { 0.0 };
         out[1].l.fill(cv);
         out[1].r.fill(cv);
     }
 
     /// What is sung and where it goes, as notes.
     fn tell(&self, said: &mut [f64; SAID]) {
-        if self.period > 0.0 {
+        if self.ear.period > 0.0 {
             (said[0], said[1]) = (self.smooth, self.target);
         }
     }

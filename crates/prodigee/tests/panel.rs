@@ -594,6 +594,17 @@ fn effects_are_plugged_in_where_they_are_asked() {
     h.get_by_label("Remove tape1").click();
     h.run_steps(3);
     assert_eq!(into(&h, "bass_ch", "in"), "echo.out");
+    // who sings in chorus hears the chosen track, and has a track and a channel
+    h.get_by_label("track bass").click();
+    h.run_steps(2);
+    h.get_by_label("Add").click();
+    h.run_steps(3);
+    h.get_by_label("bass").click();
+    h.run_steps(3);
+    h.get_by_label("Harmonizer").click();
+    h.run_steps(5);
+    assert_eq!((into(&h, "harmony1", "in"), into(&h, "harmony1_ch", "in"), into(&h, "bass_ch", "in")), ("echo.out".into(), "harmony1.out".into(), "echo.out".into()));
+    assert!(h.query_by_label("track harmony1").is_some());
 }
 
 /// Each effect with a screen, with the song going through it.
