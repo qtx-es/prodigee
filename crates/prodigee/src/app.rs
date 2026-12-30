@@ -271,6 +271,14 @@ impl App {
         Self::with(ctx, project, Takes::new(), None)
     }
 
+    /// The same, with the recordings of the song, and already playing from there.
+    pub fn plays(ctx: &Context, project: Project, takes: Takes, from: f32) -> Self {
+        let mut app = Self::with(ctx, project, takes, None);
+        app.audio.controller.seek(from);
+        app.audio.controller.play();
+        app
+    }
+
     fn with(ctx: &Context, project: Project, takes: Takes, path: Option<PathBuf>) -> Self {
         crate::look::letters(ctx);
         let project = disarmed(project);

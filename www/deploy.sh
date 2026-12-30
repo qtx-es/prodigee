@@ -7,4 +7,5 @@ cd "$(dirname "$0")"
 : "${WEB:?}"
 [ -f songs/continue.mp3 ] || { echo "The songs are missing: run ./songs.sh first" >&2; exit 1; }
 ./build-changelog.py
+./build-modules.py
 rsync -rltvz --delete --chmod=D755,F644 "$@" --exclude '*.sh' --exclude '*.py' --exclude 'apache.conf' --exclude '.well-known' ./ "$WEB"

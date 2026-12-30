@@ -10,7 +10,7 @@ whole song and a classic mixing desk. Native, in Rust.</p>
 <p align="center"><a href="https://prodigee.qtx.es/#listen"><b>▶ Listen to the demo songs</b></a> · <a href="https://prodigee.qtx.es/"><b>prodigee.qtx.es</b></a> · <a href="https://github.com/qtx-es/prodigee/releases/download/v0.1.0/prodigee-0.1.0-linux-x86_64.tar.gz"><b>⬇ Download 0.1.0 for Linux</b></a></p>
 
 <p align="center"><sub>Version 0.1.0 · more than 90 modules · 77 recorded instruments · 64 bits · up to 7.1.4 · CLAP, VST3, VST2, LV2 and LADSPA · MIT or Apache-2.0</sub><br>
-<a href="https://github.com/qtx-es/prodigee/releases/latest">Releases</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="#-build-it">Build it</a> · <a href="#using-it">Using it</a> · <a href="#singer">Singer</a> · <a href="#real-guitar">Real Guitar</a> · <a href="#how-it-is-made">How it is made</a> · <a href="#%EF%B8%8F-licence">Licence</a></p>
+<a href="https://github.com/qtx-es/prodigee/releases/latest">Releases</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="#%EF%B8%8F-some-of-its-modules">Modules</a> · <a href="#-build-it">Build it</a> · <a href="#using-it">Using it</a> · <a href="#singer">Singer</a> · <a href="#real-guitar">Real Guitar</a> · <a href="#how-it-is-made">How it is made</a> · <a href="#%EF%B8%8F-licence">Licence</a></p>
 
 <p align="center"><a href="https://prodigee.qtx.es/"><img src="www/img/walnut_rack.webp" alt="prodigee with a drum kit in the rack and a blues in the sequencer" width="860"></a></p>
 
@@ -21,6 +21,53 @@ whole song and a classic mixing desk. Native, in Rust.</p>
 | <img src="www/img/default_cables.webp" alt="The back of the rack, with its cables" width="280"> | <img src="www/img/default_desk.webp" alt="The mixing desk" width="280"> | <img src="www/img/aphelion_rack.webp" alt="The rack in the theme Aphelion" width="280"> |
 
 </div>
+
+## 🎚️ Some of its modules
+
+Each one has its own face, here in two of the themes: Walnut, of wood and metal, and Aphelion, of dark glass. There are 51 in [prodigee.qtx.es/modules.html](https://prodigee.qtx.es/modules.html).
+
+<table>
+<tr>
+<td width="50%" valign="top"><a href="www/img/modules/equalizer_walnut.webp"><img src="www/img/modules/equalizer_walnut.webp" alt="Equalizer"></a><br><b>Equalizer.</b> 24 bands, dynamic as a whole or frequency by frequency, without delay or of linear phase.</td>
+<td width="50%" valign="top"><a href="www/img/modules/compressor_aphelion.webp"><img src="www/img/modules/compressor_aphelion.webp" alt="Compressor"></a><br><b>Compressor.</b> Clean, glue, opto, fet and light. The threshold is dragged over the last seconds.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="www/img/modules/multiband_aphelion.webp"><img src="www/img/modules/multiband_aphelion.webp" alt="Multiband"></a><br><b>Multiband.</b> Three bands that turn down and lift, over the spectrum.</td>
+<td width="50%" valign="top"><a href="www/img/modules/reverb_walnut.webp"><img src="www/img/modules/reverb_walnut.webp" alt="Reverb"></a><br><b>Reverb.</b> Sixteen lines, five spaces, and how long each frequency lasts, drawn by hand.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="www/img/modules/heat_walnut.webp"><img src="www/img/modules/heat_walnut.webp" alt="Multiband Drive"></a><br><b>Multiband Drive.</b> Lows, mids and highs, each with its own dirt, of eighteen curves.</td>
+<td width="50%" valign="top"><a href="www/img/modules/limiter_aphelion.webp"><img src="www/img/modules/limiter_aphelion.webp" alt="Limiter"></a><br><b>Limiter.</b> It sees what comes, and measures the peaks between samples and the loudness in LUFS.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="www/img/modules/filter_aphelion.webp"><img src="www/img/modules/filter_aphelion.webp" alt="Moving Filter"></a><br><b>Moving Filter.</b> Two filters that an LFO in time and the level of the sound move.</td>
+<td width="50%" valign="top"><a href="www/img/modules/deesser_walnut.webp"><img src="www/img/modules/deesser_walnut.webp" alt="De-esser"></a><br><b>De-esser.</b> It compares the esses with the voice: the same in a whisper and in a shout.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="www/img/modules/neighbours_walnut.webp"><img src="www/img/modules/neighbours_walnut.webp" alt="Loud Neighbours"></a><br><b>Loud Neighbours.</b> A recorded kit with its three pairs of microphones: hit the drums, move the faders.</td>
+<td width="50%" valign="top"><a href="www/img/modules/amp_aphelion.webp"><img src="www/img/modules/amp_aphelion.webp" alt="Amps and Cabinets"></a><br><b>Amps and Cabinets.</b> Valve by valve from their circuits, and two microphones dragged before the cone.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="www/img/modules/weather_aphelion.webp"><img src="www/img/modules/weather_aphelion.webp" alt="Bad Weather"></a><br><b>Bad Weather.</b> Three distortions in any order, with a feedback that is tuned to a note.</td>
+<td width="50%" valign="top"><a href="www/img/modules/skies_walnut.webp"><img src="www/img/modules/skies_walnut.webp" alt="Nine Skies"></a><br><b>Nine Skies.</b> Spaces that are not rooms: a horizon without walls, plates of gold, a cloud.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="www/img/modules/merry_walnut.webp"><img src="www/img/modules/merry_walnut.webp" alt="Merry-go-round"></a><br><b>Merry-go-round.</b> A horn and a drum that turn, each one with its weight.</td>
+<td width="50%" valign="top"><a href="www/img/modules/ladders_aphelion.webp"><img src="www/img/modules/ladders_aphelion.webp" alt="Two Ladders"></a><br><b>Two Ladders.</b> Two voices at another pitch, with a feedback that makes them climb.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="www/img/modules/crossroads_aphelion.webp"><img src="www/img/modules/crossroads_aphelion.webp" alt="Crossroads"></a><br><b>Crossroads.</b> Four layers and a point that goes among them.</td>
+<td width="50%" valign="top"><a href="www/img/modules/lightyear_walnut.webp"><img src="www/img/modules/lightyear_walnut.webp" alt="Lightyear"></a><br><b>Lightyear.</b> 256 sines, moved together by a lens.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="www/img/modules/progress_walnut.webp"><img src="www/img/modules/progress_walnut.webp" alt="What Comes Next"></a><br><b>What Comes Next.</b> Chords that say which ones go well after them.</td>
+<td width="50%" valign="top"><a href="www/img/modules/four_minds_aphelion.webp"><img src="www/img/modules/four_minds_aphelion.webp" alt="Four Minds"></a><br><b>Four Minds.</b> Four generators, each one at its pace.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="www/img/modules/singer_aphelion.webp"><img src="www/img/modules/singer_aphelion.webp" alt="Singer"></a><br><b>Singer.</b> Twelve voices that sing the words of the notes, in English and in Spanish.</td>
+<td width="50%" valign="top"><a href="www/img/modules/rosin_walnut.webp"><img src="www/img/modules/rosin_walnut.webp" alt="Rosin"></a><br><b>Rosin.</b> A bow that catches the string: where it goes, and how much it weighs.</td>
+</tr>
+</table>
 
 ## 🎛️ Build it
 

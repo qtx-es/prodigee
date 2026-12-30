@@ -20,8 +20,9 @@
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preload" href="fonts/jetbrains-mono-bold.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=2">
+<link rel="stylesheet" href="style.css?v=3">
 <script src="player.js?v=1" defer></script>
+<script src="gallery.js?v=1" defer></script>
 </head>
 <body>
 
@@ -31,6 +32,7 @@
     <nav aria-label="Sections">
       <a href="#listen">Listen</a>
       <a href="#features">Features</a>
+      <a href="#modules">Modules</a>
       <a href="#looks">Looks</a>
       <a href="#install">Install</a>
       <a href="changelog.html">Changelog</a>
@@ -144,6 +146,48 @@
       <article class="card"><h3>Open to other programs</h3>
         <p>It speaks the Model Context Protocol, so an assistant can work in the song that you have open. Only if you turn it on, and only inside of your computer.</p></article>
     </div>
+  </div>
+</section>
+
+<section id="modules" class="section">
+  <div class="wrap">
+    <p class="kicker">Modules</p>
+    <h2>Each one with its own face.</h2>
+    <p class="sub">Machines of wood and metal in Walnut, dark glass and thin lines in Aphelion. These were playing when their picture was taken.</p>
+    <div class="switch" role="group" aria-label="Theme of the pictures" hidden><button type="button" data-theme="walnut" aria-pressed="true">Walnut</button><button type="button" data-theme="aphelion" aria-pressed="false">Aphelion</button></div>
+    <div class="modules">
+      <figure><a href="img/modules/equalizer_walnut.webp"><img loading="lazy" src="img/modules/equalizer_walnut.webp" width="1440" height="837" alt="Equalizer: its panel in the rack"></a>
+        <figcaption><b>Equalizer</b> 24 bands, dynamic as a whole or frequency by frequency, without delay or of linear phase.</figcaption></figure>
+      <figure><a href="img/modules/neighbours_walnut.webp"><img loading="lazy" src="img/modules/neighbours_walnut.webp" width="1440" height="1338" alt="Loud Neighbours: its panel in the rack"></a>
+        <figcaption><b>Loud Neighbours</b> A recorded kit with its three pairs of microphones: hit the drums, move the faders.</figcaption></figure>
+      <figure><a href="img/modules/multiband_walnut.webp"><img loading="lazy" src="img/modules/multiband_walnut.webp" width="1440" height="609" alt="Multiband: its panel in the rack"></a>
+        <figcaption><b>Multiband</b> Three bands that turn down and lift, over the spectrum.</figcaption></figure>
+      <figure><a href="img/modules/reverb_walnut.webp"><img loading="lazy" src="img/modules/reverb_walnut.webp" width="1440" height="559" alt="Reverb: its panel in the rack"></a>
+        <figcaption><b>Reverb</b> Sixteen lines, five spaces, and how long each frequency lasts, drawn by hand.</figcaption></figure>
+      <figure><a href="img/modules/amp_walnut.webp"><img loading="lazy" src="img/modules/amp_walnut.webp" width="1440" height="708" alt="Amps and Cabinets: its panel in the rack"></a>
+        <figcaption><b>Amps and Cabinets</b> Valve by valve from their circuits, and two microphones dragged before the cone.</figcaption></figure>
+      <figure><a href="img/modules/progress_walnut.webp"><img loading="lazy" src="img/modules/progress_walnut.webp" width="1440" height="670" alt="What Comes Next: its panel in the rack"></a>
+        <figcaption><b>What Comes Next</b> Chords that say which ones go well after them.</figcaption></figure>
+      <figure><a href="img/modules/compressor_walnut.webp"><img loading="lazy" src="img/modules/compressor_walnut.webp" width="1440" height="414" alt="Compressor: its panel in the rack"></a>
+        <figcaption><b>Compressor</b> Clean, glue, opto, fet and light. The threshold is dragged over the last seconds.</figcaption></figure>
+      <figure><a href="img/modules/weather_walnut.webp"><img loading="lazy" src="img/modules/weather_walnut.webp" width="1440" height="953" alt="Bad Weather: its panel in the rack"></a>
+        <figcaption><b>Bad Weather</b> Three distortions in any order, with a feedback that is tuned to a note.</figcaption></figure>
+      <figure><a href="img/modules/crossroads_walnut.webp"><img loading="lazy" src="img/modules/crossroads_walnut.webp" width="1440" height="1321" alt="Crossroads: its panel in the rack"></a>
+        <figcaption><b>Crossroads</b> Four layers and a point that goes among them.</figcaption></figure>
+      <figure><a href="img/modules/four_minds_walnut.webp"><img loading="lazy" src="img/modules/four_minds_walnut.webp" width="1440" height="653" alt="Four Minds: its panel in the rack"></a>
+        <figcaption><b>Four Minds</b> Four generators, each one at its pace.</figcaption></figure>
+      <figure><a href="img/modules/merry_walnut.webp"><img loading="lazy" src="img/modules/merry_walnut.webp" width="1440" height="437" alt="Merry-go-round: its panel in the rack"></a>
+        <figcaption><b>Merry-go-round</b> A horn and a drum that turn, each one with its weight.</figcaption></figure>
+      <figure><a href="img/modules/heat_walnut.webp"><img loading="lazy" src="img/modules/heat_walnut.webp" width="1440" height="609" alt="Multiband Drive: its panel in the rack"></a>
+        <figcaption><b>Multiband Drive</b> Lows, mids and highs, each with its own dirt, of eighteen curves.</figcaption></figure>
+      <figure><a href="img/modules/singer_walnut.webp"><img loading="lazy" src="img/modules/singer_walnut.webp" width="1440" height="576" alt="Singer: its panel in the rack"></a>
+        <figcaption><b>Singer</b> Twelve voices that sing the words of the notes, in English and in Spanish.</figcaption></figure>
+      <figure><a href="img/modules/limiter_walnut.webp"><img loading="lazy" src="img/modules/limiter_walnut.webp" width="1440" height="414" alt="Limiter: its panel in the rack"></a>
+        <figcaption><b>Limiter</b> It sees what comes, and measures the peaks between samples and the loudness in LUFS.</figcaption></figure>
+      <figure><a href="img/modules/skies_walnut.webp"><img loading="lazy" src="img/modules/skies_walnut.webp" width="1440" height="516" alt="Nine Skies: its panel in the rack"></a>
+        <figcaption><b>Nine Skies</b> Spaces that are not rooms: a horizon without walls, plates of gold, a cloud.</figcaption></figure>
+    </div>
+    <p class="cta more"><a class="btn primary" href="modules.html">See 51 of them</a></p>
   </div>
 </section>
 
