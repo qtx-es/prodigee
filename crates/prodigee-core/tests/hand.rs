@@ -222,7 +222,7 @@ fn a_loop_plays_each_stroke_once() {
 
 #[test]
 fn a_whole_song_is_thought_quickly() {
-    let (p, _) = (SONGS.iter().find(|s| s.name == "Ten feet of wire").unwrap().make)();
+    let (p, _) = (SONGS.iter().find(|s| s.name == "How I Could just Cure a Man").unwrap().make)();
     let m = p.modules.iter().find(|m| m.id == "left").unwrap();
     assert_eq!(asks(m)[0], 1.0, "the demo songs are played by somebody");
     let clips: Vec<(f64, Vec<Note>)> = m.clips.iter().map(|c| (c.start as f64, if let Content::Notes(n) = &c.content { n.clone() } else { Vec::new() })).collect();
@@ -240,9 +240,9 @@ fn both_hands() {
     let folder = std::env::var("HAND").expect("HAND=folder");
     let folder = Path::new(&folder);
     let parts: [(&str, &str, f32, f32, &[&str], &[&str]); 3] = [
-        ("riff", "Ten feet of wire", 64.0, 128.0, &["left", "right"], &["left_ch", "right_ch", "drums_ch"]),
-        ("quiet", "Ten feet of wire", 768.0, 128.0, &["clean"], &["clean_ch", "bass_ch"]),
-        ("lead", "Ten feet of wire", 896.0, 128.0, &["lead"], &["lead_ch"]),
+        ("riff", "How I Could just Cure a Man", 128.0, 128.0, &["left", "right"], &["left_ch", "right_ch", "drums_ch"]),
+        ("quiet", "How I Could just Cure a Man", 1024.0, 128.0, &["clean"], &["clean_ch", "bass_ch"]),
+        ("lead", "How I Could just Cure a Man", 896.0, 128.0, &["lead"], &["lead_ch"]),
     ];
     std::thread::scope(|s| {
         for (name, song, from, steps, guitars, keep) in parts {

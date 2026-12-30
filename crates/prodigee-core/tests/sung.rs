@@ -136,7 +136,7 @@ fn who_sings_changes_and_the_words_do_not() {
 /// Who opens a song that is already open does not change what is sounding.
 #[test]
 fn opening_a_song_does_not_change_what_was_sung() {
-    let song = prodigee_core::songs::SONGS.iter().find(|s| s.name == "Teeth of gold").unwrap();
+    let song = prodigee_core::songs::SONGS.iter().find(|s| s.name == "Slow lightning").unwrap();
     let (p, takes) = (song.make)();
     let sung = || -> Vec<_> { sung::all(&p).iter().map(|q| sung::get(q.key).unwrap()).collect() };
     let before = sung();

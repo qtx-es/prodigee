@@ -1,6 +1,6 @@
 //! 126 bpm, F minor, 96 bars.
 
-use super::{N, Song, chords, hits, moved};
+use super::{N, Song, chords, hits, moved, softer};
 use crate::project::Project;
 use crate::take::Takes;
 use serde_json::json;
@@ -20,6 +20,13 @@ const HOOK: [N; 34] = [
     (96.0, 79, 6.0, 0.95), (102.0, 75, 6.0, 0.85), (108.0, 72, 4.0, 0.8),
     (112.0, 75, 6.0, 0.9), (118.0, 77, 2.0, 0.8), (120.0, 79, 4.0, 0.9), (124.0, 75, 2.0, 0.8), (126.0, 72, 2.0, 0.75),
 ];
+
+/// A verse, two bars for each line, in eighths: faster than that the words are lost.
+const STEPS: [(f32, f32); 10] = [(0.0, 3.7), (4.0, 1.8), (6.0, 1.8), (8.0, 3.7), (12.0, 1.8), (14.0, 1.8), (16.0, 3.7), (20.0, 1.8), (22.0, 1.8), (24.0, 6.5)];
+const LINES: [[u8; 10]; 4] = [[68, 68, 67, 65, 63, 63, 65, 63, 61, 60], [67, 67, 67, 70, 67, 65, 67, 65, 63, 67], [68, 68, 70, 72, 70, 68, 70, 68, 67, 65], [68, 67, 65, 67, 63, 63, 65, 67, 68, 67]];
+/// When there is only a window.
+const STILL: [(f32, f32); 6] = [(0.0, 5.7), (6.0, 1.8), (8.0, 1.8), (10.0, 5.7), (16.0, 1.8), (18.0, 11.0)];
+const GLASS: [[u8; 6]; 4] = [[65, 63, 61, 68, 67, 65], [67, 65, 63, 70, 68, 67], [68, 67, 65, 72, 70, 68], [67, 65, 63, 67, 68, 72]];
 
 pub fn song() -> (Project, Takes) {
     let mut s = Song::default();
@@ -171,6 +178,8 @@ fn harmony(s: &mut Song) {
     s.add("channel", "mouth_ch", "", json!({"level": 2, "send1": -16, "send3": -16, "hpf_on": "on", "hpf": 200}));
     s.chain("strings mouth mouth_ch");
     s.wire("perc.out>mouth.modulator");
+    // the drums stop speaking when she does
+    s.moves("mouth_ch", "level", &[(0.0, -5.0), (640.0, -5.0)]);
     s.wire("drums.kick>saws_pump.sidechain drums.kick>pluck_pump.sidechain");
 
     let long = chords(32.0, 0.75, &CHORDS);
@@ -223,6 +232,37 @@ fn voices(s: &mut Song) {
     s.add("channel", "chop_ch", "", json!({"level": 1.5, "send2": -12, "hpf_on": "on", "hpf": 220}));
     s.chain("chop chop_echo chop_ch");
     s.add("chords", "singers", "Triads", json!({"key": "F", "scale": "minor", "voices": 3, "lead": "on"}));
+    // somebody sings it: she walks in the verses and lets go in the storm
+    s.add("singer", "voice", "June, one take", json!({"force": 0.5, "vel": 1, "scoop": 0.35, "human": 0.5, "vibrato": 0.25, "level": -3}));
+    s.turns("voice", "force", &[(0.0, 0.5), (510.0, 0.3), (766.0, 0.9), (1022.0, 0.3), (1150.0, 0.95), (1406.0, 0.25)]);
+    s.add("mic", "voice_mic", "Air for a pop voice", json!({}));
+    s.turns("voice_mic", "near", &[(0.0, 9.0), (510.0, 4.0), (766.0, 16.0), (1022.0, 5.0), (1150.0, 16.0), (1406.0, 4.0)]);
+    s.add("comp", "voice_comp", "Voice, even", json!({}));
+    s.add("harmony", "voice_all", "", json!({"way": "the notes as written", "key": "F", "scale": "minor", "people": 3, "human": 0.6, "spread": 1, "voices": -6}));
+    s.add("echo", "voice_echo", "Dotted and dark", json!({"mix": 0.14}));
+    s.add("channel", "voice_ch", "", json!({"level": 0, "send1": -16, "send2": -22, "hpf_on": "on", "hpf": 150, "hmf": 1.5, "hmf_freq": 3000}));
+    s.chain("voice voice_mic voice_comp voice_all voice_echo voice_ch");
+    let verse: Vec<N> = LINES.iter().enumerate().flat_map(|(i, l)| STEPS.iter().zip(l).map(move |(&(x, len), p)| (i as f32 * 32.0 + x, *p, len, if len > 3.0 { 0.86 } else { 0.72 }))).collect();
+    s.clip("voice", "Street", 16.0 * BAR, 8.0 * BAR, 0.0, &verse);
+    s.says("voice", "Rain on the roof of a car that I know, all the red lights are a reason to go. I keep the window a little undone, so I can hear when the city's begun.");
+    s.clip("voice", "Street", 24.0 * BAR, 8.0 * BAR, 0.0, &verse);
+    s.says("voice", "Somebody's laughing on thirty one floors, all of those windows and none of them yours. I've got a number I never let ring, so I just drive till the streetlights all sing.");
+    let glass: Vec<N> = GLASS.iter().enumerate().flat_map(|(i, l)| STILL.iter().zip(l).map(move |(&(x, len), p)| (i as f32 * 32.0 + x, *p, len, if len > 3.0 { 0.75 } else { 0.62 }))).collect();
+    s.clip("voice", "Window", 32.0 * BAR, 8.0 * BAR, 0.0, &glass);
+    s.says("voice", "Hold me until it breaks, wait for the sky to fall. Somebody calls your name, nobody else at all.");
+    const STORM: &str = "Neon weather on my skin, and we run until the lights go out, and you say my name into the thunder, hold on tight till the morning comes.";
+    let sung: Vec<N> = HOOK.iter().map(|&(x, p, l, v)| (x, p - 12, l, v)).collect();
+    // three of them under it, close: they move as little as they can
+    let under = chords(32.0, 0.8, &[&[56, 60, 65], &[58, 63, 67], &[56, 60, 65], &[56, 60, 63]]);
+    for at in [48.0, 56.0, 72.0, 80.0] {
+        s.clip("voice", "Storm", at * BAR, 8.0 * BAR, 0.0, &sung);
+        s.says("voice", STORM);
+        s.clip("voice_all", "Storm", at * BAR, 8.0 * BAR, 0.0, &under);
+    }
+    s.moves("voice_all", "voices", &[(0.0, -9.0), (56.0 * BAR - 1.0, -9.0), (56.0 * BAR, -5.0), (72.0 * BAR, -6.0), (80.0 * BAR, -4.0)]);
+    s.clip("voice", "Last light", 90.0 * BAR, 4.0 * BAR, 0.0, &softer(&sung[..7], 0.7));
+    s.says("voice", "Neon weather on my skin.");
+    s.moves("voice_ch", "level", &[(0.0, 2.5), (510.0, 2.5), (512.0, 1.0), (766.0, 1.0), (768.0, -3.2), (1022.0, -3.2), (1150.0, -4.0), (1406.0, -4.0), (1408.0, -1.0)]);
     s.add("choir", "choir", "Women ah", json!({}));
     s.add("channel", "choir_ch", "", json!({"level": -9, "send1": -10, "send2": -16, "hpf_on": "on", "hpf": 200}));
     s.wire("singers.notes>choir.notes choir.out>choir_ch.in");
@@ -236,7 +276,7 @@ fn voices(s: &mut Song) {
     }
     // where in the sample each piece starts: from oo to ah and back
     s.moves("chop", "a_shape", &[(128.0, 0.0), (192.0, 0.3), (256.0, 0.05), (384.0, 0.1), (480.0, 0.5), (1024.0, 0.2), (1136.0, 0.6), (1408.0, 0.1), (1500.0, 0.5)]);
-    s.clip("lead", "Hook", 48.0 * BAR, 8.0 * BAR, 0.0, &HOOK);
+    // the machine waits until she has said it once, and then goes with her
     s.clip("lead", "Hook", 56.0 * BAR, 8.0 * BAR, 0.0, &HOOK);
     s.clip("lead", "Hook", 72.0 * BAR, 16.0 * BAR, 128.0, &HOOK);
     let soft: Vec<N> = HOOK.iter().map(|&(a, p, l, v)| (a, p - 12, l, v * 0.6)).collect();
@@ -282,6 +322,7 @@ fn effects(s: &mut Song) {
     s.color(1, "drums perc boom");
     s.color(4, "bass sub growl");
     s.color(7, "saws pluck cloud piano strings");
-    s.color(10, "lead chop choir");
+    s.moves("lead_ch", "level", &[(0.0, 1.0), (766.0, 1.0), (768.0, -6.0), (1406.0, -6.0)]);
+    s.color(10, "voice voice_all lead chop choir");
     s.color(13, "riser swell");
 }

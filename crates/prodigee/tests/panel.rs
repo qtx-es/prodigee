@@ -16,6 +16,19 @@ fn open(project: Project) -> Harness<'static, App> {
     sized(project, 1900.0)
 }
 
+/// The band and so many more that not all of the strips fit.
+fn crowd() -> Harness<'static, App> {
+    let mut p = band();
+    let more: Vec<_> = (0..14).map(|i| serde_json::json!({"op": "add", "kind": "channel", "id": format!("more{i}_ch")})).collect();
+    p.apply(&serde_json::from_value::<Vec<prodigee_core::ops::Op>>(serde_json::Value::from(more)).unwrap()).unwrap();
+    sized(p, 900.0)
+}
+
+/// A song with a whole band.
+fn band() -> Project {
+    (prodigee_core::songs::SONGS.iter().find(|s| s.name.starts_with("How I")).unwrap().make)().0
+}
+
 fn sized(project: Project, tall: f32) -> Harness<'static, App> {
     let mut h = Harness::builder().with_size(vec2(1440.0, tall)).with_step_dt(1.0 / 60.0).build_eframe(move |cx| App::plain(&cx.egui_ctx, project));
     // any test can be seen with another theme
@@ -1875,9 +1888,9 @@ fn the_demo_songs_open() {
     h.run_steps(2);
     h.get_by_label_contains("Demo songs").click();
     h.run_steps(3);
-    h.get_by_label("Seven lanterns").click();
+    h.get_by_label("The weight of snow").click();
     h.run_steps(3);
-    assert!(h.state().project().module("flute").is_some());
+    assert!(h.state().project().module("cello").is_some());
     assert!(h.get_all_by_label_contains("load ").count() > 0);
 }
 
@@ -2590,7 +2603,7 @@ fn the_rack_goes_with_the_tracks() {
 /// One click chooses a track in the three places, and two go to the other place.
 #[test]
 fn the_rack_the_mixer_and_the_tracks_go_together() {
-    let mut h = sized((prodigee_core::songs::SONGS[3].make)().0, 900.0);
+    let mut h = sized(band(), 900.0);
     let before = h.state().project().clone();
     let mixer = |h: &Harness<App>| h.query_by_label("out strip").is_some();
     // the button to go is in the chosen track, so it says which one it is
@@ -2633,7 +2646,7 @@ fn the_rack_the_mixer_and_the_tracks_go_together() {
 /// An effect is of its track: a click on it chooses the track, and the rack stays.
 #[test]
 fn an_effect_chooses_its_track() {
-    let mut h = sized((prodigee_core::songs::SONGS[3].make)().0, 3000.0);
+    let mut h = sized(band(), 3000.0);
     let project = h.state().project().clone();
     let tracks: Vec<String> = project.modules.iter().filter(|m| m.spec().track != prodigee_core::catalog::Track::None).map(|m| m.id.clone()).collect();
     let mut tried = 0;
@@ -2702,7 +2715,7 @@ fn wheel(h: &mut Harness<App>, at: Pos2, delta: eframe::egui::Vec2) {
 /// All the strips can be reached with a wheel that only goes up and down.
 #[test]
 fn the_desk_goes_to_the_right() {
-    let mut h = sized((prodigee_core::songs::SONGS[3].make)().0, 900.0);
+    let mut h = crowd();
     h.key_press(Key::F5);
     h.run_steps(4);
     let left = |h: &Harness<App>| rect(h, "drums_ch strip").left();
@@ -2768,11 +2781,11 @@ fn modules_are_dragged_to_their_place() {
 /// A track goes with all that is plugged after it, and the desk and the rack show it.
 #[test]
 fn tracks_are_dragged_with_their_chain() {
-    let mut h = sized((prodigee_core::songs::SONGS[3].make)().0, 900.0);
+    let mut h = crowd();
     let order = |h: &Harness<App>| h.state().project().modules.iter().map(|m| m.id.clone()).collect::<Vec<_>>();
     let before = order(&h);
     let at = |ids: &[String], id: &str| ids.iter().position(|m| m == id).unwrap();
-    let (from, to) = (rect(&h, "track drums"), rect(&h, "track bass"));
+    let (from, to) = (rect(&h, "track drums"), rect(&h, "track left"));
     drag(&mut h, from.left_center() + vec2(60.0, 0.0), to.left_center() + vec2(60.0, 12.0));
     h.run_steps(3);
     let after = order(&h);
@@ -2795,7 +2808,7 @@ fn tracks_are_dragged_with_their_chain() {
 
 #[test]
 fn what_is_new_is_chosen_and_seen() {
-    let mut h = sized((prodigee_core::songs::SONGS[3].make)().0, 900.0);
+    let mut h = sized(band(), 900.0);
     h.key_press(Key::A);
     h.run_steps(4);
     h.get_by_label("Look for something to add").type_text("electric gui");

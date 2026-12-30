@@ -40,9 +40,9 @@ pub fn song() -> (Project, Takes) {
     s.finish(json!({"glue": 0.25, "even": 0.2, "color": 0.15, "shine": 0.3, "mono": 80, "low": -0.5, "air": -3, "dense": 0.15, "gain": 4}));
     s.moves("out", "volume", &[(0.0, -1.0), (WEIGHT - 32.0, -1.0), (WEIGHT, 0.0), (THAW, 0.0), (END - 40.0, -1.0), (END - 1.0, -50.0)]);
     s.color(8, "light moons floor");
-    s.color(5, "cello six violins");
+    s.color(5, "cello six deep violins");
     s.color(11, "drops river");
-    s.color(2, "square brass voices drum");
+    s.color(2, "square horns brass voices drum");
     s.done()
 }
 
@@ -91,9 +91,9 @@ fn near(s: &mut Song) {
     s.moves("drops_ch", "y", &[(TRACKS, -0.9), (CELLO, 0.8), (RIVER, -0.6), (THAW, 0.8)]);
 
     // one person, very near
-    s.add("rosin", "cello", "Cello alone", json!({"hall": 0.05}));
+    s.lone("cello", "cello", json!({"attack": 0.06, "release": 0.5}), [-1.0, -0.08, -60.0, -12.0]);
     s.add("preamp", "cello_iron", "Only the iron", json!({}));
-    s.add("channel", "cello_ch", "", json!({"level": -3, "pan": -0.08, "send2": -12, "hpf_on": "on", "hpf": 55, "y": 0.9}));
+    s.set("cello_ch", json!({"hpf_on": "on", "hpf": 55, "y": 0.9}));
     s.chain("cello cello_iron cello_ch");
     s.clip("cello", "A cello in the barn", CELLO, 8.0 * BAR, 0.0, &SONGS);
     s.clip("cello", "It climbs", RIVER + 64.0, 4.0 * BAR, 0.0, &[(0.0, 57, 12.3, 0.7), (12.0, 60, 4.3, 0.7), (16.0, 62, 12.3, 0.8), (28.0, 64, 4.3, 0.8), (32.0, 65, 16.3, 0.9), (48.0, 67, 15.0, 0.95)]);
@@ -102,16 +102,21 @@ fn near(s: &mut Song) {
 }
 
 fn all(s: &mut Song) {
-    s.add("rosin", "six", "Six cellos", json!({"hall": 0.1}));
-    s.add("channel", "six_ch", "", json!({"level": -5, "pan": 0.35, "send2": -9, "hpf_on": "on", "hpf": 60, "y": 0.6}));
+    // the rest are people too, and they sit around who listens
+    s.lone("six", "cellos", json!({"attack": 0.2, "release": 0.8}), [-5.0, 0.35, -60.0, -9.0]);
+    s.set("six_ch", json!({"hpf_on": "on", "hpf": 60, "y": 0.6}));
+    s.real("deep", "basses", json!({"attack": 0.25, "release": 0.9}), [-5.0, 0.5, -60.0, -10.0]);
+    s.set("deep_ch", json!({"y": 0.3}));
     s.chain("six six_ch");
     let under: Vec<N> = ROOTS.iter().zip(CHORDS).enumerate().flat_map(|(i, (r, c))| [(i as f32 * 32.0, *r, 31.5, 0.75), (i as f32 * 32.0, c[1], 15.8, 0.6), (i as f32 * 32.0 + 16.0, c[2], 15.5, 0.65)]).collect();
     s.clip("six", "The river does not stop", RIVER, 22.0 * BAR, 128.0, &under);
     s.clip("six", "Drops", THAW, 4.0 * BAR, 0.0, &softer(&under, 0.7).into_iter().filter(|n| n.0 < 64.0).collect::<Vec<_>>());
 
-    s.add("rosin", "violins", "Small orchestra", json!({"attack": 0.25, "release": 0.6, "hall": 0.1}));
+    s.clip("deep", "The river does not stop", RIVER, 22.0 * BAR, 128.0, &ROOTS.iter().enumerate().map(|(i, r)| (i as f32 * 32.0, if *r < 36 { *r } else { r - 12 }, 31.5, 0.7)).collect::<Vec<_>>());
+
+    s.lone("violins", "violins", json!({"attack": 0.25, "release": 0.8}), [-5.0, 0.0, -16.0, -8.0]);
     s.add("exciter", "violins_air", "Strings of steel", json!({"air": 0.25}));
-    s.add("channel", "violins_ch", "", json!({"level": -5, "send1": -16, "send2": -8, "hpf_on": "on", "hpf": 160, "y": 0.4, "z": 0.3, "width": 1.2}));
+    s.set("violins_ch", json!({"hpf_on": "on", "hpf": 160, "y": 0.4, "z": 0.3, "width": 1.2}));
     s.chain("violins violins_air violins_ch");
     let above: Vec<N> = vec![
         (0.0, 77, 15.8, 0.8), (0.0, 69, 31.5, 0.65), (16.0, 76, 15.8, 0.8), (32.0, 74, 15.8, 0.8), (32.0, 65, 31.5, 0.65), (48.0, 77, 15.8, 0.85),
@@ -122,12 +127,12 @@ fn all(s: &mut Song) {
     s.clip("violins", "The roof holds", ROOF, 6.0 * BAR, 0.0, &softer(&above, 0.85).into_iter().filter(|n| n.0 < 96.0).collect::<Vec<_>>());
 
     // the river: short bows that never stop, on both sides
-    s.add("rosin", "river", "The bow jumps", json!({"hall": 0.1}));
-    s.add("channel", "river_ch", "", json!({"level": -8, "pan": -0.5, "send2": -10, "hpf_on": "on", "hpf": 110, "y": 0.1}));
+    s.lone("river", "violas_spic", json!({}), [-8.0, -0.5, -60.0, -10.0]);
+    s.set("river_ch", json!({"hpf_on": "on", "hpf": 110, "y": 0.1}));
     s.chain("river river_ch");
     let river: Vec<N> = CHORDS.iter().enumerate().flat_map(|(i, c)| (0..32).map(move |k| (i as f32 * 32.0 + k as f32, c[[0usize, 2, 1, 3, 2, 1][k % 6]], 0.8, 0.4 + 0.2 * ((k % 8 == 0) as u8 as f32) + 0.1 * ((k % 3 == 0) as u8 as f32)))).collect();
     s.clip("river", "The river does not stop", RIVER, 16.0 * BAR, 128.0, &river);
-    s.moves("river_ch", "level", &[(RIVER, -14.0), (RIVER + 64.0, -4.0), (WEIGHT, 0.0), (ROOF - 16.0, -2.0), (ROOF, -30.0)]);
+    s.moves("river_ch", "level", &[(RIVER, -6.0), (RIVER + 64.0, 1.0), (WEIGHT, 5.0), (ROOF - 16.0, 3.0), (ROOF, -30.0)]);
 
     // the wave: many saws, in every speaker
     s.add("steeple", "square", "The whole square sings", json!({}));
@@ -137,13 +142,16 @@ fn all(s: &mut Song) {
     s.clip("square", "The weight of snow", WEIGHT - 32.0, 16.0 * BAR, 0.0, &[moved(&CHORDS[3].iter().map(|p| (0.0, *p, 31.5, 0.5)).collect::<Vec<_>>(), 0.0, 0), moved(&chords(32.0, 0.8, &CHORDS), 32.0, 0), moved(&chords(32.0, 0.8, &CHORDS[..3]), 160.0, 12)].concat());
     s.moves("square", "cutoff", &[(WEIGHT - 32.0, 200.0), (WEIGHT, 2500.0), (WEIGHT + 96.0, 9000.0), (ROOF, 12000.0), (ROOF + 32.0, 3000.0), (THAW, 200.0)]);
 
-    s.add("donna", "brass", "Brass, standing", json!({}));
-    s.add("channel", "brass_ch", "", json!({"level": -1, "pan": 0.15, "send2": -12, "hpf_on": "on", "hpf": 70, "y": 0.3}));
-    s.chain("brass brass_ch");
+    let brass = ROOTS.iter().enumerate().flat_map(|(i, r)| [(i as f32 * 32.0, r + 12, 15.5, 0.8), (i as f32 * 32.0, r + 19, 15.5, 0.75), (i as f32 * 32.0 + 16.0, r + 19, 15.0, 0.85), (i as f32 * 32.0 + 16.0, r + 24, 15.0, 0.85)]).collect::<Vec<_>>();
+    s.real("horns", "horn", json!({"attack": 0.08, "release": 0.6}), [-2.5, -0.35, -60.0, -8.0]);
+    s.set("horns_ch", json!({"y": -0.3, "z": 0.3}));
+    s.clip("horns", "The weight of snow", WEIGHT, 8.0 * BAR, 0.0, &brass);
+    s.real("brass", "trombone", json!({"attack": 0.06, "release": 0.5}), [-1.0, 0.25, -60.0, -12.0]);
+    s.set("brass_ch", json!({"hpf_on": "on", "hpf": 70, "y": 0.3}));
     s.clip("brass", "The weight of snow", WEIGHT, 8.0 * BAR, 0.0, &ROOTS.iter().enumerate().flat_map(|(i, r)| [(i as f32 * 32.0, *r, 15.5, 0.8), (i as f32 * 32.0, r + 12, 15.5, 0.8), (i as f32 * 32.0 + 16.0, r + 7, 15.0, 0.7), (i as f32 * 32.0 + 16.0, r + 12, 15.0, 0.75)]).collect::<Vec<_>>());
 
     s.add("choir", "voices", "Women ah", json!({"width": 1}));
-    s.add("channel", "voices_ch", "", json!({"level": -8, "send1": -10, "send2": -10, "hpf_on": "on", "hpf": 200, "y": -0.5, "z": 0.8}));
+    s.add("channel", "voices_ch", "", json!({"level": -11.5, "send1": -10, "send2": -10, "hpf_on": "on", "hpf": 200, "y": -0.5, "z": 0.8}));
     s.chain("voices voices_ch");
     s.clip("voices", "The weight of snow", WEIGHT, 14.0 * BAR, 0.0, &[softer(&above, 0.9), moved(&chords(32.0, 0.6, &CHORDS[..3]), 128.0, 12)].concat());
 

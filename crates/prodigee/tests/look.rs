@@ -20,15 +20,15 @@ fn shot(h: &mut Harness<App>, name: &str) {
     h.render().expect("a renderer").save(format!("{dir}/{name}.png")).expect("the folder exists");
 }
 
-fn velvet() -> Project {
-    (SONGS.iter().find(|s| s.name.starts_with("Velvet")).unwrap().make)().0
+fn band() -> Project {
+    (SONGS.iter().find(|s| s.name.starts_with("How I")).unwrap().make)().0
 }
 
 #[test]
 #[ignore = "only to look at them"]
 fn views() {
     for (size, wide, tall) in [("", 1440.0, 900.0), ("_small", 1000.0, 640.0), ("_large", 1920.0, 1080.0)] {
-        let mut h = open(velvet(), wide, tall);
+        let mut h = open(band(), wide, tall);
         shot(&mut h, &format!("look_rack{size}"));
         for (key, name) in [(Key::F5, "desk"), (Key::F9, "room"), (Key::F8, "equalizers"), (Key::F6, "rack_piano")] {
             h.key_press(key);
@@ -78,7 +78,7 @@ fn others() {
         h.step();
     }
     shot(&mut h, "look_notes");
-    let mut h = open(velvet(), 1440.0, 900.0);
+    let mut h = open(band(), 1440.0, 900.0);
     h.key_press(Key::F5);
     h.run_steps(3);
     h.get_by_label("strips eq").click();
@@ -97,7 +97,7 @@ fn others() {
         shot(&mut h, name);
         h.key_press(Key::Escape);
     }
-    let mut h = open(velvet(), 1366.0, 768.0);
+    let mut h = open(band(), 1366.0, 768.0);
     h.key_press(Key::F5);
     h.run_steps(3);
     h.get_by_label("bass_ch tone").click();

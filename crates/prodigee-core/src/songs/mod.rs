@@ -11,15 +11,9 @@ use std::sync::Arc;
 
 mod cum;
 mod cure;
-mod glass;
-mod lanterns;
 mod lightning;
 mod neon;
 mod snow;
-mod table;
-mod teeth;
-mod velvet;
-mod wire;
 
 pub struct DemoSong {
     pub name: &'static str,
@@ -29,15 +23,9 @@ pub struct DemoSong {
 }
 
 pub const SONGS: &[DemoSong] = &[
-    DemoSong { name: "Neon weather", about: "Electronic, 126 bpm: big saws, a voice in pieces, a vocoder, and everything that breathes with the kick", make: neon::song },
-    DemoSong { name: "Seven lanterns", about: "Acoustic and orchestral, in seven: felt piano, flute, strings of a network, choirs, an organ and big drums, in 7.1.4", make: lanterns::song },
-    DemoSong { name: "A place at the table", about: "One tune from hand to hand with the recorded instruments: a piano, a café, a square, an orchestra, a band, and all of them at once", make: table::song },
-    DemoSong { name: "Velvet engine", about: "Low guitars that weigh and float, and the synthesizers of a night drive: from a whisper under water to a wall of everything, with somebody who sings it in Spanish", make: velvet::song },
+    DemoSong { name: "Neon weather", about: "Electronic, 126 bpm: somebody who sings it, big saws, a voice in pieces, a vocoder, and everything that breathes with the kick", make: neon::song },
     DemoSong { name: "Slow lightning", about: "Late and slow, 82 bpm: a kit in a small room, an old bass, an electric piano through two microphones, strings, and somebody who sings it in English", make: lightning::song },
-    DemoSong { name: "Ten feet of wire", about: "Rock, 94 bpm: two guitars with their valves and two microphones each, a bass with a pick, an organ that turns, and a kit without a door", make: wire::song },
-    DemoSong { name: "Glasshouse", about: "Night music, 122 bpm: generators that think at their own pace, a bass that writes itself, and stairs of echoes that climb", make: glass::song },
-    DemoSong { name: "Teeth of gold", about: "Fast and broken, 174 bpm: basses that talk and bite, a kit in pieces, somebody who shows their gold, and three distortions at once", make: teeth::song },
-    DemoSong { name: "The weight of snow", about: "Without drums and in 7.1.4: 256 sines, a cello alone, a horizon without walls, and one wave that rises and goes", make: snow::song },
+    DemoSong { name: "The weight of snow", about: "Without drums and in 7.1.4: 256 sines, a cello alone, an orchestra that was recorded, a horizon without walls, and one wave that rises and goes", make: snow::song },
     DemoSong { name: "How I Could just Cure a Man", about: "Rap and riffs, 92 bpm: one guitar that changes its way of playing in each part, a bass with teeth, a dry kit, a switch and two pedals for a solo, and somebody who shouts what a cure is worth", make: cure::song },
     DemoSong { name: "Cum Dederit", about: "Baroque, slow and in 12/8: the aria of the Nisi Dominus by Vivaldi, with a contralto who sings it in Latin, recorded strings, a small organ and a church", make: cum::song },
 ];
@@ -123,6 +111,21 @@ impl Song {
         }
     }
 
+    /// A recorded instrument with its channel. `level` and `pan` of the channel,
+    /// and how much of it goes to the room and to the hall.
+    fn real(&mut self, id: &str, sound: &str, params: Value, [level, pan, room, hall]: [f32; 4]) {
+        self.lone(id, sound, params, [level, pan, room, hall]);
+        self.wire(&format!("{id}.out>{id}_ch.in"));
+    }
+
+    /// The same without its cable, for what goes through something else.
+    fn lone(&mut self, id: &str, sound: &str, params: Value, [level, pan, room, hall]: [f32; 4]) {
+        self.ops.push(json!({"op": "add", "kind": "sampler", "id": id}));
+        self.ops.push(json!({"op": "library", "id": id, "sound": sound}));
+        self.set(id, params);
+        self.add("channel", &format!("{id}_ch"), "", json!({"level": level, "pan": pan, "send1": room, "send2": hall}));
+    }
+
     /// What `id` sounds like in a small song of its own, to be used as a sample.
     fn record(&mut self, name: &str, id: &str, song: Song, steps: f32, tail: f32, shape: impl Fn(Take) -> Take) {
         let (project, takes) = song.done();
@@ -145,15 +148,6 @@ impl Song {
         self.add("finisher", "last", "", params);
         self.wire("out.insert_send>last.in last.out>out.insert_return");
         self.set("out", json!({"comp_on": "on", "comp_threshold": -10, "comp_ratio": "2:1", "comp_attack": "30 ms", "comp_release": "0.3 s"}));
-    }
-
-    /// Channels that go together to another one.
-    fn group(&mut self, id: &str, name: &str, params: Value, ids: &str) {
-        self.add("channel", id, "", params);
-        self.ops.push(json!({"op": "track", "id": id, "name": name}));
-        for one in ids.split_whitespace() {
-            self.ops.push(json!({"op": "route", "id": format!("{one}_ch"), "to": id}));
-        }
     }
 
     fn parts(&mut self, bpm: f32, names: &[(f32, &str)]) {

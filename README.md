@@ -3,7 +3,7 @@
 A rack of synthesizers, drums and effects in the spirit of Reason, with one sequencer for the whole song, a classic mixing desk, audio recording, surround up to 7.1.4 and the plugins of Linux. Other programs can work in it too, by the Model Context Protocol. Native, in Rust: its sounds are computed, and Prism can also play your samples.
 
     cargo run --release                          # opens the demo: press space
-    cargo run --release -- --demo neon           # or lanterns, table, velvet, lightning, wire, glass, teeth, snow, cure or cum: whole songs, also in File > Demo songs
+    cargo run --release -- --demo neon           # or lightning, snow, cure or cum: whole songs, also in File > Demo songs
     cargo run --release -- song.prodigee
     cargo run --release -- --render song.prodigee out.flac  # or .wav: the whole song, without a window or a sound card
 
@@ -226,7 +226,7 @@ There are two engines. **Studio** is a neural network that sings each phrase who
 
 **Live** is made of measurements of voices, and sounds at once: for playing it with the keys, for robots and for whispers. In it **Breath** goes to a whisper and **Throat** makes the singer larger or smaller, and its pitch and colour are never still, as was measured in [VocalSet](https://zenodo.org/records/1442513) (CC BY 4.0). The vowel comes on the beat and its consonants before, so the rest of the song waits 0.45 s for it, unless **Timing** is live.
 
-The songs *Velvet engine*, *Slow lightning*, *Teeth of gold*, *How I Could just Cure a Man* and *Cum Dederit* have singers.
+The songs *Neon weather*, *Slow lightning*, *How I Could just Cure a Man* and *Cum Dederit* have singers.
 
 **Your own voice**, in the menu Audio, makes a voice from what you read: 40 sentences in Spanish or in English, one by one. With 12 there is a voice, with 30 it is much better; each one is checked as it is read, and in some seconds the Singer has the voice *Mine* or *My English*. What you did not say comes from the voice that is most like yours, with your timbre. The recordings and the voice stay in `~/.local/share/prodigee/voices` of this computer, are not in the songs, and are erased from the same window. Read only with your own voice, or with that of somebody who agrees.
 
