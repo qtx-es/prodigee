@@ -30,7 +30,7 @@ pub fn song() -> (Project, Takes) {
         ("skies", "dark", "It falls upwards", json!({"mix": 1, "low_cut": 250, "duck": 6})),
         ("echo", "sinks", "Sinking", json!({"mix": 1, "time": "1/4."})),
     ]);
-    s.finish(json!({"glue": 0.3, "even": 0.3, "color": 0.2, "shine": 0.2, "mono": 130, "low": 0, "air": 1.5, "dense": 0.6, "gain": 3}));
+    s.finish(json!({"glue": 0.3, "even": 0.3, "color": 0.2, "shine": 0.2, "mono": 130, "low": 0, "air": -1.5, "dense": 0.6, "gain": 4.5}));
     s.moves("out", "volume", &[(0.0, -1.0), (RISE, -1.0), (FIRST - 1.0, -2.0), (FIRST, 0.0), (CALM, -1.5), (THIRD - 1.0, -2.0), (THIRD, 0.0), (OUT, -1.0), (END - 60.0, -2.0), (END - 1.0, -50.0)]);
     s.color(1, "drums tops");
     s.color(3, "sub bite talk reese");

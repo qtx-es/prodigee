@@ -389,7 +389,7 @@ fn desk(s: &mut Song) {
         ("skies", "plate", "Sheet of steel", json!({"mix": 1, "low_cut": 280})),
         ("echo", "throw", "Worn tape", json!({"mix": 1, "time": "1/4", "back": 0.35})),
     ]);
-    s.finish(json!({"glue": 0.4, "even": 0.3, "color": 0.3, "shine": 0.2, "mono": 110, "low": 0.5, "warm": -1.2, "clear": 1.5, "air": 3, "dense": 0.4, "gain": 1.8}));
+    s.finish(json!({"glue": 0.4, "even": 0.3, "color": 0.3, "shine": 0.2, "mono": 110, "low": -0.5, "warm": -1.2, "clear": 1.5, "air": -3, "dense": 0.4, "gain": 5.3}));
     s.moves("out", "volume", &[(0.0, -2.1), (VERSE - 0.1, -1.6), (VERSE, -2.3), (CHORUS - 0.1, -2.1), (CHORUS, -1.1), (VERSE2 - 0.1, -1.4), (VERSE2, -2.1), (CHORUS2 - 0.1, -1.9), (CHORUS2, -1.1), (QUIET - 0.1, -1.1), (QUIET, -2.1), (LAST - 0.1, -1.6), (LAST, -1.7), (LAST + 8.0 * BAR, -1.3), (STOP, -0.7), (END - 8.0, -0.7), (END - 0.5, -50.0)]);
     s.color(1, "drums");
     s.color(3, "bass");

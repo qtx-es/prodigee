@@ -279,7 +279,7 @@ impl Processor for Piano {
         }
         // with the pedal down all the other strings answer
         let open = if down { 1.0 } else { 0.25 } * g(P::resonance);
-        let shelves = [Biquad::shelf(-1.0, 160.0, g(P::bass), cx.sr), Biquad::shelf(1.0, 3200.0, g(P::treble), cx.sr)];
+        let shelves = [Biquad::shelf(1.0, 160.0, g(P::bass), cx.sr), Biquad::shelf(-1.0, 3200.0, g(P::treble), cx.sr)];
         let room = g(P::room);
         let tight = g(P::comp);
         for (i, level) in self.level.to(db(g(P::level)), BLOCK).enumerate() {

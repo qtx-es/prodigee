@@ -457,7 +457,7 @@ fn desk(s: &mut Song) {
     s.moves("orchestra", "level", &[(0.0, -1.5), (EVERYONE - 1.0, -1.5), (EVERYONE, -2.5)]);
     s.moves("piano_ch", "level", &[(0.0, 3.0), (CHORUS - 1.0, 3.0), (CHORUS, -3.0), (AGAIN - 1.0, -3.0), (AGAIN, 3.0)]);
     s.add("tape", "master_tape", "Studio, 30 ips", json!({}));
-    s.add("finisher", "loud", "Only finish", json!({"warm": -1, "clear": 1.5, "air": 3, "shine": 0.15, "gain": 1.2, "dense": 0.2}));
+    s.add("finisher", "loud", "Only finish", json!({"warm": -1, "clear": 1.5, "air": -3, "shine": 0.15, "gain": 4.2, "dense": 0.2}));
     s.wire("out.insert_send>master_tape.in master_tape.out>loud.in loud.out>out.insert_return");
     s.set("out", json!({"comp_on": "on", "comp_threshold": -12, "comp_ratio": "2:1", "comp_attack": "30 ms", "comp_release": "0.3 s"}));
     s.color(2, "piano upright archtop tines nylon scratch wall other_wall solo bass");

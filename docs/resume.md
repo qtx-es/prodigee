@@ -29,6 +29,7 @@ All that was asked for is done, tested and in `main`. There is nothing half made
 
 - **Only `Op`s change a project**, in lists that are applied whole or not at all. Nothing else may write in it: undo, checks and files depend on that.
 - **The program does not talk with any model by itself.** There was a chat, and it was taken out: whoever wants an assistant uses their own, by the Model Context Protocol (`prodigee-tools`, `outside.rs`, `mcp.rs`).
+- **In `Biquad::shelf` 1 is the shelf of the lows and -1 that of the highs.** Seven modules had them crossed. The masters of the demo songs had been set by ear with that, so their `air` and `low` are now the opposite, and their `gain` has the difference: it is the same sound.
 - **The audio thread does not allocate or wait.** What is slow to make is made when the module is built.
 - **Everything inside is 64 bits.**
 - **Only recordings with a free license in the repository**, which are those of `library/`: public domain, or those that only ask to be named. Songs keep their names (`library/…`) and not their sound; `Document`, `file::load` and the demo songs fill them in with `library::fill`.

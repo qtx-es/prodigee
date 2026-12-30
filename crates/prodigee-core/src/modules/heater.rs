@@ -60,8 +60,8 @@ impl Processor for Heater {
         let g = |i: P| p[i as usize];
         let sr = cx.sr * 4.0;
         let tone = [
-            Biquad::shelf_q(-1.0, 130.0, 0.5, g(P::low), sr),
-            Biquad::shelf_q(1.0, 4500.0, 0.5, g(P::high), sr),
+            Biquad::shelf_q(1.0, 130.0, 0.5, g(P::low), sr),
+            Biquad::shelf_q(-1.0, 4500.0, 0.5, g(P::high), sr),
             Biquad::highpass(22.0, 0.6, sr),
             Biquad::lowpass(20000.0, 0.7, sr),
             Biquad::peak(70.0, 0.7, 0.8, sr),

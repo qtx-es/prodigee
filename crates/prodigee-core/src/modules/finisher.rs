@@ -89,8 +89,8 @@ fn equalizer(cut: f64, gains: [f64; 5], sr: f64) -> [Option<Biquad>; 6] {
     std::array::from_fn(|i| match i {
         0 => (cut > 10.5).then(|| Biquad::highpass(cut, 0.707, sr)),
         _ if gains[i - 1] == 0.0 => None,
-        1 => Some(Biquad::shelf_q(-1.0, BANDS[0].0, BANDS[0].1, gains[0], sr)),
-        5 => Some(Biquad::shelf_q(1.0, BANDS[4].0 * 0.75, BANDS[4].1, gains[4], sr)),
+        1 => Some(Biquad::shelf_q(1.0, BANDS[0].0, BANDS[0].1, gains[0], sr)),
+        5 => Some(Biquad::shelf_q(-1.0, BANDS[4].0 * 0.75, BANDS[4].1, gains[4], sr)),
         _ => Some(Biquad::peak(BANDS[i - 1].0, BANDS[i - 1].1, gains[i - 1], sr)),
     })
 }

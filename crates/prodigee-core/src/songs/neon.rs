@@ -274,7 +274,7 @@ fn effects(s: &mut Song) {
     s.wire("out.send1>hall.in hall.out>out.return1 out.send2>shimmer.in shimmer.out>out.return2 out.send3>dub.in dub.out>out.return3");
     s.add("equalizer", "master_eq", "Master, air and floor", json!({}));
     s.add("tape", "master_tape", "Studio, 30 ips", json!({}));
-    s.add("finisher", "loud", "Open", json!({"low": -3.5, "warm": -1, "clear": 2.5, "air": 4, "width": 1.1, "mono": 110, "even": 0.3, "gain": 1.8, "dense": 0.3}));
+    s.add("finisher", "loud", "Open", json!({"low": 3.5, "warm": -1, "clear": 2.5, "air": -4, "width": 1.1, "mono": 110, "even": 0.3, "gain": 2.3, "dense": 0.3}));
     s.wire("out.insert_send>master_eq.in master_eq.out>master_tape.in master_tape.out>loud.in loud.out>out.insert_return");
     s.set("out", json!({"comp_on": "on", "comp_threshold": -12, "comp_ratio": "2:1", "comp_attack": "30 ms", "comp_release": "0.1 s", "volume": -1}));
     // the quiet parts leave room for the storm, and the end goes away

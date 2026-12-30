@@ -87,11 +87,11 @@ impl Processor for Preamp {
         let eq = [
             // 18 dB for each octave: a pair and one alone
             (cut > 0.0).then(|| Biquad::highpass(cut, 1.0, sr)),
-            (low != 0.0).then(|| Biquad::shelf_q(-1.0, low_at, 0.8, low, sr)),
+            (low != 0.0).then(|| Biquad::shelf_q(1.0, low_at, 0.8, low, sr)),
             // the coil of the lows takes from what is next to them
             (low != 0.0).then(|| Biquad::peak(low_at * 3.6, 0.8, -low * 0.13, sr)),
             (mid != 0.0).then(|| Biquad::peak(mid_at, 0.7 + mid.abs() / 18.0, mid, sr)),
-            (g(P::high) != 0.0).then(|| Biquad::shelf_q(1.0, 10500.0, 0.6, g(P::high), sr)),
+            (g(P::high) != 0.0).then(|| Biquad::shelf_q(-1.0, 10500.0, 0.6, g(P::high), sr)),
         ];
         let alone = (cut > 0.0).then(|| pole(1.0 / (std::f64::consts::TAU * cut), sr));
         let (l, r) = inputs.audio(0);

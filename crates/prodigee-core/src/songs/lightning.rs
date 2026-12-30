@@ -276,7 +276,7 @@ fn desk(s: &mut Song) {
         ("skies", "gold", "Leaf of gold", json!({"mix": 1, "low_cut": 220, "duck": 3})),
         ("echo", "buckets", "Buckets", json!({"mix": 1, "time": "1/4", "back": 0.4})),
     ]);
-    s.finish(json!({"glue": 0.45, "even": 0.3, "color": 0.25, "shine": 0.3, "mono": 110, "low": 0.5, "air": 3, "dense": 0.35, "gain": 1.5}));
+    s.finish(json!({"glue": 0.45, "even": 0.3, "color": 0.25, "shine": 0.3, "mono": 110, "low": -0.5, "air": -3, "dense": 0.35, "gain": 5}));
     s.moves("out", "volume", &[(0.0, -2.5), (VERSE, -1.5), (CHORUS - 1.0, -1.5), (CHORUS, 0.0), (BETWEEN, -1.5), (AGAIN, 0.0), (BRIDGE, -1.5), (LAST, 0.5), (OUT, -1.0), (END - 40.0, -2.0), (END - 1.0, -50.0)]);
     s.color(1, "drums");
     s.color(3, "bass");

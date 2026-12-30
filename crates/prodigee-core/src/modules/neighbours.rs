@@ -247,7 +247,7 @@ impl Processor for Neighbours {
         let mut far = [[0.0; BLOCK]; 2];
         for (n, sound) in groups.iter_mut().enumerate() {
             let q = &p[FIRST + EACH * n..];
-            let shelves = [Biquad::shelf(-1.0, 120.0, q[4], sr), Biquad::shelf(1.0, 5000.0, q[5], sr)];
+            let shelves = [Biquad::shelf(1.0, 120.0, q[4], sr), Biquad::shelf(-1.0, 5000.0, q[5], sr)];
             for (side, states) in sound.iter_mut().zip(&mut self.eq[n]) {
                 for (b, s) in shelves.iter().zip(states) {
                     side.iter_mut().for_each(|x| *x = b.tick(s, *x));
@@ -301,7 +301,7 @@ impl Processor for Neighbours {
         let (b_attack, b_release) = (pole(0.001, sr), pole(0.09, sr));
         let dirt = g(P::b_dirt);
         let drive = 1.0 + 7.0 * dirt * dirt;
-        let shelves = [Biquad::shelf(-1.0, 90.0, g(P::b_low), sr), Biquad::shelf(1.0, 7000.0, g(P::b_high), sr)];
+        let shelves = [Biquad::shelf(1.0, 90.0, g(P::b_low), sr), Biquad::shelf(-1.0, 7000.0, g(P::b_high), sr)];
         for (i, level) in self.level.to(db(g(P::level)), BLOCK).enumerate() {
             let above: [f64; 2] = std::array::from_fn(|s| cut.tick(&mut self.over[s], up[s][i]));
             let (mid, side) = ((above[0] + above[1]) * 0.5, (above[0] - above[1]) * 0.5 * wide);

@@ -383,7 +383,7 @@ impl Processor for LowFour {
         let coil = SvfCoef::new(350.0 * 16f64.powf(tone), 0.6 + 0.5 * tone, sr);
         let squash = g(P::squash);
         let (cones, drive) = (g(P::cones), g(P::drive));
-        let eq = [Biquad::shelf(-1.0, 110.0, g(P::bass), sr), Biquad::peak(650.0, 0.7, g(P::mids), sr), Biquad::shelf(1.0, 2600.0, g(P::treble), sr)];
+        let eq = [Biquad::shelf(1.0, 110.0, g(P::bass), sr), Biquad::peak(650.0, 0.7, g(P::mids), sr), Biquad::shelf(-1.0, 2600.0, g(P::treble), sr)];
         let boxed = [Biquad::highpass(48.0, 0.9, sr), Biquad::peak(95.0, 1.0, 3.0, sr), Biquad::peak(420.0, 0.8, -3.5, sr), Biquad::peak(1900.0, 1.0, 3.5, sr), Biquad::lowpass(4200.0, 0.75, sr)];
         let (attack, release) = (pole(0.008, sr), pole(0.18, sr));
         let push = 1.0 + 24.0 * drive * drive;

@@ -984,3 +984,44 @@ fn a_microphone_hears_from_where_it_is() {
     println!("moves: {still:.2} {some:.2} {much:.2} dB");
     assert!(still < 0.05 && (0.2..3.0).contains(&some) && much > 3.0 && moved(1.0) == moved(1.0));
 }
+
+/// A knob of lows moves the lows and one of highs the highs, and not the other
+/// way around, in all that has them.
+#[test]
+fn lows_are_lows_and_highs_are_highs() {
+    let ends = |x: &[f64]| { let far = |f: f64| (0..6).map(|i| 10f64.powf(tone(&x[20000..68000], f * (1.0 + 0.021 * i as f64)) / 10.0)).sum::<f64>().log10() * 10.0; (far(45.0), far(13000.0)) };
+    let x = noise(0.05, 1.5, 12);
+    for (kind, base, low, high) in [
+        ("preamp", json!({"drive": 0, "iron": 0}), "low", "high"),
+        ("heater", json!({"heat": 0}), "low", "high"),
+        ("finisher", json!({"glue": 0, "even": 0, "color": 0, "cut": 10}), "low", "air"),
+        ("drum_bus", json!({"squash": 0, "punch": 0, "body": 0, "box_": 0, "snap": 0}), "", "snap"),
+        ("eq", json!({}), "low", "high"),
+        ("channel", json!({"eq_on": "on"}), "lf", "hf"),
+    ] {
+        let of = |key: &str, v: f64| { let mut p = base.clone(); if !key.is_empty() { p[key] = json!(v); } ends(&through(kind, p, &x, &x, 0.0)[0]) };
+        let (none, lows, highs) = (of("", 0.0), of(low, 4.0), of(high, 4.0));
+        println!("{kind}: low {:+.1} {:+.1}, high {:+.1} {:+.1}", lows.0 - none.0, lows.1 - none.1, highs.0 - none.0, highs.1 - none.1);
+        assert!(low.is_empty() || lows.0 - none.0 > lows.1 - none.1 + 2.0, "{kind} {low}");
+        assert!(highs.1 - none.1 > highs.0 - none.0 + 2.0, "{kind} {high}");
+    }
+    // and the instruments
+    for (kind, low, high, pitch) in [("piano", "bass", "treble", 33), ("low_four", "bass", "treble", 28), ("neighbours", "b_low", "b_high", 36)] {
+        let of = |key: &str, v: f64| {
+            let mut p = Project::default();
+            let ops = json!([{"op": "add", "kind": kind, "id": "one"}, {"op": "clip", "id": "one", "clip": 1, "start": 0, "len": 32, "notes": [{"step": 0, "pitch": pitch, "len": 16}, {"step": 0, "pitch": pitch + 2, "len": 16}]}]);
+            p.apply(&serde_json::from_value::<Vec<Op>>(ops).unwrap()).unwrap();
+            if !key.is_empty() {
+                p.apply(&[Op::set("one", key, v as f32)]).unwrap();
+            }
+            let mut takes = Default::default();
+            prodigee_core::library::fill(&p, &mut takes);
+            let out = render(&p, &takes, SR, 0.0, 16.0, 0.0, &["one"]).tracks.remove("one").unwrap();
+            let b = prodigee_core::analysis::measure(&out, SR).bands_db;
+            b["2 bass 60-200"].max(b["1 sub 20-60"]) - b["5 high mid 2k-6k"]
+        };
+        let none = of("", 0.0);
+        println!("{kind}: {none:.1}, bass {:.1}, treble {:.1}", of(low, 6.0), of(high, 6.0));
+        assert!(of(low, 6.0) > none + 0.5 && of(high, 6.0) < none - 0.5, "{kind}");
+    }
+}

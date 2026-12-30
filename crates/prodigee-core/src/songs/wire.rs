@@ -41,7 +41,7 @@ pub fn song() -> (Project, Takes) {
         ("skies", "plate", "Sheet of steel", json!({"mix": 1, "low_cut": 250})),
         ("echo", "tape", "Worn tape", json!({"mix": 1, "time": "1/4."})),
     ]);
-    s.finish(json!({"glue": 0.4, "even": 0.3, "color": 0.3, "shine": 0.25, "mono": 110, "low": 0.5, "air": 2.5, "dense": 0.5, "gain": 1.5}));
+    s.finish(json!({"glue": 0.4, "even": 0.3, "color": 0.3, "shine": 0.25, "mono": 110, "low": -0.5, "air": -2.5, "dense": 0.5, "gain": 4.5}));
     s.moves("out", "volume", &[(0.0, -2.0), (RIFF, -0.5), (VERSE, -1.5), (CHORUS, 0.0), (RIFF2, -0.5), (VERSE2, -1.0), (CHORUS2, 0.0), (QUIET, -2.0), (LEAD, 0.0), (LAST, 0.5), (END - 20.0, 0.5), (END - 1.0, -50.0)]);
     s.color(1, "drums");
     s.color(3, "bass");

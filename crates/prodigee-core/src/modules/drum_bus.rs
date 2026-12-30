@@ -69,7 +69,7 @@ impl Processor for DrumBus {
         let sr = cx.sr;
         let [fall, quick, slow, short, long, soft] = [0.012, 0.0008, 0.018, 0.045, 0.45, 0.0005].map(|t| pole(t, sr));
         let (press_in, press_out) = (pole(0.0012, sr), pole(0.11, sr));
-        let tone = [Biquad::peak(g(P::body_freq), 0.9, g(P::body), sr), Biquad::peak(400.0, 0.8, g(P::box_), sr), Biquad::shelf_q(1.0, 4200.0, 0.6, g(P::snap), sr)];
+        let tone = [Biquad::peak(g(P::body_freq), 0.9, g(P::body), sr), Biquad::peak(400.0, 0.8, g(P::box_), sr), Biquad::shelf_q(-1.0, 4200.0, 0.6, g(P::snap), sr)];
         let (punch, tail, squash, dirt, width) = (g(P::punch), g(P::tail), g(P::squash), g(P::dirt), g(P::width));
         let deep = Biquad::highpass(160.0, 0.6, sr);
         let (l, r) = inputs.audio(0);
